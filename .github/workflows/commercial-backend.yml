@@ -3,7 +3,7 @@ on:
   push:
     branches: [commercial-v2]
   pull_request:
-    branches: [main]
+    branches: [main, commercial-v2]
 jobs:
   backend:
     runs-on: ubuntu-latest
