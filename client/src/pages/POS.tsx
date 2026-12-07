@@ -16,6 +16,7 @@ import {
     Package,
     Loader2,
     CheckCircle2,
+    HelpCircle,
     Zap,
     Download,
     Layers,
@@ -24,7 +25,8 @@ import {
 import { useTranslation } from '../hooks/useTranslation';
 const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'));
 import api from '../api/axios';
-import { postFinancial } from '../api/financialOperation';
+import { hasPendingSale, postFinancial } from '../api/financialOperation';
+import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import {useWarehouseOptions} from '../hooks/useWarehouseOptions';
@@ -463,15 +465,15 @@ const POS = () => {
             toast.success(t('saleCompleted'));
             setShowSuccess(true);
             setShowClientModal(false);
+            setClientEmail('');
             clearCart();
             await Promise.all([checkCashSession(),fetchProducts(warehouseId)]);
         } catch (error: any) {
-            if(!error.response && (error.code==='ERR_NETWORK'||!navigator.onLine)){
+            if(!error.response && (['ERR_NETWORK','ECONNABORTED','ETIMEDOUT'].includes(error.code)||!navigator.onLine)){
                 toast.error(language==='fr'?'Résultat incertain. Conservez le panier et réessayez la même vente après reconnexion.':'Result uncertain. Keep the cart and retry the same sale after reconnecting.');
             } else toast.error(error.response?.data?.message || error.message || t('saleError'));
         } finally {
             setLoading(false);
-            setClientEmail('');
         }
     };
 
@@ -487,6 +489,7 @@ const POS = () => {
             {/* Catalog */}
             <div className="pc-catalog-pane" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
                 <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                {hasPendingSale(user?.id)&&<PendingSaleNotice key={user?.id} language={language} />}
                 {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
                 {staffMode&&<div className="lumo-pos-location"><strong>Emplacement de vente : {staffLocation?.actor===user?.id?(staffLocation?.name||'Stock non affecté'):'Vérification requise'}</strong><small>Défini par le responsable. Rechargez le catalogue si votre affectation change.</small><button onClick={()=>fetchProducts('')}>Actualiser l’affectation</button></div>}
                 {catalogError&&<button className="btn-premium" onClick={()=>fetchProducts(warehouseId)}>Recharger le catalogue</button>}
