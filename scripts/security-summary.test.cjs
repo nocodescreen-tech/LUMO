@@ -12,9 +12,10 @@ function run(t, status, report) {
   mkdirSync(join(dir, 'raw'));
   writeFileSync(join(dir, 'raw', 'semgrep-commercial.status'), String(status));
   if (report) writeFileSync(join(dir, 'raw', 'semgrep-commercial.json'), JSON.stringify(report));
-  const run = spawnSync(process.execPath, [join(__dirname, 'security-summary.cjs'), 'sast', dir], { encoding: 'utf8' });
+  const summaryPath = join(dir, 'step.md');
+  const run = spawnSync(process.execPath, [join(__dirname, 'security-summary.cjs'), 'sast', dir], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath } });
   const summary = readFileSync(join(dir, 'summary', 'sast.json'), 'utf8');
-  return { code: run.status, log: run.stdout + run.stderr + summary, scan: JSON.parse(summary).scans[0] };
+  return { code: run.status, log: run.stdout + run.stderr + summary + readFileSync(summaryPath, 'utf8'), scan: JSON.parse(summary).scans[0] };
 }
 
 test('clean scan passes', t => {

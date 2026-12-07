@@ -54,4 +54,18 @@ else if(mode==='sast') {
 else if(mode==='sbom'){for(const kind of ['server','client'])record(kind,()=>{const r=read('sbom-'+kind);if(r.bomFormat!=='CycloneDX'||!Array.isArray(r.components))throw Error();return {state:'completed',components:r.components.length,format:r.bomFormat};});}
 else throw Error('Unknown summary mode');
 fs.writeFileSync(path.join(root,'summary',mode+'.json'),JSON.stringify(result,null,2));
-console.log(JSON.stringify(result));if(failed)process.exitCode=1;
+console.log(JSON.stringify(result));
+if (mode === 'sast' && process.env.GITHUB_STEP_SUMMARY) {
+  const rows = result.scans.map(scan => [
+    scan.name, scan.state, scan.findings ?? 'n/a', scan.scannerErrors ?? 'n/a',
+    Object.entries(scan.scannerErrorTypes ?? {}).map(([kind, count]) => kind + ': ' + count).join(', ') || '—',
+    scan.exitCode ?? 'n/a',
+  ].join(' | '));
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+    '### Semgrep qualification (aggregate only)',
+    'Source | State | Findings | Scanner errors | Error categories | Scanner exit',
+    '--- | --- | ---: | ---: | --- | ---:',
+    ...rows, '',
+  ].join('\n'));
+}
+if(failed)process.exitCode=1;
