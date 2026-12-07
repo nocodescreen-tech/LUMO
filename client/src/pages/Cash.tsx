@@ -20,6 +20,7 @@ import api from '../api/axios';
 import { useAuthStore } from '../store/useAuthStore';
 import { toast } from 'sonner';
 import Modal from '../components/common/Modal';
+import CashJournal from '../components/finance/CashJournal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { generateCashSessionReport } from '../utils/printHelpers';
 import { getDisplayAmount, normalizeAmount, getEffectiveRate } from '../utils/currencyHelpers';
@@ -63,8 +64,8 @@ const Cash = () => {
         fetchData();
     }, []);
 
-    const fetchData = async () => {
-        setLoading(true);
+    const fetchData = async (showLoading = true) => {
+        if (showLoading) setLoading(true);
         try {
             const [sessionRes, historyRes] = await Promise.all([
                 api.get(`/cash/current?_t=${Date.now()}`),
@@ -268,6 +269,8 @@ const Cash = () => {
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            <CashJournal session={currentSession} history={sessions} onChange={() => { void fetchData(false); }} />
 
             {/* History Table */}
             <div className="premium-card" style={{ padding: '32px', borderRadius: '32px' }}>

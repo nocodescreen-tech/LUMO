@@ -1,4 +1,4 @@
-const Client = require('../models/Client');
+const { Client } = require('../models');
 const { validateClient } = require('../middleware/validators');
 const { sendEmail, getDebtReminderTemplate } = require('../utils/emailService');
 const { logActivite } = require('./activiteController');
@@ -24,6 +24,9 @@ exports.getClients = async (req, res, next) => {
   }
 };
 
+const contactFields = body => Object.fromEntries(
+  ['nom', 'email', 'telephone', 'adresse'].filter(key => body[key] !== undefined).map(key => [key, body[key]])
+);
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 exports.createClient = async (req, res, next) => {
@@ -33,7 +36,7 @@ exports.createClient = async (req, res, next) => {
   try {
     const userId = req.user.tenantId;
     
-    const client = await Client.create({ ...req.body, userId });
+    const client = await Client.create({ ...contactFields(req.body), userId });
     await logActivite(req.user.id, 'CLIENT', `Nouveau client: ${client.nom}`, 'System', userId);
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 201, client, 'Client créé avec succès');
@@ -51,7 +54,7 @@ exports.updateClient = async (req, res, next) => {
     
     const client = await Client.findOne({ where: { id: req.params.id, userId } });
     if (!client) return res.status(404).json({ message: 'Client non trouvé' });
-    await client.update(req.body);
+    await client.update(contactFields(req.body));
     await logActivite(req.user.id, 'CLIENT', `Mise à jour client: ${client.nom}`, 'System', userId);
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, client, 'Client mis à jour');
@@ -70,26 +73,6 @@ exports.deleteClient = async (req, res, next) => {
     await logActivite(req.user.id, 'CLIENT', `Suppression client: ${nomClient}`, 'System', userId);
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, null, 'Client supprimé');
-  } catch (error) {
-    next(error);
-  }
-};
-
-exports.settleDebt = async (req, res, next) => {
-  try {
-    const userId = req.user.tenantId;
-    const { montant } = req.body;
-    if (!montant || isNaN(parseFloat(montant)) || parseFloat(montant) <= 0) {
-      return res.status(400).json({ message: 'Montant de règlement invalide.' });
-    }
-    const client = await Client.findOne({ where: { id: req.params.id, userId } });
-    if (!client) return res.status(404).json({ message: 'Client non trouvé' });
-    // B6 Fix: prevent negative debt
-    client.detteTotale = Math.max(0, Number(client.detteTotale) - parseFloat(montant));
-    await client.save();
-    await logActivite(req.user.id, 'CLIENT', `Règlement dette client ${client.nom}: ${montant}`, 'System', userId);
-    const { sendResponse } = require('../utils/response');
-    sendResponse(res, 200, client, 'Dette réglée');
   } catch (error) {
     next(error);
   }

@@ -40,6 +40,9 @@ import { toast } from 'sonner';
 import api from '../api/axios';
 import { useTranslation } from '../hooks/useTranslation';
 import { exportToPDF } from '../utils/reportPDF';
+import { financeKey, financeMoney, type FinanceEntry } from '../utils/finance';
+import { generateDebtReceipt } from '../utils/printHelpers';
+import ReverseFinanceButton from '../components/finance/ReverseFinanceButton';
 import { Download } from 'lucide-react';
 
 // ──────────────────────────────────────────────
@@ -68,7 +71,9 @@ const Dettes = () => {
   const { t } = useTranslation();
   const { user, enabledModules } = useAuthStore();
   const { displayCurrency: currency, exchangeRate, convert, format } = useCurrency();
-  const shopCurrency = (user as any)?.entreprise?.devise || 'USD';
+  const shopCurrency = (user as any)?.entreprise?.devise === 'USD' ? 'USD' : 'CDF';
+  const fr = user?.preferences?.language !== 'en';
+  const local = (a: string, b: string) => fr ? a : b;
   const navigate = useNavigate();
 
   // Helper for currency conversion
@@ -93,6 +98,29 @@ const Dettes = () => {
   const [settleModal, setSettleModal] = useState<{ open: boolean; client: ClientDebt | null }>({ open: false, client: null });
   const [settleAmount, setSettleAmount] = useState('');
   const [settleLoading, setSettleLoading] = useState(false);
+  const [payCurrency, setPayCurrency] = useState('CDF');
+  const [payMethod, setPayMethod] = useState('CASH');
+  const [payReference, setPayReference] = useState('');
+  const [invoiceId, setInvoiceId] = useState('');
+  const [paymentHistory, setPaymentHistory] = useState<FinanceEntry[]>([]);
+  const [latestReceipt, setLatestReceipt] = useState<{ row: FinanceEntry; customer: string } | null>(null);
+  const settlementInFlight = useRef(false);
+  // A failed or lost response can be retried without creating another payment.
+  const settlementKey = useRef<{ payload: string; id: string } | null>(null);
+  const historyGeneration = useRef(0);
+  const settleLimit = normalizeAmount(Number(settleModal.client?.detteTotale || 0), shopCurrency, payCurrency, exchangeRate);
+
+  useEffect(() => {
+    const client = settleModal.client;
+    const nonce = ++historyGeneration.current;
+    setPaymentHistory([]);
+    if (!settleModal.open || !client) return;
+    api.get(`/clients/${client.id}/payments`, { params: { limit: 10 } }).then(({ data }) => {
+      if (historyGeneration.current === nonce) setPaymentHistory(data.data?.entries || []);
+    }).catch(() => {});
+    return () => { historyGeneration.current++; };
+  }, [settleModal.open, settleModal.client?.id]);
+
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -193,28 +221,33 @@ const Dettes = () => {
 
   // ── Settle debt ───────────────────────────
   const handleSettle = async () => {
-    if (!settleModal.client) return;
-    const amount = parseFloat(settleAmount);
-    const maxAllowed = convertAmount(settleModal.client.detteTotale);
-
-    if (!amount || amount <= 0 || amount > maxAllowed + 0.01) {
-      toast.error(t('invalidAmount'));
-      return;
+    const client = settleModal.client;
+    if (!client || settlementInFlight.current) return;
+    const amount = Number(settleAmount);
+    const baseAmount = Number(normalizeAmount(amount, payCurrency, shopCurrency, exchangeRate).toFixed(2));
+    if (!Number.isFinite(amount) || amount <= 0 || baseAmount <= 0 || baseAmount > Number(client.detteTotale)) {
+      toast.error(t('invalidAmount')); return;
     }
-    setSettleLoading(true);
+    if (invoiceId && (!Number.isSafeInteger(Number(invoiceId)) || Number(invoiceId) < 1)) {
+      toast.error(local('Numéro de vente invalide.', 'Invalid sale number.')); return;
+    }
+    const payload = { montant: amount, currency: payCurrency, method: payMethod, amountExpected: baseAmount,
+      reference: payReference.trim(), ...(invoiceId ? { saleId: Number(invoiceId) } : {}) };
+    const json = JSON.stringify({ ...payload, clientId: client.id });
+    if (settlementKey.current?.payload !== json) settlementKey.current = { payload: json, id: financeKey() };
+    settlementInFlight.current = true; setSettleLoading(true);
     try {
-      // Convert back to base currency for backend
-      const baseAmount = normalizeAmount(amount, shopCurrency, currency, exchangeRate);
-
-      await api.post(`/clients/${settleModal.client.id}/regler`, { montant: baseAmount });
-      toast.success(t('debtSettledFor').replace('{amount}', amount.toLocaleString()).replace('{currency}', currency).replace('{name}', settleModal.client.nom));
+      const { data } = await api.post(`/clients/${client.id}/regler`, { ...payload, requestKey: settlementKey.current.id });
+      settlementKey.current = null;
+      setLatestReceipt({ row: data.data, customer: client.nom });
+      toast.success(t('debtSettledFor').replace('{amount}', amount.toLocaleString()).replace('{currency}', payCurrency).replace('{name}', client.nom));
       setSettleModal({ open: false, client: null });
       setSettleAmount('');
-      fetchClients();
-    } catch {
-      toast.error(t('settlementError'));
+      void fetchClients();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || t('settlementError'));
     } finally {
-      setSettleLoading(false);
+      settlementInFlight.current = false; setSettleLoading(false);
     }
   };
 
@@ -385,6 +418,10 @@ const Dettes = () => {
           </div>
         </div>
 
+        {latestReceipt?.row && <div className="premium-card" role="status" style={{ padding: 16, marginBottom: 12 }}>
+          {local('Règlement enregistré', 'Payment recorded')} #{latestReceipt.row.id} · {financeMoney(latestReceipt.row.amount, latestReceipt.row.currency)}
+          <button className="btn-premium secondary" onClick={() => generateDebtReceipt(latestReceipt.row, latestReceipt.customer, user)} style={{ marginLeft: 10 }}>{local('Imprimer le reçu', 'Print receipt')}</button>
+        </div>}
         {/* Debt rows */}
         {loading ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -466,7 +503,7 @@ const Dettes = () => {
                         whileTap={{ scale: 0.97 }}
                         className="btn-premium primary"
                         style={{ padding: '9px 18px', fontSize: '0.87rem', borderRadius: '12px' }}
-                        onClick={() => { setSettleModal({ open: true, client: debt }); setSettleAmount(''); }}
+                        onClick={() => { setSettleModal({ open: true, client: debt }); setPayCurrency(shopCurrency); setPayMethod('CASH'); setSettleAmount(''); setPayReference(''); setInvoiceId(''); }}
                       >
                         <DollarSign size={15} /> {t('settleBtn')}
                       </motion.button>
@@ -656,59 +693,24 @@ const Dettes = () => {
                 {t('remainingBalanceLabel')} <strong style={{ color: 'var(--danger)' }}>{format(convertAmount(settleModal.client.detteTotale))}</strong>
               </p>
 
-              {/* Amount input */}
-              <label style={{ display: 'block', fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                {t('amountToSettleLabel')}
-              </label>
-              <div style={{ position: 'relative', marginBottom: '24px' }}>
-                <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', fontWeight: 800, fontSize: '0.95rem' }}>
-                  {currency}
-                </span>
-                <input
-                  type="number"
-                  autoFocus
-                  value={settleAmount}
-                  onChange={e => setSettleAmount(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleSettle()}
-                  min={1}
-                  max={settleModal.client.detteTotale}
-                  placeholder="0"
-                  style={{
-                    width: '100%', padding: '16px 16px 16px 56px',
-                    borderRadius: '16px', border: '2px solid var(--border)',
-                    background: 'var(--bg-main)', color: 'var(--text-main)',
-                    fontSize: '1.2rem', fontWeight: 800, outline: 'none',
-                    fontFamily: 'inherit', transition: 'border-color 0.2s',
-                    boxSizing: 'border-box'
-                  }}
-                  onFocus={e => e.currentTarget.style.borderColor = 'var(--primary)'}
-                  onBlur={e => e.currentTarget.style.borderColor = 'var(--border)'}
-                />
+              <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', marginBottom: 18 }}>
+                <label>{local('Devise versée', 'Paid currency')} <select value={payCurrency} onChange={e => { setPayCurrency(e.target.value); setSettleAmount(''); }}>
+                  <option>USD</option><option>CDF</option>
+                </select></label>
+                <label>{local('Mode de paiement', 'Payment method')} <select value={payMethod} onChange={e => setPayMethod(e.target.value)}>
+                  <option value="CASH">{local('Espèces', 'Cash')}</option><option value="MOBILE">Mobile Money</option><option value="BANK">{local('Banque', 'Bank')}</option>
+                </select></label>
+                <label>{local('Montant versé', 'Amount paid')} <input type="number" autoFocus value={settleAmount} onChange={e => setSettleAmount(e.target.value)}
+                  step={payCurrency === 'USD' ? '0.01' : '1'} min={payCurrency === 'USD' ? '0.01' : '1'} max={settleLimit}
+                  onKeyDown={e => { if (e.key === 'Enter') void handleSettle(); }} /></label>
+                <label>{local('Vente nº (facultatif)', 'Sale number (optional)')} <input type="number" min="1" step="1" value={invoiceId} onChange={e => setInvoiceId(e.target.value)}/></label>
+                <label style={{ gridColumn: '1 / -1' }}>{local('Référence (facultative)', 'Reference (optional)')} <input value={payReference} maxLength={160} onChange={e => setPayReference(e.target.value)}/></label>
               </div>
-
-              {/* Quick amounts */}
-              <div style={{ display: 'flex', gap: '8px', marginBottom: '28px', flexWrap: 'wrap' }}>
-                {[
-                  { label: t('all'), val: convertAmount(settleModal.client.detteTotale) },
-                  { label: '75%', val: Math.round(convertAmount(settleModal.client.detteTotale) * 0.75 * 100) / 100 },
-                  { label: '50%', val: Math.round(convertAmount(settleModal.client.detteTotale) * 0.5 * 100) / 100 },
-                  { label: '25%', val: Math.round(convertAmount(settleModal.client.detteTotale) * 0.25 * 100) / 100 },
-                ].map(q => (
-                  <button
-                    key={q.label}
-                    onClick={() => setSettleAmount(q.val.toString())}
-                    style={{
-                      padding: '6px 14px', borderRadius: '50px', border: '1px solid var(--border)',
-                      background: parseFloat(settleAmount) === q.val ? 'var(--primary)' : 'var(--bg-card)',
-                      color: parseFloat(settleAmount) === q.val ? 'white' : 'var(--text-muted)',
-                      cursor: 'pointer', fontWeight: 700, fontSize: '0.82rem', fontFamily: 'inherit',
-                      transition: 'all 0.15s'
-                    }}
-                  >
-                    {q.label}
-                  </button>
-                ))}
-              </div>
+              {payMethod === 'CASH' && <p>{local('Les espèces sont enregistrées dans la caisse ouverte.', 'Cash payments post to the open register.')}</p>}
+              {paymentHistory.length > 0 && <details style={{ marginBlock: 12 }}>
+                <summary>{local('Derniers règlements', 'Recent payments')}</summary>
+                <ul>{paymentHistory.map(row => <li key={row.id}>#{row.id} · {financeMoney(row.amount, row.currency)} <button className="btn-premium secondary" onClick={() => generateDebtReceipt(row, settleModal.client?.nom || '', user)}>{local('Reçu', 'Receipt')}</button> <ReverseFinanceButton row={row} onSuccess={() => { setSettleModal({ open: false, client: null }); void fetchClients(); }} /></li>)}</ul>
+              </details>}
 
               {/* Actions */}
               <div style={{ display: 'flex', gap: '12px' }}>

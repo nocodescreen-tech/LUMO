@@ -1,4 +1,4 @@
-const { Sale, Product, Client, CashSession, User } = require('../models');
+const { Sale, Product, Client, CashSession, FinanceEntry, User } = require('../models');
 const { validateSale } = require('../middleware/validators');
 const { sequelize } = require('../config/database');
 const { Op } = require('sequelize');
@@ -193,11 +193,23 @@ exports.createSale = async (req, res, next) => {
   }
 };
 
+async function hasRecordedDebtPayments(sale, transaction) {
+  if (!sale.clientId || !isCreditPayment(sale.methodePaiement, sale.statut)) return false;
+  const links = await FinanceEntry.findAll({
+    where: { userId: sale.userId, clientId: sale.clientId, kind: 'DEBT_PAYMENT',
+      [Op.or]: [{ saleId: sale.id }, { saleId: null, createdAt: { [Op.gte]: sale.createdAt } }] },
+    transaction, attributes: ['id', 'reversalForId']
+  });
+  const canceled = new Set(links.map(row => row.reversalForId).filter(Boolean));
+  return links.some(row => !row.reversalForId && !canceled.has(row.id));
+}
+
 exports.deleteSale = async (req, res, next) => {
   let transaction;
   try {
     transaction = await sequelize.transaction();
-    const sale = await Sale.findByPk(req.params.id, { transaction });
+    await User.findByPk(req.user.tenantId, { transaction, lock: transaction.LOCK.UPDATE });
+    const sale = await Sale.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
     if (!sale) {
       await transaction.rollback();
       return res.status(404).json({ message: "Vente non trouvée" });
@@ -207,6 +219,11 @@ exports.deleteSale = async (req, res, next) => {
     if (sale.userId !== req.user.tenantId && req.user.role !== 'superadmin') {
       await transaction.rollback();
       return res.status(403).json({ message: 'Accès refusé : cette vente ne vous appartient pas' });
+    }
+
+    if (await hasRecordedDebtPayments(sale, transaction)) {
+      await transaction.rollback();
+      return res.status(409).json({ message: 'Vente liée à un règlement. Un avoir ou une contre-écriture est nécessaire.' });
     }
 
     // Restitution du stock optimisée
@@ -267,6 +284,11 @@ exports.deleteAllSales = async (req, res, next) => {
     const transaction = await sequelize.transaction();
 
     try {
+      await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (await FinanceEntry.count({ where: { userId, kind: 'DEBT_PAYMENT' }, transaction })) {
+        await transaction.rollback();
+        return res.status(409).json({ message: 'La purge est indisponible après des règlements enregistrés. Conservez le journal.' });
+      }
       const sales = await Sale.findAll({ where: { userId }, transaction });
       
       // Accumuler les mouvements de stock pour tous les produits
@@ -363,6 +385,11 @@ exports.refundSale = async (req, res, next) => {
       return res.status(400).json({ message: 'Vente déjà remboursée' });
     }
     
+    if (await hasRecordedDebtPayments(sale, transaction)) {
+      await transaction.rollback();
+      return res.status(409).json({ message: 'Vente liée à un règlement. Un avoir ou une contre-écriture est nécessaire.' });
+    }
+
     // Restitution du stock
     if (sale.articles && Array.isArray(sale.articles)) {
       for (const item of sale.articles) {

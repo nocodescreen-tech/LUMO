@@ -1,4 +1,5 @@
 import { normalizeAmount, getEffectiveRate } from './currencyHelpers';
+import { financeMoney, type FinanceEntry } from './finance';
 
 type Lang = 'fr' | 'en';
 
@@ -711,3 +712,26 @@ export const generateCashSessionReport = (session: any, user: any) => {
     alert(t(lang, 'Une erreur est survenue lors de la génération du rapport de caisse.', 'An error occurred while generating the cash report.'));
   }
 };
+
+
+export function generateDebtReceipt(receipt: FinanceEntry, clientName: string, user: any) {
+  const lang = getPrintLanguage(user);
+  const title = receipt.reversalForId ? t(lang, 'REÇU D’ANNULATION', 'REVERSAL RECEIPT') : t(lang, 'REÇU DE RÈGLEMENT', 'PAYMENT RECEIPT');
+  const win = openPrintWindow(lang, 'Impossible d’ouvrir le reçu.', 'Could not open receipt.');
+  if (!win) return;
+  const methods: Record<string, string> = {
+    CASH: t(lang, 'Espèces', 'Cash'), MOBILE: 'Mobile Money', BANK: t(lang, 'Banque', 'Bank'), OTHER: t(lang, 'Non précisé', 'Unspecified')
+  };
+  writeAndPrint(win, `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${title} #${esc(receipt.id)}</title>
+  <style>body{max-width:580px;margin:35px auto;padding:20px;font:16px system-ui;color:#111} dt{font-weight:700} dd{margin:0 0 12px} h1{font-size:24px}</style></head><body>
+  <p>${esc(user?.entreprise?.nom || 'LUMO')}</p><h1>${title} #${esc(receipt.id)}</h1><dl>
+  <dt>${t(lang,'Date','Date')}</dt><dd>${esc(formatPrintDate(receipt.createdAt,lang))}</dd>
+  <dt>${t(lang,'Client','Customer')}</dt><dd>${esc(clientName)}</dd>
+  <dt>${t(lang,'Montant versé','Amount paid')}</dt><dd>${esc(financeMoney(receipt.amount,receipt.currency))} · ${esc(methods[receipt.method] || receipt.method)}</dd>
+  <dt>${t(lang,'Montant imputé','Amount applied')}</dt><dd>${esc(financeMoney(receipt.baseAmount,receipt.baseCurrency))}</dd>
+  ${receipt.balanceAfter != null ? `<dt>${t(lang,'Solde restant après règlement','Balance after payment')}</dt><dd>${esc(financeMoney(receipt.balanceAfter,receipt.baseCurrency))}</dd>` : ''}
+  ${receipt.reversalForId ? `<dt>${t(lang,'Règlement annulé','Reversed payment')}</dt><dd>#${esc(receipt.reversalForId)}</dd>` : ''}
+  ${receipt.saleId ? `<dt>${t(lang,'Vente','Sale')}</dt><dd>#${esc(receipt.saleId)}</dd>` : ''}
+  ${receipt.reference ? `<dt>${t(lang,'Référence','Reference')}</dt><dd>${esc(receipt.reference)}</dd>` : ''}
+  </dl></body></html>`);
+}
