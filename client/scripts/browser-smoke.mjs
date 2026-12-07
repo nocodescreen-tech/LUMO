@@ -185,6 +185,24 @@ try{
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  await wait(()=>evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='none'`));
  results.push({route:'/activities',width:412,checks:'page fade, drawer fade and Escape, focus restoration and reduced motion passed'});
+ // Direct Settings links must honor their destination and device display toggles must persist.
+ role='admin';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/settings#appearance'});
+ await wait(()=>evaluate(`!!document.querySelector('select[aria-label="Taille du texte"]') && document.querySelector('.settings-section-button[aria-current="page"]')?.textContent.includes('Apparence')`));
+ const icons=await evaluate(`(() => {
+   const nodes=[...document.querySelectorAll('.lumo-sidebar [data-workspace-module] svg')];
+   return {count:nodes.length,distinct:new Set(nodes.map(x=>x.innerHTML)).size};
+ })()`);
+ if(icons.count<15||icons.count!==icons.distinct)throw Error('Navigation destination icons are missing or repeated: '+JSON.stringify(icons));
+ await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='large';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='large'`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='large' && document.querySelector('select[aria-label="Taille du texte"]')?.value==='large'`));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Large text causes horizontal overflow on Settings');
+ await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='standard';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='standard'`));
+ results.push({route:'/settings#appearance',width:412,checks:'unique module icons, deep-link selection, persistent reading preference',icons:icons.count});
  // Mobile-size checkout with a synthetic API. No production routes or real payments.
  role='caissier';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});

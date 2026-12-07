@@ -442,3 +442,23 @@ html[data-theme='dark'] .premium-shadow {
     overflow: hidden !important;
   }
 }
+
+/* Device display preference; no account or company data are written. */
+html[data-lumo-text="large"]{font-size:112.5%}
+@media(min-width:769px){
+  html[data-lumo-nav-density="compact"] .lumo-shell .lumo-sidebar .nav-link{min-height:34px;padding-block:6px!important}
+}
+
+/* The application shell uses one hierarchy. Marketing and authentication remain independent. */
+.lumo-main .lumo-page h1{
+  font-family:var(--font-main);
+  color:var(--text-main);
+  font-size:clamp(1.45rem,1.06rem + 1.25vw,2rem)!important;
+  font-weight:750!important;line-height:1.2;letter-spacing:-.038em!important;
+}
+.lumo-main .lumo-page :is(.sa-panel-head,.dc-panel-head) h2{
+  font-family:var(--font-main);font-weight:700!important;letter-spacing:-.022em;line-height:1.3;
+}
+.lumo-main .lumo-page :is(.sa-header,.dc-header,.settings-page-heading) p{
+  font-family:var(--font-main);font-size:.875rem!important;line-height:1.5;font-weight:450!important;
+}

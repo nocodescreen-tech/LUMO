@@ -3,14 +3,8 @@ import { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
-    LayoutDashboard,
-    Package,
-    Users,
-    Truck,
     DollarSign,
-    ShoppingCart,
     ShoppingBag,
-    BarChart3,
     Settings,
     Bell,
     Search,
@@ -19,12 +13,7 @@ import {
     LogOut,
     ChevronLeft,
     Menu,
-    Wallet,
-    Activity,
-    CreditCard,
-    ShieldCheck,
     History,
-    UserPlus
 } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import NotificationDropdown from './NotificationDropdown';
@@ -34,6 +23,7 @@ import { toast } from 'sonner';
 import SessionTimeoutModal from './SessionTimeoutModal';
 import Modal from '../common/Modal';
 import './workspace-commercial.css';
+import {searchable,visibleSettings,workspaceIcons} from '../../design-system/workspaceNavigation';
 
 
 import { translations } from '../../translations';
@@ -176,47 +166,47 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     }, []);
 
     const rawNavItems = [
-        ...(user?.role==='admin' ? [{name:language==='en'?'My subscription':'Mon abonnement',icon:CreditCard,path:'/subscription',group:'STORE'}] : []),
-        ...(user?.role==='admin' ? [{name:language==='en'?'Executive overview':'Direction générale',icon:LayoutDashboard,path:'/executive',group:'STORE'}] : []),
-        ...(user?.role==='admin'||user?.permissions?.includes('crm.manage') ? [{name:language==='en'?'Sales CRM':'CRM et performance',icon:Users,path:'/crm',group:'STORE'}] : []),
-        ...(user ? [{name:language==='en'?'Notifications':'Notifications',icon:Bell,path:'/notifications',group:'STORE'}] : []),
-        ...(user?.role==='admin' ? [{name:language==='en'?'Budgets':'Budgets et engagements',icon:Activity,path:'/budgets',group:'STORE'}] : []),
-        ...(user&&user.role!=='superadmin' ? [{name:language==='en'?'Leave requests':'Congés et absences',icon:Activity,path:'/leave',group:'STORE'}] : []),
-        ...(user?.role === 'admin'||user?.permissions?.includes('expenses.request')||user?.permissions?.includes('expenses.review') ? [{name:language==='en'?'Expense approvals':'Approbations de dépenses',icon:Activity,path:'/expense-approvals',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Access governance':'Accès et permissions',icon:Activity,path:'/access-governance',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Payroll':'Paie et rémunérations',icon:Activity,path:'/payroll',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Human resources':'Ressources humaines',icon:Activity,path:'/hr',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Staff assignments':'Affectations équipe',icon:Activity,path:'/staff-assignments',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Treasury':'Trésorerie',icon:Activity,path:'/treasury',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Accounting':'Comptabilité',icon:Activity,path:'/accounting',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Receivables':'Créances et échéances',icon:Activity,path:'/receivables',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Documents':'Documents commerciaux',icon:Activity,path:'/documents',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Repairs':'Service après-vente',icon:Activity,path:'/repairs',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Warehouses':'Entrepôts',icon:Package,path:'/inventory',group:'STORE'}] : []),
-        ...(user?.role === 'admin' ? [{name:language==='en'?'Support':'Assistance',icon:Activity,path:'/support',group:'STORE'}] : []),
+        ...(user?.role==='admin' ? [{name:language==='en'?'My subscription':'Mon abonnement',icon:workspaceIcons['/subscription'], path:'/subscription',group:'STORE'}] : []),
+        ...(user?.role==='admin' ? [{name:language==='en'?'Executive overview':'Direction générale',icon:workspaceIcons['/executive'], path:'/executive',group:'STORE'}] : []),
+        ...(user?.role==='admin'||user?.permissions?.includes('crm.manage') ? [{name:language==='en'?'Sales CRM':'CRM et performance',icon:workspaceIcons['/crm'], path:'/crm',group:'STORE'}] : []),
+        ...(user ? [{name:language==='en'?'Notifications':'Notifications',icon:workspaceIcons['/notifications'], path:'/notifications',group:'STORE'}] : []),
+        ...(user?.role==='admin' ? [{name:language==='en'?'Budgets':'Budgets et engagements',icon:workspaceIcons['/budgets'], path:'/budgets',group:'STORE'}] : []),
+        ...(user&&user.role!=='superadmin' ? [{name:language==='en'?'Leave requests':'Congés et absences',icon:workspaceIcons['/leave'], path:'/leave',group:'STORE'}] : []),
+        ...(user?.role === 'admin'||user?.permissions?.includes('expenses.request')||user?.permissions?.includes('expenses.review') ? [{name:language==='en'?'Expense approvals':'Approbations de dépenses',icon:workspaceIcons['/expense-approvals'], path:'/expense-approvals',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Access governance':'Accès et permissions',icon:workspaceIcons['/access-governance'], path:'/access-governance',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Payroll':'Paie et rémunérations',icon:workspaceIcons['/payroll'], path:'/payroll',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Human resources':'Ressources humaines',icon:workspaceIcons['/hr'], path:'/hr',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Staff assignments':'Affectations équipe',icon:workspaceIcons['/staff-assignments'], path:'/staff-assignments',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Treasury':'Trésorerie',icon:workspaceIcons['/treasury'], path:'/treasury',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Accounting':'Comptabilité',icon:workspaceIcons['/accounting'], path:'/accounting',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Receivables':'Créances et échéances',icon:workspaceIcons['/receivables'], path:'/receivables',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Documents':'Documents commerciaux',icon:workspaceIcons['/documents'], path:'/documents',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Repairs':'Service après-vente',icon:workspaceIcons['/repairs'], path:'/repairs',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Warehouses':'Entrepôts',icon:workspaceIcons['/inventory'], path:'/inventory',group:'STORE'}] : []),
+        ...(user?.role === 'admin' ? [{name:language==='en'?'Support':'Assistance',icon:workspaceIcons['/support'], path:'/support',group:'STORE'}] : []),
         ...(user?.role === 'superadmin'
             ? [
-                { name: t.adminPlatform || 'Admin Platform', icon: ShieldCheck, path: '/superadmin', group: 'PLATFORM' },
-                { name: t.globalSettings || 'Global Settings', icon: Settings, path: '/settings', group: 'PLATFORM' },
-                { name: t.auditLogs || 'Audit Logs', icon: Activity, path: '/activities', group: 'PLATFORM' },
+                { name: t.adminPlatform || 'Admin Platform', icon:workspaceIcons['/superadmin'], path:'/superadmin', group: 'PLATFORM' },
+                { name: t.globalSettings || 'Global Settings', icon:workspaceIcons['/settings'], path:'/settings', group: 'PLATFORM' },
+                { name: t.auditLogs || 'Audit Logs', icon:workspaceIcons['/activities'], path:'/activities', group: 'PLATFORM' },
             ]
             : []),
-        { name: t.dashboard, icon: LayoutDashboard, path: '/', group: 'STORE' },
-        { name: t.pos, icon: ShoppingCart, path: '/pos', group: 'STORE' },
-        { name: t.products, icon: Package, path: '/products', group: 'STORE' },
-        { name: t.clients, icon: Users, path: '/clients', group: 'STORE' },
+        { name: t.dashboard, icon:workspaceIcons['/'], path:'/', group: 'STORE' },
+        { name: t.pos, icon:workspaceIcons['/pos'], path:'/pos', group: 'STORE' },
+        { name: t.products, icon:workspaceIcons['/products'], path:'/products', group: 'STORE' },
+        { name: t.clients, icon:workspaceIcons['/clients'], path:'/clients', group: 'STORE' },
         ...(user?.role === 'admin'
-          ? [{ name: t.team || 'Équipe', icon: UserPlus, path: '/subusers', group: 'STORE' }]
+          ? [{ name: t.team || 'Équipe', icon:workspaceIcons['/subusers'], path:'/subusers', group: 'STORE' }]
           : []),
-        { name: t.sales, icon: Wallet, path: '/sales', group: 'STORE' },
-        { name: t.purchases, icon: ShoppingBag, path: '/purchases', group: 'STORE' },
-        { name: t.stockHistoryNav || 'Stock History', icon: History, path: '/stock-history', group: 'STORE' },
-        ...(enabledModules.includes('analytics') ? [{ name: t.stats, icon: BarChart3, path: '/stats', group: 'STORE' }] : []),
-        ...(enabledModules.includes('cash') ? [{ name: t.cashNav || 'Treasury', icon: Wallet, path: '/cash', group: 'STORE' }] : []),
-        ...(enabledModules.includes('suppliers') ? [{ name: t.suppliers, icon: Truck, path: '/fournisseurs', group: 'STORE' }] : []),
-        ...(enabledModules.includes('debts') ? [{ name: t.debts, icon: CreditCard, path: '/dettes', group: 'STORE' }] : []),
-        ...(user?.role !== 'superadmin' ? [{ name: t.activities, icon: Activity, path: '/activities', group: 'STORE' }] : []),
-        ...(user?.role !== 'superadmin' ? [{ name: t.settings, icon: Settings, path: '/settings', group: 'STORE' }] : []),
+        { name: t.sales, icon:workspaceIcons['/sales'], path:'/sales', group: 'STORE' },
+        { name: t.purchases, icon:workspaceIcons['/purchases'], path:'/purchases', group: 'STORE' },
+        { name: t.stockHistoryNav || 'Stock History', icon:workspaceIcons['/stock-history'], path:'/stock-history', group: 'STORE' },
+        ...(enabledModules.includes('analytics') ? [{ name: t.stats, icon:workspaceIcons['/stats'], path:'/stats', group: 'STORE' }] : []),
+        ...(enabledModules.includes('cash') ? [{ name: t.cashNav || 'Treasury', icon:workspaceIcons['/cash'], path:'/cash', group: 'STORE' }] : []),
+        ...(enabledModules.includes('suppliers') ? [{ name: t.suppliers, icon:workspaceIcons['/fournisseurs'], path:'/fournisseurs', group: 'STORE' }] : []),
+        ...(enabledModules.includes('debts') ? [{ name: t.debts, icon:workspaceIcons['/dettes'], path:'/dettes', group: 'STORE' }] : []),
+        ...(user?.role !== 'superadmin' ? [{ name: t.activities, icon:workspaceIcons['/activities'], path:'/activities', group: 'STORE' }] : []),
+        ...(user?.role !== 'superadmin' ? [{ name: t.settings, icon:workspaceIcons['/settings'], path:'/settings', group: 'STORE' }] : []),
     ];
 
     const order=['PILOT','SALES','INVENTORY','FINANCE','TEAM','SYSTEM','PLATFORM'];
@@ -231,6 +221,15 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     const groups=order.filter(g=>navItems.some(i=>i.group===g));
     const groupNames:Record<string,[string,string]>={PILOT:['Pilotage','Overview'],SALES:['Commerce','Sales'],INVENTORY:['Stock et achats','Inventory'],FINANCE:['Finance','Finance'],TEAM:['Équipe et RH','People'],SYSTEM:['Administration','Administration'],PLATFORM:['Plateforme','Platform']};
 
+    const settingsItems = visibleSettings(user?.role).filter(()=>navItems.some(i=>i.path==='/settings')).map(section=>({
+      name:language==='en'?section.en:section.fr, icon:section.icon, path:'/settings#'+section.id,
+      category:language==='en'?'Settings':'Paramètres',
+      keywords:language==='en'?section.descriptionEn:section.descriptionFr,
+    }));
+    const searchItems=[...navItems.map(item=>({...item,category:language==='en'?'Module':'Module',keywords:''})),...settingsItems];
+    const q=searchable(searchQuery);
+    const navigationMatches=q?searchItems.filter(i=>searchable(i.name+' '+i.category+' '+i.keywords).includes(q)):[];
+ 
     const getAvatarUrl = () => {
         if (!user?.avatar || user.avatar === 'default_avatar.png') {
             return undefined;
@@ -377,6 +376,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                                     <NavLink
                                         key={item.path}
                                         to={item.path}
+                                        data-workspace-module={item.path}
                                         end={item.path === '/'}
                                         title={item.name}
                                         aria-label={item.name}
@@ -488,9 +488,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                                 onBlur={() => setTimeout(() => setShowSearchResults(false), 150)}
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
-                                        const matches = navItems.filter(item =>
-                                            item.name.toLowerCase().includes(searchQuery.toLowerCase())
-                                        );
+                                        const matches=navigationMatches;
                                         if (matches.length > 0) {
                                             navigate(matches[0].path);
                                             setSearchQuery('');
@@ -517,32 +515,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                                 }}
                             />
                             {showSearchResults && (() => {
-                                // ── Catalogue complet de tous les éléments navigables ──
-                                const searchItems = [
-                                    // Modules principaux
-                                    ...navItems.map(item => ({ ...item, category: t.searchCategoryModule || 'Module' })),
-                                    // Sous-sections des Paramètres
-                                    { name: t.searchProfilEntreprise || 'Profil & Entreprise', icon: Settings, path: '/settings#profil', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchEquipeUtilisateurs || 'Équipe & Utilisateurs', icon: Users, path: '/settings#equipe', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchNotifications || 'Notifications', icon: Bell, path: '/notifications', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchSecurite || 'Sécurité & Mot de passe', icon: ShieldCheck, path: '/settings#securite', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchThemeApparence || 'Thème & Apparence', icon: Moon, path: '/settings#theme', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchDeviseTaux || 'Devise & Taux de change', icon: DollarSign, path: '/settings#devise', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchModulesIntegrations || 'Modules & Intégrations', icon: Package, path: '/settings#modules', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchSauvegarde || 'Sauvegarde des données', icon: Settings, path: '/settings#backup', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchPermissionsRoles || 'Permissions & Rôles', icon: ShieldCheck, path: '/settings#permissions', category: t.searchCategoryParametres || 'Paramètres' },
-                                    { name: t.searchDangerZone || 'Réinitialisation / Danger Zone', icon: Settings, path: '/settings#danger', category: t.searchCategoryParametres || 'Paramètres' },
-                                    // Raccourcis actions
-                                    { name: t.searchNouvelleVente || 'Nouvelle Vente (POS)', icon: ShoppingCart, path: '/pos', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                    { name: t.searchAjouterProduit || 'Ajouter un Produit', icon: Package, path: '/products', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                    { name: t.searchAjouterClient || 'Ajouter un Client', icon: Users, path: '/clients', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                    { name: t.searchRapportAnalytique || 'Rapport Analytique', icon: BarChart3, path: '/stats', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                    { name: t.searchHistoriqueStocks || 'Historique des Stocks', icon: History, path: '/stock-history', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                    { name: t.searchTresorerieCaisse || 'Trésorerie / Caisse', icon: Wallet, path: '/cash', category: t.searchCategoryActionRapide || 'Action rapide' },
-                                ];
-
-                                const q = searchQuery.toLowerCase();
-                                const matches = searchItems.filter(item => navItems.some(n=>n.path===item.path.split('#')[0])&&(user?.role==='admin'||user?.role==='superadmin'||!item.path.includes('#'))&&(item.name.toLowerCase().includes(q)||item.category.toLowerCase().includes(q)));
+                                const matches=navigationMatches;
                                 // Déduplique par path (modules principaux peuvent apparaître deux fois)
                                 const seen = new Set<string>();
                                 const unique = matches.filter(m => {

@@ -9,6 +9,7 @@ import api from './api/axios';
 import { Loader2 } from 'lucide-react';
 import { useRuntimeTranslator } from './i18n/runtimeTranslator';
 import './design-system/motion.css';
+import {applyDisplayPreferences} from './design-system/displayPreferences';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -76,6 +77,8 @@ const App = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+
+  useEffect(()=>{ applyDisplayPreferences(); const sync=()=>applyDisplayPreferences(); window.addEventListener('storage',sync); return()=>window.removeEventListener('storage',sync); },[]);
 
   // Tentative unique de récupération de session au montage : si aucun token
   // n'est présent en mémoire (ex: après un rafraîchissement de page), on essaie
