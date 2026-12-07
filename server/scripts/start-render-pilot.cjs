@@ -13,7 +13,7 @@ const COOKIE = '__Host-lumo-pilot';
 const TTL = 8 * 60 * 60;
 
 function readConfig(env) {
-  const invalid = () => { throw new Error('Le pilote exige une base Neon vide et dédiée, son URL Render HTTPS et trois secrets distincts.'); };
+  const invalid = () => { throw Object.assign(new Error('Le pilote exige une base Neon vide et dédiée, son URL Render HTTPS et trois secrets distincts.'),{pilotCode:'PILOT_CONFIG'}); };
   let db, host;
   try { db = new URL(env.DATABASE_URL); host = new URL(env.RENDER_EXTERNAL_URL); } catch { return invalid(); }
   const secrets = [env.JWT_SECRET, env.LUMO_PILOT_GATE_PASSWORD, env.LUMO_PILOT_ACCOUNT_PASSWORD];
@@ -88,13 +88,27 @@ function webPilot(cfg, { api, build, ready }) {
   return app;
 }
 
-async function initialize(cfg, {sequelize, models, bootstrap}) {
-  await sequelize.authenticate();
-  const [[{ name, tls, users, migrated }]] = await sequelize.query(`SELECT current_database() AS name,
-      (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,
+async function verifyNeonTarget(sequelize) {
+  const connection = await sequelize.connectionManager.getConnection({type:'SELECT',useMaster:true});
+  try {
+    // Neon terminates client TLS at its proxy. pg_stat_ssl can describe only the
+    // internal proxy-to-worker hop; inspect the actual Node PostgreSQL socket.
+    const socket = connection.connection?.stream;
+    if (socket?.encrypted !== true || socket.authorized !== true || !['TLSv1.2','TLSv1.3'].includes(socket.getProtocol?.())) {
+      throw Object.assign(new Error('Connexion TLS PostgreSQL non authentifiée.'),{pilotCode:'PILOT_DB_TLS'});
+    }
+    const {rows:[target]} = await connection.query(`SELECT current_database() AS name,
       to_regclass('public."Users"') IS NOT NULL AS users,
       to_regclass('public."LumoSchemaMigrations"') IS NOT NULL AS migrated`);
-  if (name !== DB || !tls) throw new Error('Cible ou TLS incorrect : aucune initialisation.');
+    if (target?.name !== DB) throw Object.assign(new Error('Cible PostgreSQL incorrecte.'),{pilotCode:'PILOT_DB_NAME'});
+    return target;
+  } finally {
+    await sequelize.connectionManager.releaseConnection(connection);
+  }
+}
+
+async function initialize(cfg, {sequelize, models, bootstrap}) {
+  const {users,migrated} = await verifyNeonTarget(sequelize);
   if (!users && !migrated) {
     await bootstrap({apply:true});
     await sequelize.transaction(async transaction => {
@@ -130,8 +144,11 @@ async function start() {
   });
 }
 
-if (require.main === module) start().catch(() => {
-  console.error('Démarrage du pilote refusé. Vérifier la configuration dédiée, la base et les secrets dans le tableau de bord.');
+if (require.main === module) start().catch(error => {
+  const known = new Set(['PILOT_CONFIG','PILOT_DB_TLS','PILOT_DB_NAME','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
+    'ECONNREFUSED','28P01','3D000','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
+  const code = [error?.pilotCode,error?.code,error?.parent?.code,error?.original?.code].find(value=>known.has(value));
+  console.error('Démarrage du pilote refusé ['+(code || 'PILOT_STARTUP')+']. Vérifier la configuration dédiée dans Render.');
   process.exit(1);
 });
-module.exports = {readConfig, webPilot, initialize};
+module.exports = {readConfig, webPilot, initialize, verifyNeonTarget};

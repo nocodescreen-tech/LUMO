@@ -3,7 +3,7 @@ const {tmpdir} = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const request = require('supertest');
-const {readConfig, webPilot, initialize} = require('../scripts/start-render-pilot.cjs');
+const {readConfig, webPilot, initialize, verifyNeonTarget} = require('../scripts/start-render-pilot.cjs');
 
 const env = {
   NODE_ENV:'production', LUMO_DEPLOY_ENV:'staging', LUMO_STAGING_DATABASE:'lumo_staging_neon_pilot',
@@ -48,9 +48,34 @@ test('only health is public; private pilot keeps API headers intact',async()=>{
   expect((await request(app).get('/api/sales').set('Cookie',cookie+'x')).status).toBe(401);
 });
 
-test('never initializes without database identity and negotiated TLS',async()=>{
+function fixtureSocket(overrides={}, name='lumo_staging_neon_pilot') {
+  const client={connection:{stream:{encrypted:true,authorized:true,getProtocol:()=> 'TLSv1.3',...overrides}},
+    query:jest.fn().mockResolvedValue({rows:[{name,users:false,migrated:false}]})};
+  const releaseConnection=jest.fn().mockResolvedValue(undefined);
+  const sequelize={connectionManager:{getConnection:jest.fn().mockResolvedValue(client),releaseConnection}};
+  return {client,sequelize,releaseConnection};
+}
+
+test('verifies the real client socket rather than the internal proxy hop',async()=>{
+  const {client,sequelize,releaseConnection}=fixtureSocket();
+  await expect(verifyNeonTarget(sequelize)).resolves.toEqual({name:'lumo_staging_neon_pilot',users:false,migrated:false});
+  expect(client.query.mock.calls[0][0]).not.toContain('pg_stat_ssl');
+  expect(releaseConnection).toHaveBeenCalledWith(client);
+});
+
+test.each([{encrypted:false},{authorized:false},{getProtocol:()=> 'TLSv1.1'}])(
+  'never initializes on an insecure client socket (%#)',async overrides=>{
   const bootstrap=jest.fn();
-  const sequelize={authenticate:async()=>{},query:async()=>[[{name:'lumo_staging_neon_pilot',tls:false}]]};
+  const {client,sequelize,releaseConnection}=fixtureSocket(overrides);
   await expect(initialize(cfg,{sequelize,models:{},bootstrap})).rejects.toThrow('TLS');
+  expect(client.query).not.toHaveBeenCalled();
+  expect(bootstrap).not.toHaveBeenCalled();
+  expect(releaseConnection).toHaveBeenCalledWith(client);
+});
+
+test('never initializes the wrong database even over authenticated TLS',async()=>{
+  const {sequelize}=fixtureSocket({},'wrong-database');
+  const bootstrap=jest.fn();
+  await expect(initialize(cfg,{sequelize,models:{},bootstrap})).rejects.toThrow('Cible');
   expect(bootstrap).not.toHaveBeenCalled();
 });
