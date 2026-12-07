@@ -8,7 +8,7 @@ import {performance} from 'node:perf_hooks';
 const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
-const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 let role=null;const requests=[];
 const server=createServer(async(req,res)=>{
  try{
@@ -67,6 +67,30 @@ try{
    results.push({route,width,elapsedMs:Math.round(performance.now()-start),...metrics,horizontalOverflow:metrics.scrollWidth>metrics.width+2});
   }
  }
+ // Verify the actual public product preview on a compact viewport.
+ await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/?test=landing-preview'});
+ await wait(()=>evaluate('document.querySelector(".lc-hero img")?.naturalWidth===1440'));
+ await evaluate(`document.querySelector('.lc-consent .secondary')?.click(); document.querySelector('.lc-menu')?.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc-menu')?.getAttribute('aria-expanded')==='true'`));
+ await evaluate(`document.querySelector('#lc-navigation a[href="#apercu"]')?.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc-menu')?.getAttribute('aria-expanded')==='false' && location.hash==='#apercu'`));
+ for(const [index,image] of [[0,'dashboard'],[1,'pos'],[2,'mobile']]){
+   await evaluate(`document.querySelectorAll('.lc-show-nav button')[${index}].click()`);
+   await wait(()=>evaluate(`(() => {
+     const img=document.querySelector('#lc-preview img');
+     const current=document.querySelectorAll('.lc-show-nav button')[${index}];
+     return img?.naturalWidth>0 && img.getAttribute('src')==='/landing/pilot-${image}.webp' &&
+       current?.getAttribute('aria-pressed')==='true' &&
+       document.querySelector('#lc-preview a')?.getAttribute('href')===img.getAttribute('src') &&
+       document.documentElement.scrollWidth<=innerWidth+2;
+   })()`));
+ }
+ await evaluate(`document.querySelector('.lc-nav button[aria-label="Passer en anglais"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc')?.lang==='en' && document.querySelector('.lc-hero h1')?.textContent.includes('Manage your sales.')`));
+ await evaluate(`document.querySelector('.lc-nav button[aria-label="Switch to French"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc')?.lang==='fr'`));
+ results.push({route:'/',width:360,checks:'product captures, accessible selections, mobile navigation and FR/EN passed'});
  // Exercise the real router and in-memory auth hydration against a mock API.
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  for(const scenario of [{role:'admin',route:'/activities',expected:'/activities',selector:'.lumo-sidebar'},{role:'vendeur',route:'/accounting',expected:'/',selector:'.dc h1'}]){
