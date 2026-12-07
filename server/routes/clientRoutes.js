@@ -1,7 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { getClients, createClient, updateClient, deleteClient, settleDebt, sendReminder, getClientSales, deleteAllClients } = require('../controllers/clientController');
-const { protect } = require('../middleware/authMiddleware');
+const { getClients, createClient, updateClient, deleteClient, sendReminder, getClientSales, deleteAllClients } = require('../controllers/clientController');
+const { protect, checkPermission } = require('../middleware/authMiddleware');
+const { settleDebt, getDebtPayments } = require('../controllers/financeController');
 
 /**
  * @swagger
@@ -104,7 +105,8 @@ router.delete('/:id', protect, deleteClient);
  *       200:
  *         description: Dette mise à jour
  */
-router.post('/:id/regler', protect, settleDebt);
+router.post('/:id/regler', protect, checkPermission('debts.settle'), settleDebt);
+router.get('/:id/payments', protect, checkPermission('debts'), getDebtPayments);
 
 /**
  * @swagger

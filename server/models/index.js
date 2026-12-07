@@ -10,6 +10,7 @@ const Newsletter = require('./Newsletter');
 const GlobalSetting = require('./GlobalSetting');
 const StockMovement = require('./StockMovement');
 const CashSession = require('./CashSession');
+const FinanceEntry = require('./FinanceEntry');
 const Feedback = require('./Feedback');
 const StaffPayment = require('./StaffPayment');
 
@@ -57,6 +58,7 @@ module.exports = {
   GlobalSetting,
   StockMovement,
   CashSession,
+  FinanceEntry,
   Feedback,
   StaffPayment
 };

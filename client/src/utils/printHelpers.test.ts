@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { generateTicket } from './printHelpers';
+import { generateDebtReceipt, generateTicket } from './printHelpers';
 
 const sale = {
   id: 12, devise: 'CDF', devisePaiement: 'USD', tauxChange: 2500,
@@ -36,4 +36,17 @@ describe('reçu de caisse', () => {
     expect(receipt()).toContain('REMBOURSÉ');
     expect(receipt()).not.toContain('Monnaie à rendre');
   });
+});
+
+
+it('imprime le montant versé, le montant imputé et le solde avec les devises distinctes', () => {
+  generateDebtReceipt({
+    id: 17, kind: 'DEBT_PAYMENT', method: 'CASH', label: 'Règlement client',
+    amount: 75000, currency: 'CDF', baseAmount: 30, baseCurrency: 'USD', balanceAfter: 20,
+    createdAt: '2026-12-07T10:00:00Z', saleId: 8, reference: 'T-100'
+  }, 'Client Test', { preferences: { language: 'fr' } });
+  expect(receipt()).toMatch(/Montant versé\s*75\D?000 CDF/);
+  expect(receipt()).toMatch(/Montant imputé\s*30 USD/);
+  expect(receipt()).toMatch(/Solde restant après règlement\s*20 USD/);
+  expect(receipt()).toMatch(/Vente\s*#8/);
 });
