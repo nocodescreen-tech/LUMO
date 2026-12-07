@@ -241,7 +241,7 @@ const POS = () => {
         } else {
             toast.error(t('posBarcodeUnknown').replace('{code}', normalized), {
                 description: "Le produit n'existe pas ou le code est mal renseigné.",
-                icon: HelpCircle
+                icon: <HelpCircle size={18} aria-hidden="true" />
             });
         }
     };

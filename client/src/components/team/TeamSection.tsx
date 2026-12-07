@@ -12,12 +12,21 @@ import Modal from '../common/Modal';
 import ConfirmModal from '../common/ConfirmModal';
 import InputField from '../common/InputField';
 
+type NewTeamMember = {
+  nom: string;
+  email: string;
+  motDePasse: string;
+  role: string;
+  telephone: string;
+  permissions: string[];
+};
+
 export const TeamSection = () => {
   const { t } = useTranslation();
   const [subUsers, setSubUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newUser, setNewUser] = useState({
+  const [newUser, setNewUser] = useState<NewTeamMember>({
     nom: '',
     email: '',
     motDePasse: '',
