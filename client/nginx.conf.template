@@ -1,5 +1,5 @@
 server {
-    # Use Railway's injected PORT, fallback to 80
+    # Use Railway's injected PORT, fallback to 8080
     listen ${PORT};
     server_name _;
     resolver 8.8.8.8 valid=30s;

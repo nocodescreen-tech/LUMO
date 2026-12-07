@@ -1,5 +1,6 @@
 const { Sequelize } = require('sequelize');
 const config = require('./index');
+const { postgresTls } = require('./postgresTls');
 
 const isRailway = config.databaseUrl && (config.databaseUrl.startsWith('postgres://') || config.databaseUrl.startsWith('postgresql://'));
 const isTest = process.env.NODE_ENV === 'test' || !!process.env.JEST_WORKER_ID;
@@ -11,7 +12,7 @@ const sequelize = new Sequelize(config.db.name, config.db.user, config.db.pass, 
   port: config.db.port,
   dialect: 'postgres',
   dialectOptions: useSsl ? {
-    ssl: { require: true, rejectUnauthorized: false }
+    ssl: postgresTls()
   } : {},
   logging: false,
   pool: {
