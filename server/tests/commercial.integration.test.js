@@ -406,16 +406,51 @@ suite('Commercial PostgreSQL integration',()=>{
  const sale=await post('/sales',body);expect(sale.status).toBe(201);expect((await post('/sales',body)).status).toBe(200);
  const row=await Receivable.findOne({where:{userId:a.id,saleId:sale.body.data.id}});expect(Number(row.original)).toBe(50000);expect(Number(row.balance)).toBe(37500);
  expect(Number((await client.reload()).detteTotale)).toBe(37500);expect(Number((await session.reload()).expectedBalance)).toBe(cashBefore+12500);
- const payment={montant:10000,currency:'CDF',note:'Cash receipt',operationId:'receivable-pay-0001'};
- expect((await post('/finance/receivables/'+row.id+'/payments',payment)).status).toBe(201);expect((await post('/finance/receivables/'+row.id+'/payments',payment)).status).toBe(200);
+ const payment={montant:4,currency:'CDF',tenderCurrency:'USD',exchangeRateExpected:2500,note:'Cash receipt',operationId:'receivable-pay-0001'};
+ expect((await post('/finance/receivables/'+row.id+'/payments',{...payment,exchangeRateExpected:2499})).status).toBe(409);
+ const paid=await post('/finance/receivables/'+row.id+'/payments',payment);expect(paid.status).toBe(201);
+ expect(paid.body.data).toMatchObject({amount:'10000.00',currency:'CDF',tenderAmount:'4.00',tenderCurrency:'USD',tenderRate:'2500.000000'});expect((await post('/finance/receivables/'+row.id+'/payments',payment)).status).toBe(200);
  expect(Number((await row.reload()).balance)).toBe(27500);
- expect((await post('/finance/receivables/'+row.id+'/payments',{...payment,montant:30000,operationId:'receivable-excess-001'})).status).toBe(409);
+ expect((await post('/finance/receivables/'+row.id+'/payments',{...payment,montant:12,operationId:'receivable-excess-001'})).status).toBe(409);
  const foreign=generateToken(b.id,'support-test').accessToken;expect((await request(app).post('/finance/receivables/'+row.id+'/payments').set('Authorization','Bearer '+foreign).send({...payment,operationId:'foreign-receivable-001'})).status).toBe(404);
  expect((await post('/clients/'+client.id+'/settle',{montant:27500})).status).toBe(200);
  expect(Number((await row.reload()).balance)).toBe(0);expect(Number((await client.reload()).detteTotale)).toBe(0);expect(Number((await session.reload()).expectedBalance)).toBe(cashBefore+50000);
  expect((await Sale.findByPk(sale.body.data.id)).statut).toBe('Complétée');expect(await ReceivablePayment.count({where:{receivableId:row.id}})).toBe(3);
  const revenue=await JournalEntry.findAll({where:{userId:a.id,event:'SALE',reference:String(sale.body.data.id)}});expect(revenue.length).toBe(1);expect(Number(revenue[0].amount)).toBe(50000);
  const first=await ReceivablePayment.findOne({where:{receivableId:row.id}});await expect(first.destroy()).rejects.toThrow();
+ });
+ test('receivable paid in CDF keeps a USD balance and one sale even after replay',async()=>{
+  const {Receivable,ReceivablePayment}=require('../models');
+  const owner=await User.create({nom:'USD merchant',email:'fx-receivable@example.com',motDePasse:'TestOnlyPassword123!',
+    isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'fx-test'}],
+    entreprise:{nom:'USD Shop',devise:'USD'},preferences:{exchangeRate:2500}});
+  const token=generateToken(owner.id,'fx-test').accessToken;
+  const send=(path,body)=>request(app).post(path).set('Authorization','Bearer '+token).send(body);
+  const p=await Product.create({nom:'USD product',prix:50,prixAchat:10,devise:'USD',stock:3,userId:owner.id});
+  const cust=await Client.create({nom:'USD customer',userId:owner.id});
+  expect((await send('/cash/open',{openingBalance:100})).status).toBe(201);
+  const sale=await send('/sales',payload(p,1,50,{methodePaiement:'Crédit',clientId:cust.id,operationId:'receivable-fx-sale-001'}));
+  expect(sale.status).toBe(201);
+  const row=await Receivable.findOne({where:{userId:owner.id,saleId:sale.body.data.id}});
+  const path='/finance/receivables/'+row.id+'/payments';
+  const payment={montant:75000,currency:'USD',tenderCurrency:'CDF',exchangeRateExpected:2500,operationId:'receivable-fx-pay-cdf-001'};
+  const paid=await send(path,payment);
+  expect(paid.status).toBe(201);
+  expect(paid.body.data).toMatchObject({amount:'30.00',currency:'USD',tenderAmount:'75000.00',tenderCurrency:'CDF',tenderRate:'2500.000000'});
+  await owner.update({preferences:{...owner.preferences,exchangeRate:2600}});
+  const retry=await send(path,payment);
+  expect(retry.status).toBe(200);
+  expect(retry.body.data.id).toBe(paid.body.data.id);
+  expect(await Sale.count({where:{userId:owner.id}})).toBe(1);
+  expect(await ReceivablePayment.count({where:{receivableId:row.id}})).toBe(1);
+  expect(Number((await row.reload()).balance)).toBe(20);
+  expect(Number((await cust.reload()).detteTotale)).toBe(20);
+  const cash=await CashSession.findOne({where:{userId:owner.id,branchKey:0,status:'OPEN'}});
+  expect(Number(cash.expectedBalance)).toBe(130);
+  expect(await JournalEntry.count({where:{userId:owner.id,event:'SALE'}})).toBe(1);
+  const entry=await JournalEntry.findOne({where:{userId:owner.id,event:'DEBT_PAYMENT'}});
+  expect(entry).toMatchObject({debitAccount:'CASH',creditAccount:'RECEIVABLE',currency:'USD'});
+  expect(Number(entry.amount)).toBe(30);
  });
  test('repair advances are liabilities until invoicing and refunds are single-use',async()=>{
  const {RepairBill,RepairPayment}=require('../models');
