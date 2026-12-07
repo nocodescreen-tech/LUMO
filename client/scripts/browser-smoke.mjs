@@ -157,6 +157,21 @@ try{
   await writeFile(path.join(out,'authenticated-'+role+'.png'),Buffer.from(capture.data,'base64'));
   results.push({role,route:scenario.route,expectedPath:scenario.expected,actualPath:state.path,elapsedMs:Math.round(performance.now()-start),horizontalOverflow:state.scrollWidth>state.width+2,checks:'passed'});
  }
+ // Real browser: desktop/mobile page fades and accessible menu exit.
+ role='admin';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+ await call('Page.navigate',{url:origin+'/activities?browserMotion=1'});
+ await wait(()=>evaluate(`!!document.querySelector('.lumo-mobile-nav button') && !!document.querySelector('.lumo-main .lumo-route-enter')`));
+ if(!await evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='lumo-crossfade'`))throw Error('Workspace page has no motion');
+ await evaluate(`document.querySelector('.lumo-mobile-nav button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-mobile-scrim') && document.querySelector('#lumo-nav-drawer').getAttribute('aria-hidden')!=='true'`));
+ await wait(()=>evaluate(`Number(getComputedStyle(document.querySelector('.lumo-mobile-scrim')).opacity)>.95`));
+ await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+ await wait(()=>evaluate(`!document.querySelector('.lumo-mobile-scrim') && document.querySelector('#lumo-nav-drawer').getAttribute('aria-hidden')==='true' && !!document.activeElement.closest('.lumo-mobile-nav')`));
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await wait(()=>evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='none'`));
+ results.push({route:'/activities',width:412,checks:'page fade, drawer fade and Escape, focus restoration and reduced motion passed'});
  // Mobile-size checkout with a synthetic API. No production routes or real payments.
  role='caissier';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});

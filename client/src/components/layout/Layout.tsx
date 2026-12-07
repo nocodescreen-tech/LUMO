@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
     LayoutDashboard,
     Package,
@@ -50,9 +50,13 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         logout
     } = useAuthStore();
 
-    const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-    const [isMobile, setIsMobile] = useState(false);
-    const [isTablet, setIsTablet] = useState(false);
+    const reduce=useReducedMotion();
+    const screen=()=>window.innerWidth<=768?'mobile':window.innerWidth<=1024?'tablet':'desktop';
+    const lastScreen=useRef(screen());
+    const [isSidebarOpen, setIsSidebarOpen] = useState(()=>screen()==='desktop');
+    const [isMobile, setIsMobile] = useState(()=>screen()==='mobile');
+    const [isTablet, setIsTablet] = useState(()=>screen()==='tablet');
+    const drawerOpen=isMobile&&isSidebarOpen;
     const [showNotifications, setShowNotifications] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const [logoutLoading, setLogoutLoading] = useState(false);
@@ -135,6 +139,13 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         return()=>{stopped=true;clearInterval(interval);document.removeEventListener('visibilitychange',poll);window.removeEventListener('lumo-notifications-change',onLocalChange);};
     },[user?.id,user?.role,fetchUnreadCount]);
 
+    useEffect(() => {
+        if(!drawerOpen)return;
+        const close=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();setIsSidebarOpen(false);requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.lumo-mobile-nav button')?.focus());}};
+        window.addEventListener('keydown',close);
+        return()=>window.removeEventListener('keydown',close);
+    },[drawerOpen]);
+
     const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light');
 
     useEffect(() => {
@@ -144,8 +155,8 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
             const tablet = w > 768 && w <= 1024;
             setIsMobile(mobile);
             setIsTablet(tablet);
-            if (mobile) setIsSidebarOpen(false);
-            else if (tablet) setIsSidebarOpen(false);
+            const next=mobile?'mobile':tablet?'tablet':'desktop';
+            if(next!==lastScreen.current){lastScreen.current=next;setIsSidebarOpen(next==='desktop');}
         };
         const handleOnline = () => setIsOnline(true);
         const handleOffline = () => setIsOnline(false);
@@ -278,23 +289,23 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                 </div>
             </Modal>
 
-            {/* Mobile overlay */}
-            {isMobile && isSidebarOpen && (
-                <div
-                    style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 40 }}
-                    onClick={() => setIsSidebarOpen(false)}
-                />
-            )}
-
+            <AnimatePresence initial={false}>
+                {drawerOpen && <motion.div className="lumo-mobile-scrim" key="mobile-drawer-scrim" aria-hidden="true"
+                    initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}}
+                    transition={{duration:reduce?0:.24,ease:'easeOut'}} onClick={()=>setIsSidebarOpen(false)}/>}
+            </AnimatePresence>
 
             {/* Sidebar */}
             <motion.aside
                 className="lumo-sidebar"
+                id="lumo-nav-drawer"
+                aria-hidden={isMobile&&!isSidebarOpen||undefined}
+                initial={false}
                 animate={{ 
-                    width: isSidebarOpen ? (isMobile ? 280 : 248) : (isMobile ? 0 : 72),
+                    width: isMobile ? 280 : (isSidebarOpen ? 248 : 72),
                     x: isMobile && !isSidebarOpen ? -280 : 0
                 }}
-                transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
+                transition={{ duration: reduce?0:.32, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                     position: 'fixed',
                     left: 0,
@@ -308,6 +319,9 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                     display: 'flex',
                     flexDirection: 'column',
                     overflow: 'hidden',
+                    pointerEvents:isMobile&&!isSidebarOpen?'none':undefined,
+                    visibility:isMobile&&!isSidebarOpen?'hidden':undefined,
+                    transition:isMobile&&!isSidebarOpen&&!reduce?'visibility 0s linear .32s':undefined,
                     boxShadow: isMobile && isSidebarOpen ? 'var(--shadow-premium)' : 'none'
                 }}
             >
@@ -423,7 +437,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                 style={{
                     flex: 1,
                     marginLeft: isMobile ? 0 : (isSidebarOpen ? 248 : 72),
-                    transition: 'margin-left 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+                    transition: reduce?'none':'margin-left .32s cubic-bezier(.22,1,.36,1)',
                     padding: isMobile ? '0 12px 90px' : '0 28px 32px',
                     minWidth: 0,
                     height: '100vh',
@@ -455,6 +469,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                             type="button"
                             aria-label={language === 'fr' ? 'Menu de navigation' : 'Navigation menu'}
                             aria-expanded={isSidebarOpen}
+                            aria-controls="lumo-nav-drawer"
                             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
                             className="flex-center"
                             style={{ width: '40px', height: '40px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-main)', cursor: 'pointer', boxShadow: 'var(--shadow-sm)', flexShrink: 0 }}
@@ -692,19 +707,12 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
                 </header>
 
                 <div className="lumo-page" style={{ marginTop: '24px' }}>
-                    <motion.div
-                        key={location.pathname}
-                        initial={{ opacity: 0, y: 16 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    >
-                        {children}
-                    </motion.div>
+                    {children}
                 </div>
             </main>
  {isMobile && !isSidebarOpen && <nav className="lumo-mobile-nav" aria-label={language === 'fr' ? 'Accès rapides' : 'Quick navigation'}>
  {navItems.filter(item=>['/','/products','/pos','/sales'].includes(item.path)).map(item=><NavLink key={item.path} to={item.path} end={item.path==='/'} className={({isActive})=>isActive?'is-active':''}><item.icon size={21}/><span>{item.name}</span></NavLink>)}
- <button type="button" onClick={()=>setIsSidebarOpen(true)}><Menu size={21}/><span>{language==='fr'?'Plus':'More'}</span></button>
+ <button type="button" aria-expanded={false} aria-controls="lumo-nav-drawer" onClick={()=>setIsSidebarOpen(true)}><Menu size={21}/><span>{language==='fr'?'Plus':'More'}</span></button>
  </nav>}
  </div>
     );

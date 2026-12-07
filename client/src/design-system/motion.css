@@ -1,0 +1,37 @@
+/* Visible on entry without postponing focus, clicks, or financial actions. */
+@keyframes lumo-arrive {
+  from { opacity:.48; transform:translateY(10px); }
+  to { opacity:1; transform:translateY(0); }
+}
+@keyframes lumo-crossfade {
+  from { opacity:.52; }
+  to { opacity:1; }
+}
+@keyframes lumo-confirm-gesture {
+  from { transform:scale(.86); }
+  60% { transform:scale(1.12); }
+  to { transform:scale(1); }
+}
+
+.lumo-route-enter { min-width:0; animation:lumo-crossfade .34s cubic-bezier(.22,1,.36,1) backwards; }
+.lumo-mobile-scrim { position:fixed; z-index:40; inset:0; background:rgba(12,10,9,.56); }
+.lumo-hero-sequence { animation:lumo-arrive .48s cubic-bezier(.22,1,.36,1) backwards; }
+figure.lumo-hero-sequence { animation-delay:.085s; }
+.lumo-preview-enter { animation:lumo-crossfade .28s ease-out backwards; }
+.lumo-feedback-enter { animation:lumo-arrive .29s cubic-bezier(.22,1,.36,1) backwards; }
+.pc-cart-count {
+  display:inline-grid; place-items:center; flex:none;
+  min-width:1.45rem; min-height:1.45rem; padding:0 .28rem;
+  border:1px solid currentColor; border-radius:999px; font-variant-numeric:tabular-nums;
+  animation:lumo-confirm-gesture .23s ease-out backwards;
+}
+
+.lumo-main .btn-premium,.ac-shell .ac-primary {
+  transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,scale .13s ease;
+}
+.lumo-main .btn-premium:active:not(:disabled),.ac-shell .ac-primary:active:not(:disabled) { scale:.977; }
+
+@media(prefers-reduced-motion:reduce) {
+  .lumo-route-enter,.lumo-hero-sequence,.lumo-preview-enter,.lumo-feedback-enter,.pc-cart-count { animation:none!important; }
+  .lumo-main .btn-premium,.ac-shell .ac-primary { transition:none!important; scale:1!important; }
+}

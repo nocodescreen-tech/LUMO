@@ -89,7 +89,7 @@ const Login = () => {
     finally { setLoading(false); }
   };
 
-  const alert = issue && <div className="ac-login-alert" id="login-feedback" role={issue==='expired'?'status':'alert'}>
+  const alert = issue && <div className="ac-login-alert lumo-feedback-enter" id="login-feedback" role={issue==='expired'?'status':'alert'}>
     <AlertCircle size={20} aria-hidden="true"/><div><strong>{message[issue][0]}</strong><p>{message[issue][1]}</p></div>
   </div>;
 

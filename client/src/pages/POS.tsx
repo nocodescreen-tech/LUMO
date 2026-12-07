@@ -578,7 +578,7 @@ const POS = () => {
                         </motion.button>
                     ))}
                 </div>
-                <button type="button" className="lumo-pos-cart-jump btn-premium primary" onClick={()=>document.getElementById('lumo-pos-cart')?.scrollIntoView({block:'start',behavior:'smooth'})}><ShoppingCart size={18}/>{language==='fr'?'Voir le panier':'View cart'} · {cart.length} · {getSaleTotal().toLocaleString()} {saleCurrency}</button>
+                <button type="button" className="lumo-pos-cart-jump btn-premium primary" onClick={()=>document.getElementById('lumo-pos-cart')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}><ShoppingCart size={18}/>{language==='fr'?'Voir le panier':'View cart'} <span className="pc-cart-count" key={cart.reduce((n,item)=>n+item.quantite,0)}>{cart.reduce((n,item)=>n+item.quantite,0)}</span> · {getSaleTotal().toLocaleString()} {saleCurrency}</button>
             </div>
 
             {/* Cart */}

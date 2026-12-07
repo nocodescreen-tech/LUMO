@@ -8,6 +8,7 @@ import { useAuthStore } from './store/useAuthStore';
 import api from './api/axios';
 import { Loader2 } from 'lucide-react';
 import { useRuntimeTranslator } from './i18n/runtimeTranslator';
+import './design-system/motion.css';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -61,7 +62,7 @@ class WorkspaceBoundary extends React.Component<{children:React.ReactNode},{fail
  static getDerivedStateFromError(){return {failed:true}}
  render(){return this.state.failed?<div role="alert" style={{padding:24}}><h2>Interface indisponible</h2><p>Revenez à l’accueil ou rechargez la page. Ne répétez pas une opération financière sans vérifier son historique.</p><button onClick={()=>window.location.reload()}>Recharger</button> <a href="/">Accueil</a></div>:this.props.children}
 }
-const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLocation(),id=useAuthStore(s=>s.user?.id);return <WorkspaceBoundary key={String(id)+'/'+loc.pathname}>{children}</WorkspaceBoundary>};
+const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLocation(),id=useAuthStore(s=>s.user?.id);return <WorkspaceBoundary key={String(id)+'/'+loc.pathname}><div className="lumo-route-enter">{children}</div></WorkspaceBoundary>};
 
 
 
@@ -124,7 +125,7 @@ const App = () => {
             </Routes></ScreenBoundary>
         ) : (
           <Layout key={user?.id}>
-            <ScreenBoundary><Routes>
+            <Suspense fallback={<LoadingFallback />}><ScreenBoundary><Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/dashboard" element={<Dashboard />} />
               {user?.role==='admin'&&<Route path="/executive" element={<ExecutiveDashboard key={user.id}/>} />}
@@ -163,7 +164,7 @@ const App = () => {
                 <Route path="/superadmin" element={<SuperAdminDashboard />} />
               )}
               <Route path="*" element={<Navigate to="/" />} />
-            </Routes></ScreenBoundary>
+            </Routes></ScreenBoundary></Suspense>
           </Layout>
         )}
         </Suspense>
