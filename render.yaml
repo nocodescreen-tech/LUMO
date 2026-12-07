@@ -6,7 +6,7 @@ services:
     plan: free
     autoDeployTrigger: "off"
     healthCheckPath: /pilot-health
-    buildCommand: npm ci --prefix client --legacy-peer-deps --include=dev && LUMO_PILOT_BUILD=1 VITE_API_BASE_URL=/api npm run build --prefix client && npm ci --prefix server --legacy-peer-deps --omit=dev
+    buildCommand: npm ci --prefix client --legacy-peer-deps --include=dev && LUMO_PILOT_BUILD=1 VITE_LUMO_PILOT=1 VITE_API_BASE_URL=/api npm run build --prefix client && npm ci --prefix server --legacy-peer-deps --omit=dev
     startCommand: cd server && node scripts/start-render-pilot.cjs
     envVars:
       - key: NODE_VERSION

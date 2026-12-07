@@ -8,7 +8,8 @@ const rateLimit = require('express-rate-limit');
 const headers = require('../middleware/backendHeaders');
 
 const DB = 'lumo_staging_neon_pilot';
-const EMAIL = 'demo@lumo.example.invalid';
+const EMAIL = 'demo@lumo.example.com';
+const LEGACY_EMAIL = 'demo@lumo.example.invalid';
 const COOKIE = '__Host-lumo-pilot';
 const FORM_COOKIE = '__Host-lumo-pilot-form';
 const FORM_TTL = 30 * 60;
@@ -157,9 +158,19 @@ async function initialize(cfg, {sequelize, models, bootstrap}) {
       ],{transaction});
     });
   }
-  const owner = await models.User.findOne({where:{email:EMAIL,role:'admin',parentId:null}});
-  if (owner?.preferences?.pilotPreview !== true) throw new Error('La base existante n’est pas reconnue comme pilote ; aucune modification.');
-  if (!await owner.matchMotDePasse(cfg.password)) throw new Error('Le mot de passe du compte démo doit rester celui du premier démarrage.');
+  await ensureDemoIdentity(sequelize, models.User, cfg.password);
+}
+
+async function ensureDemoIdentity(sequelize, User, password) {
+  return sequelize.transaction(async transaction=>{
+    const select = (email)=>User.findOne({where:{email,role:'admin',parentId:null},transaction,lock:transaction.LOCK.UPDATE});
+    const owner=await select(EMAIL) || await select(LEGACY_EMAIL);
+    if (owner?.preferences?.pilotPreview !== true) throw new Error('La base existante n’est pas reconnue comme pilote ; aucune modification.');
+    if (!await owner.matchMotDePasse(password)) throw new Error('Le mot de passe du compte démo doit rester celui du premier démarrage.');
+    // Upgrade only the dedicated synthetic owner. All linked records keep the same owner ID.
+    if (owner.email===LEGACY_EMAIL) await owner.update({email:EMAIL},{transaction,fields:['email']});
+    return owner.id;
+  });
 }
 
 async function start() {
@@ -187,4 +198,4 @@ if (require.main === module) start().catch(error => {
   console.error('Démarrage du pilote refusé ['+(code || 'PILOT_STARTUP')+']. Vérifier la configuration dédiée dans Render.');
   process.exit(1);
 });
-module.exports = {readConfig, webPilot, initialize, verifyNeonTarget};
+module.exports = {readConfig, webPilot, initialize, verifyNeonTarget, ensureDemoIdentity};

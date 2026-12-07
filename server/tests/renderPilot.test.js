@@ -124,3 +124,24 @@ test('never initializes the wrong database even over authenticated TLS',async()=
   await expect(initialize(cfg,{sequelize,models:{},bootstrap})).rejects.toThrow('Cible');
   expect(bootstrap).not.toHaveBeenCalled();
 });
+
+test('demo address passes the unchanged login validator, while the old address did not',()=>{
+  const {validateLogin}=require('../middleware/validators');
+  expect(validateLogin({email:'demo@lumo.example.com',motDePasse:'synthetic'}).error).toBeUndefined();
+  expect(validateLogin({email:'demo@lumo.example.invalid',motDePasse:'synthetic'}).error).toBeDefined();
+});
+
+test('migrates only the synthetic owner and keeps the original password and identifier',async()=>{
+  const {ensureDemoIdentity}=require('../scripts/start-render-pilot.cjs');
+  const transaction={LOCK:{UPDATE:'UPDATE'}};
+  const sequelize={transaction:fn=>fn(transaction)};
+  const owner={id:27,email:'demo@lumo.example.invalid',preferences:{pilotPreview:true},
+    matchMotDePasse:jest.fn().mockResolvedValue(true),update:jest.fn()};
+  const User={findOne:jest.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(owner)};
+  await expect(ensureDemoIdentity(sequelize,User,'synthetic')).resolves.toBe(27);
+  expect(owner.update).toHaveBeenCalledWith({email:'demo@lumo.example.com'},{transaction,fields:['email']});
+  owner.update.mockClear();owner.preferences={};
+  User.findOne.mockResolvedValue(owner);
+  await expect(ensureDemoIdentity(sequelize,User,'synthetic')).rejects.toThrow('pas reconnue');
+  expect(owner.update).not.toHaveBeenCalled();
+});

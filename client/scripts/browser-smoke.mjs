@@ -17,6 +17,7 @@ const server=createServer(async(req,res)=>{
  if(pathname.startsWith('/api/')){
   const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
   const endpoint=pathname.replace(/^\/api\//,'');requests.push({role,endpoint,method:req.method,clientHeader:req.headers['x-lumo-client']||null,bearer:!!req.headers.authorization});
+  if(endpoint==='auth/login'&&req.method==='POST')return send(400,{message:'"email" must be a valid email'});
   if(!role)return send(401,{message:'Synthetic unauthenticated API'});
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
@@ -91,6 +92,23 @@ try{
    results.push({route,width,elapsedMs:Math.round(performance.now()-start),...metrics,horizontalOverflow:metrics.scrollWidth>metrics.width+2});
   }
  }
+ // The API's implementation message must not appear as a global toast.
+ await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/login?test=inline-error'});
+ await wait(()=>evaluate(`!!document.querySelector('input#login-email')`));
+ await evaluate(`(() => {
+   const put=(selector,value)=>{const input=document.querySelector(selector);
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+     input.dispatchEvent(new Event('input',{bubbles:true}));};
+   put('#login-email','demo@lumo.example.com');
+   put('input[type=password]','fixture-password');
+ })()`);
+ await evaluate(`document.querySelector('.ac-login-form button[type=submit]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.ac-login-form [role=alert]')?.textContent.includes('Connexion refusée')`));
+ if(await evaluate(`document.body.innerText.includes('must be a valid email') || document.documentElement.scrollWidth>innerWidth+2`))throw Error('Raw or overflowing login error');
+ const loginError=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'login-inline-error-360.png'),Buffer.from(loginError.data,'base64'));
+ results.push({route:'/login',width:360,checks:'localized inline login error'});
  // Verify the actual public product preview on a compact viewport.
  await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:origin+'/?test=landing-preview'});
