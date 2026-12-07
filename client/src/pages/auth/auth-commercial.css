@@ -20,3 +20,22 @@ html[data-theme=dark] .ac-login-alert { background:#3a2323; color:#ffd2c8; borde
  .ac-shell-login .ac-card { margin-top:clamp(0px,3vh,30px); }
  .ac-shell-login .ac-main footer { margin-top:auto; }
 }
+
+
+/* One centered header axis across phone, tablet and desktop. Keep field labels readable. */
+.ac-login-heading {
+  display:grid;
+  justify-items:center;
+  text-align:center;
+  gap:10px;
+  padding:4px 0 9px;
+  min-width:0;
+}
+.ac-login-mark { display:flex; width:max-content; max-width:100%; justify-content:center; margin:0 auto 6px; }
+.ac-shell-login .ac-login-heading h1 { font-size:clamp(1.65rem,5vw,2.35rem); }
+.ac-shell-login .ac-login-heading .ac-description { max-width:30ch; margin:0 auto; }
+.ac-shell-login .ac-pilot-hint { align-items:center; justify-content:center; text-align:center; }
+.ac-shell-login .ac-login-alert { display:grid; justify-items:center; text-align:center; gap:4px; }
+.ac-shell-login .ac-login-alert-title { display:flex; align-items:center; justify-content:center; gap:7px; }
+.ac-shell-login .ac-login-alert p { max-width:38ch; margin:0; }
+.ac-login-help { text-align:center; }

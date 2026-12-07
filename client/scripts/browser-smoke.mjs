@@ -92,6 +92,19 @@ try{
    results.push({route,width,elapsedMs:Math.round(performance.now()-start),...metrics,horizontalOverflow:metrics.scrollWidth>metrics.width+2});
   }
  }
+ // The visible wordmark, heading and description share the form's middle axis.
+ for(const width of [360,412,768,1440]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:origin+'/login?alignment='+width});
+  await wait(()=>evaluate(`!!document.querySelector('.ac-login-heading .ac-login-mark')`));
+  const delta=await evaluate(`(() => {
+    const center=e=>{const r=e.getBoundingClientRect();return r.width ? r.left+r.width/2 : Infinity;};
+    const axis=center(document.querySelector('.ac-login-form'));
+    return Math.max(...[...document.querySelectorAll('.ac-login-mark,.ac-login-heading h1,.ac-login-heading .ac-description')].map(e=>Math.abs(center(e)-axis)));
+  })()`);
+  if(!Number.isFinite(delta)||delta>1)throw Error('Off-center login header at '+width+' px: '+delta);
+  results.push({route:'/login',width,checks:'centered wordmark, title and description'});
+ }
  // The API's implementation message must not appear as a global toast.
  await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
  await call('Page.navigate',{url:origin+'/login?test=inline-error'});

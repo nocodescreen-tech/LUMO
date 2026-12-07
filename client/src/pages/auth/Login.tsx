@@ -90,7 +90,7 @@ const Login = () => {
   };
 
   const alert = issue && <div className="ac-login-alert lumo-feedback-enter" id="login-feedback" role={issue==='expired'?'status':'alert'}>
-    <AlertCircle size={20} aria-hidden="true"/><div><strong>{message[issue][0]}</strong><p>{message[issue][1]}</p></div>
+    <div className="ac-login-alert-title"><AlertCircle size={17} aria-hidden="true"/><strong>{message[issue][0]}</strong></div><p>{message[issue][1]}</p>
   </div>;
 
   return <AuthFrame login title={step==='2fa'?tr('Vérifiez votre identité','Verify your identity'):tr('Connexion à LUMO','Sign in to LUMO')}
