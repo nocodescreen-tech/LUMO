@@ -13,21 +13,31 @@ const COOKIE = '__Host-lumo-pilot';
 const TTL = 8 * 60 * 60;
 
 function readConfig(env) {
-  const invalid = () => { throw Object.assign(new Error('Le pilote exige une base Neon vide et dédiée, son URL Render HTTPS et trois secrets distincts.'),{pilotCode:'PILOT_CONFIG'}); };
-  let db, host;
-  try { db = new URL(env.DATABASE_URL); host = new URL(env.RENDER_EXTERNAL_URL); } catch { return invalid(); }
-  const secrets = [env.JWT_SECRET, env.LUMO_PILOT_GATE_PASSWORD, env.LUMO_PILOT_ACCOUNT_PASSWORD];
-  const forbidden = /^(?:FIREBASE_|CLOUDINARY_|SMTP_|TWILIO_|RESEND_API_KEY$|OPENAI_API_KEY$|DEEPSEEK_API_KEY$|NVIDIA_API_KEY$|SENTRY_DSN$|REDIS_URL$)/;
+  const invalid = pilotCode => { throw Object.assign(new Error('Configuration du pilote refusée.'),{pilotCode}); };
   if (env.NODE_ENV !== 'production' || env.LUMO_DEPLOY_ENV !== 'staging'
-      || env.LUMO_STAGING_DATABASE !== DB || env.LUMO_STAGING_CONFIRM !== DB
-      || !['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname.endsWith('.neon.tech')
-      || db.hostname.split('.')[0].endsWith('-pooler') || (db.port && db.port !== '5432')
-      || !db.username || !db.password || db.pathname !== '/' + DB
-      || host.protocol !== 'https:' || !host.hostname.endsWith('.onrender.com') || host.username || host.password
-      || host.port || host.pathname !== '/' || host.search || host.hash
-      || secrets.some(v => typeof v !== 'string' || Buffer.byteLength(v) < 32 || Buffer.byteLength(v) > 72)
-      || new Set(secrets).size !== 3 || Object.keys(env).some(k => forbidden.test(k) && !!env[k])) return invalid();
-  return { origin: host.origin, jwt: secrets[0], gate: secrets[1], password: secrets[2] };
+      || env.LUMO_STAGING_DATABASE !== DB || env.LUMO_STAGING_CONFIRM !== DB) invalid('PILOT_CONFIG_MODE');
+  const rawDb = String(env.DATABASE_URL || '').trim();
+  // Neon may copy a psql snippet, not the bare URI. Only extract a single
+  // quoted PostgreSQL URI; never execute or interpolate the shell command.
+  const wrapped = /^(?:psql[ 	]+)?(['"])(postgres(?:ql)?:\/\/[^\r\n]+)\1$/.exec(rawDb);
+  let db, host;
+  try { db = new URL(wrapped ? wrapped[2] : rawDb); } catch { return invalid('PILOT_CONFIG_DB_URI'); }
+  if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname.endsWith('.neon.tech')
+      || (db.port && db.port !== '5432') || !db.username || !db.password || db.hash) invalid('PILOT_CONFIG_DB_URI');
+  if (db.pathname !== '/' + DB) invalid('PILOT_CONFIG_DB_NAME');
+  // Keep bootstrap on the direct server, even when the default Neon modal
+  // provided the corresponding pooled hostname. No database/role is changed.
+  const direct = db.hostname.replace(/^([^.]+)-pooler(?=\.)/, '$1');
+  if (direct !== db.hostname) db.hostname = direct;
+  try { host = new URL(env.RENDER_EXTERNAL_URL); } catch { return invalid('PILOT_CONFIG_RENDER_URL'); }
+  if (host.protocol !== 'https:' || !host.hostname.endsWith('.onrender.com') || host.username || host.password
+      || host.port || host.pathname !== '/' || host.search || host.hash) invalid('PILOT_CONFIG_RENDER_URL');
+  const secrets = [env.JWT_SECRET, env.LUMO_PILOT_GATE_PASSWORD, env.LUMO_PILOT_ACCOUNT_PASSWORD];
+  if (secrets.some(v => typeof v !== 'string' || Buffer.byteLength(v) < 32 || Buffer.byteLength(v) > 72)
+      || new Set(secrets).size !== 3) invalid('PILOT_CONFIG_SECRETS');
+  const forbidden = /^(?:FIREBASE_|CLOUDINARY_|SMTP_|TWILIO_|RESEND_API_KEY$|OPENAI_API_KEY$|DEEPSEEK_API_KEY$|NVIDIA_API_KEY$|SENTRY_DSN$|REDIS_URL$)/;
+  if (Object.keys(env).some(k => forbidden.test(k) && !!env[k])) invalid('PILOT_CONFIG_PROVIDER');
+  return { origin: host.origin, databaseUrl: db.toString(), jwt: secrets[0], gate: secrets[1], password: secrets[2] };
 }
 
 const digest = value => crypto.createHash('sha256').update(value).digest();
@@ -131,7 +141,7 @@ async function start() {
   const cfg = readConfig(process.env);
   const build = path.resolve(__dirname, '../../client/build');
   if (!fs.existsSync(path.join(build, 'index.html'))) throw new Error('Interface du pilote non construite.');
-  Object.assign(process.env, {CLIENT_URL:cfg.origin,BACKEND_URL:cfg.origin,LUMO_ALLOWED_ORIGINS:cfg.origin,
+  Object.assign(process.env, {DATABASE_URL:cfg.databaseUrl,CLIENT_URL:cfg.origin,BACKEND_URL:cfg.origin,LUMO_ALLOWED_ORIGINS:cfg.origin,
     LUMO_AUTO_BACKUP:'false',LUMO_ALERT_CRON:'false',LUMO_PUBLIC_AI_ENABLED:'false',LUMO_PUBLIC_API_DOCS:'false'});
   const {sequelize} = require('../config/database');
   const models = require('../models');
@@ -145,7 +155,8 @@ async function start() {
 }
 
 if (require.main === module) start().catch(error => {
-  const known = new Set(['PILOT_CONFIG','PILOT_DB_TLS','PILOT_DB_NAME','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
+  const known = new Set(['PILOT_CONFIG_MODE','PILOT_CONFIG_DB_URI','PILOT_CONFIG_DB_NAME','PILOT_CONFIG_RENDER_URL',
+    'PILOT_CONFIG_SECRETS','PILOT_CONFIG_PROVIDER','PILOT_DB_TLS','PILOT_DB_NAME','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
     'ECONNREFUSED','28P01','3D000','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
   const code = [error?.pilotCode,error?.code,error?.parent?.code,error?.original?.code].find(value=>known.has(value));
   console.error('Démarrage du pilote refusé ['+(code || 'PILOT_STARTUP')+']. Vérifier la configuration dédiée dans Render.');

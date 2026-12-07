@@ -22,11 +22,30 @@ afterAll(()=>rmSync(root,{force:true,recursive:true}));
 test.each([
   {DATABASE_URL:'postgresql://fixture:unused@ep-demo.aws.neon.tech/neondb'},
   {DATABASE_URL:'postgresql://fixture:unused@db.railway.internal/lumo_staging_neon_pilot'},
-  {DATABASE_URL:'postgresql://fixture:unused@ep-demo-pooler.aws.neon.tech/lumo_staging_neon_pilot'},
   {RENDER_EXTERNAL_URL:'https://production.example.invalid'}, {FIREBASE_SERVICE_ACCOUNT:'fixture'},
   {LUMO_STAGING_CONFIRM:'wrong'}, {LUMO_PILOT_ACCOUNT_PASSWORD:env.JWT_SECRET}
 ])('refuses a non-dedicated target or unsafe configuration (%#)', changes=>{
   expect(()=>readConfig({...env,...changes})).toThrow();
+});
+
+test('normalizes a copied Neon psql snippet and pooled hostname without executing it',()=>{
+  const databaseUrl='postgresql://fixture:unused@ep-demo.aws.neon.tech/lumo_staging_neon_pilot?sslmode=require';
+  const pooled=databaseUrl.replace('ep-demo.', 'ep-demo-pooler.');
+  expect(readConfig({...env,DATABASE_URL:pooled}).databaseUrl).toBe(databaseUrl);
+  expect(readConfig({...env,DATABASE_URL:"psql '" + pooled + "'"}).databaseUrl).toBe(databaseUrl);
+  expect(()=>readConfig({...env,DATABASE_URL:"psql '" + pooled + "'; echo injected"})).toThrow();
+});
+
+test.each([
+  [{DATABASE_URL:'not-a-url'},'PILOT_CONFIG_DB_URI'],
+  [{DATABASE_URL:env.DATABASE_URL.replace('lumo_staging_neon_pilot','other')},'PILOT_CONFIG_DB_NAME'],
+  [{RENDER_EXTERNAL_URL:''},'PILOT_CONFIG_RENDER_URL'],
+  [{JWT_SECRET:''},'PILOT_CONFIG_SECRETS'],
+  [{CLOUDINARY_API_SECRET:'fixture'},'PILOT_CONFIG_PROVIDER'],
+  [{LUMO_DEPLOY_ENV:'production'},'PILOT_CONFIG_MODE']
+])('gives a field-level error code without exposing the value (%#)',(change,code)=>{
+  try { readConfig({...env,...change}); throw new Error('configuration should have failed'); }
+  catch(error) { expect(error.pilotCode).toBe(code); }
 });
 
 test('only health is public; private pilot keeps API headers intact',async()=>{

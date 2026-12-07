@@ -4,7 +4,7 @@ Ce pilote ne remplace ni la production ni une sauvegarde. Il ne doit recevoir au
 
 ## Hébergement
 
-1. Dans un projet séparé sur le forfait **Neon Free**, créez une base vide nommée exactement `lumo_staging_neon_pilot`. Dans **Connect**, sélectionnez la base et désactivez **Connection pooling**. Copiez la chaîne directe, sans la partager par messagerie.
+1. Dans un projet séparé sur le forfait **Neon Free**, créez une base vide nommée exactement `lumo_staging_neon_pilot`. Dans **Connect**, sélectionnez la base et désactivez **Connection pooling**. Copiez la chaîne directe, sans la partager par messagerie. Le pilote sait aussi extraire une URI d’un extrait psql Neon et convertir son hôte -pooler vers le même hôte direct. Les erreurs PILOT_CONFIG_* indiquent la catégorie en cause sans afficher la valeur.
 2. Dans Render, ouvrez [le Blueprint du pilote](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fnocodescreen-tech%2FLUMO%2Ftree%2Frelease%2Flumo-commercial-pilot). Vérifiez qu’il propose **un seul service Web Free**, aucune autre ressource payante, sur la branche pilote. Entrez la chaîne Neon dans `DATABASE_URL` uniquement dans le formulaire Render. L’autodéploiement est désactivé.
 3. Une fois le service prêt, ajoutez `/pilot-access` à son URL HTTPS. Le code se trouve dans la variable Render `LUMO_PILOT_GATE_PASSWORD`. Ensuite, connectez-vous à LUMO avec `demo@lumo.example.invalid` et la valeur de `LUMO_PILOT_ACCOUNT_PASSWORD`. Gardez ces deux valeurs dans Render, ne les envoyez pas en conversation.
 
