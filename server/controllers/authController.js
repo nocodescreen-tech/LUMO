@@ -593,6 +593,7 @@ const getProfile = async (req, res, next) => {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
 
+    const workspacePlan=user.role==='superadmin'?null:await require('../utils/workspaceModules').configured(user.parentId||user.id);
     res.json({
       user: {
         id: user.id,
@@ -606,6 +607,7 @@ const getProfile = async (req, res, next) => {
         preferences: user.preferences,
         twoFactorEnabled: user.twoFactorEnabled,
         permissions: user.permissions,
+        workspaceModules: workspacePlan?.enabled ?? null,
       }
     });
   } catch (error) {

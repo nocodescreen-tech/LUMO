@@ -9,6 +9,7 @@ import api from './api/axios';
 import { Loader2 } from 'lucide-react';
 import { useRuntimeTranslator } from './i18n/runtimeTranslator';
 import './design-system/motion.css';
+import {moduleEnabled} from './design-system/workspaceModulePreferences';
 import {applyDisplayPreferences} from './design-system/displayPreferences';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
@@ -70,6 +71,7 @@ const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLoca
 
 const App = () => {
   const { token, checkAuth, theme, user, hydrating, hydrateFromRefresh } = useAuthStore();
+  const enabled=(key:string)=>moduleEnabled(user?.workspaceModules,key);
   const can=(...permissions:string[])=>user?.role==='admin'||(!!user&&user.role!=='superadmin'&&permissions.every(p=>user.permissions?.includes(p)));
   // useRuntimeTranslator(); // Disabled due to severe collision bugs (e.g., "Stock" -> "Mouvements de")
 
@@ -134,13 +136,13 @@ const App = () => {
               {user?.role==='admin'&&<Route path="/executive" element={<ExecutiveDashboard key={user.id}/>} />}
               {user?.role==='admin'&&<Route path="/subscription" element={<SubscriptionCenter key={user.id}/>} />}
               {can('cash')&&<Route path="/cash" element={<Cash />} />}
-              {can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
+              {enabled('pos')&&can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
               {can('products')&&<Route path="/products" element={<Products />} />}
               {can('clients')&&<Route path="/clients" element={<Clients />} />}
               {user?.role==='admin'&&<Route path="/users" element={<UsersPage />} />}
-              {can('suppliers')&&<Route path="/fournisseurs" element={<Fournisseurs />} />}
+              {enabled('suppliers')&&can('suppliers')&&<Route path="/fournisseurs" element={<Fournisseurs />} />}
               {can('sales')&&<Route path="/sales" element={<Sales />} />}
-              {can('purchases')&&<Route path="/purchases" element={<Purchases />} />}
+              {enabled('purchases')&&can('purchases')&&<Route path="/purchases" element={<Purchases />} />}
               {can('products')&&<Route path="/stock-history" element={<StockHistory />} />}
               {can('debts','clients')&&<Route path="/dettes" element={<Dettes />} />}
               <Route path="/settings" element={<Settings />} />
@@ -153,7 +155,7 @@ const App = () => {
               {user?.role === 'admin' && <Route path="/support" element={<SupportCenter />} />}
               {user?.role === 'admin' && <Route path="/inventory" element={<InventoryEnterprise />} />}
               {user?.role === 'admin' && <Route path="/repairs" element={<RepairCenter />} />}
-              {user?.role === 'admin' && <Route path="/documents" element={<CommercialDocuments />} />}
+              {user?.role === 'admin' && enabled('documents') && <Route path="/documents" element={<CommercialDocuments />} />}
               {user?.role === 'admin' && <Route path="/receivables" element={<Receivables />} />}
               {user?.role === 'admin' && <Route path="/accounting" element={<Accounting />} />}
               {user?.role === 'admin' && <Route path="/budgets" element={<Budgets key={user.id}/>} />}

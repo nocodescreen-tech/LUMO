@@ -10,6 +10,8 @@ await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 let role=null;const requests=[];
+const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics']};
+let modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
@@ -22,7 +24,18 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
   const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
-  if(endpoint==='auth/profile')return send(200,{user});
+  if(endpoint==='auth/profile')return send(200,{user:{...user,workspaceModules:modulePlan.configured?modulePlan.enabled:null}});
+  if(endpoint==='workspace/module-settings'&&role==='admin'){
+   if(req.method==='GET')return send(200,{data:{plan:modulePlan,catalog:moduleCatalog,core:['products','sales','clients']}});
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const patch=JSON.parse(Buffer.concat(chunks).toString());
+   if(patch.revision!==modulePlan.revision)return send(409,{error:'MODULE_PLAN_CHANGED',plan:modulePlan});
+   if(patch.id==='pos'&&!patch.enabled&&modulePlan.enabled.includes('barcode'))return send(409,{error:'MODULE_REQUIRED',blockers:['barcode']});
+   const before=modulePlan.enabled;
+   const enabled=patch.enabled?[...new Set([...before,patch.id,...(patch.id==='barcode'?['pos']:[])])]:before.filter(x=>x!==patch.id);
+   modulePlan={revision:modulePlan.revision+1,enabled,configured:true};
+   return send(200,{data:{plan:modulePlan,added:enabled.filter(x=>!before.includes(x))}});
+  }
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
@@ -203,6 +216,21 @@ try{
  await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='standard';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='standard'`));
  results.push({route:'/settings#appearance',width:412,checks:'unique module icons, deep-link selection, persistent reading preference',icons:icons.count});
+ // Optional workspaces: remove a module, enable its dependency together, block removal if required.
+ await call('Page.navigate',{url:origin+'/settings#modules'});
+ const moduleButton=(name)=>`document.querySelector('.lumo-module-settings [role="switch"][aria-label="${name}"]')`;
+ await wait(()=>evaluate(`!!${moduleButton('Point de vente')}`));
+ await evaluate(`${moduleButton('Point de vente')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Point de vente')}?.getAttribute('aria-checked')==='false' && !document.querySelector('[data-workspace-module="/pos"]')`));
+ await evaluate(`${moduleButton('Lecteur de codes-barres')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Lecteur de codes-barres')}?.getAttribute('aria-checked')==='true' &&
+   ${moduleButton('Point de vente')}?.getAttribute('aria-checked')==='true' && !!document.querySelector('[data-workspace-module="/pos"]')`));
+ await evaluate(`${moduleButton('Point de vente')}.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-module-settings [role=alert]')?.textContent.includes('Désactivez d’abord')`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`${moduleButton('Lecteur de codes-barres')}?.getAttribute('aria-checked')==='true'`));
+ results.push({route:'/settings#modules',width:412,checks:'module visibility, automatic dependency, safe removal block and persistence'});
+ modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
  // Mobile-size checkout with a synthetic API. No production routes or real payments.
  role='caissier';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});

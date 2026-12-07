@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import SessionTimeoutModal from './SessionTimeoutModal';
 import Modal from '../common/Modal';
 import './workspace-commercial.css';
+import {moduleEnabled,workspaceRoutes} from '../../design-system/workspaceModulePreferences';
 import {searchable,visibleSettings,workspaceIcons} from '../../design-system/workspaceNavigation';
 
 
@@ -213,6 +214,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     const section:Record<string,string>={'/':'PILOT','/executive':'PILOT','/stats':'PILOT','/pos':'SALES','/sales':'SALES','/clients':'SALES','/crm':'SALES','/documents':'SALES','/repairs':'SALES','/products':'INVENTORY','/inventory':'INVENTORY','/purchases':'INVENTORY','/stock-history':'INVENTORY','/fournisseurs':'INVENTORY','/cash':'FINANCE','/treasury':'FINANCE','/accounting':'FINANCE','/receivables':'FINANCE','/dettes':'FINANCE','/budgets':'FINANCE','/expense-approvals':'FINANCE','/subusers':'TEAM','/staff-assignments':'TEAM','/hr':'TEAM','/leave':'TEAM','/payroll':'TEAM','/access-governance':'TEAM'};
     const required:Record<string,string[]>={'/pos':['pos','sales.add','products'],'/products':['products'],'/clients':['clients'],'/sales':['sales'],'/purchases':['purchases'],'/stock-history':['products'],'/cash':['cash'],'/fournisseurs':['suppliers'],'/dettes':['debts'],'/activities':['activities']};
     const navItems=rawNavItems.filter(i=>{
+        if(workspaceRoutes[i.path]&&!moduleEnabled(user?.workspaceModules,workspaceRoutes[i.path]))return false;
         if(user?.role==='superadmin')return i.group==='PLATFORM'||i.path==='/notifications';
         if(user?.role==='admin')return true;
         if(i.path==='/stats')return false;

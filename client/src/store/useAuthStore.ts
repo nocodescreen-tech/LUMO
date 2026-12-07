@@ -1,16 +1,12 @@
 import { create } from 'zustand';
 import api from '../api/axios';
+import {effectiveFlags} from '../design-system/workspaceModulePreferences';
 
 /** M5 Fix: Centralized currency normalizer – maps legacy 'FC' to canonical 'CDF' */
 const normalizeCurrency = (raw: string | undefined | null): 'USD' | 'CDF' => {
   if (raw === 'FC' || raw === 'CDF') return 'CDF';
   if (raw === 'USD') return 'USD';
   return 'CDF';
-};
-
-const normalizeModules = (mods: string[] = []) => {
-  // Keep module IDs as-is — no remapping needed
-  return Array.from(new Set(mods));
 };
 
 interface EntrepriseInfo {
@@ -44,6 +40,7 @@ interface User {
   preferences?: UserPreferences;
   twoFactorEnabled?: boolean;
   permissions?: string[];
+  workspaceModules?: string[]|null;
 }
 
 interface AuthState {
@@ -65,6 +62,7 @@ interface AuthState {
   setCurrency: (curr: 'USD' | 'CDF') => void;
   setExchangeRate: (rate: number) => void;
   toggleModule: (moduleId: string) => void;
+  setWorkspaceModules: (userId: number, modules: string[]) => void;
   syncPreferencesToServer: (prefs: Partial<UserPreferences>) => Promise<void>;
 }
 
@@ -97,7 +95,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     const prefs = user.preferences || {};
     const theme = prefs.theme || 'dark';
     const lang = prefs.language || 'fr';
-    const modules = prefs.enabledModules || [];
+    const modules = effectiveFlags(prefs.enabledModules,user.workspaceModules);
     const curr = normalizeCurrency((prefs.currency as any) || (user.entreprise?.devise as any));
     const rate = Number(prefs.exchangeRate || 0);
 
@@ -135,7 +133,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const curr = normalizeCurrency((prefs.currency as any) || (user.entreprise?.devise as any));
       const theme = prefs.theme || 'dark';
       const lang = prefs.language || 'fr';
-      const modules = normalizeModules(prefs.enabledModules || []);
+      const modules = effectiveFlags(prefs.enabledModules,user.workspaceModules);
       const rate = Number(prefs.exchangeRate || 0);
 
       document.documentElement.setAttribute('data-theme', theme);
@@ -208,7 +206,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const curr = normalizeCurrency((prefs.currency as any) || (user.entreprise?.devise as any));
       const theme = prefs.theme || 'dark';
       const lang = prefs.language || 'fr';
-      const modules = normalizeModules(prefs.enabledModules || []);
+      const modules = effectiveFlags(prefs.enabledModules,user.workspaceModules);
       const rate = Number(prefs.exchangeRate || 0);
 
       // SECURITY: user object is kept in memory only — NOT persisted to localStorage.
@@ -316,10 +314,17 @@ export const useAuthStore = create<AuthState>((set) => ({
     return { exchangeRate: rate, user: updatedUser };
   }),
 
+  setWorkspaceModules:(userId,modules)=>set(state=>{
+    if(!state.user||state.user.id!==userId)return {};
+    return {user:{...state.user,workspaceModules:modules},enabledModules:effectiveFlags(state.user.preferences?.enabledModules,modules)};
+  }),
+
   toggleModule: (moduleId) => set((state) => {
     const updated = state.enabledModules.includes(moduleId)
       ? state.enabledModules.filter(m => m !== moduleId)
       : [...state.enabledModules, moduleId];
+    const old=state.user?.preferences?.enabledModules||[];
+    const persisted=updated.includes(moduleId)?[...new Set([...old,moduleId])]:old.filter(id=>id!==moduleId);
 
     // Sync with user object if exists
     let updatedUser = state.user;
@@ -328,10 +333,10 @@ export const useAuthStore = create<AuthState>((set) => ({
         ...state.user,
         preferences: {
           ...state.user.preferences,
-          enabledModules: updated
+          enabledModules: persisted
         }
       };
-      useAuthStore.getState().syncPreferencesToServer({ enabledModules: updated });
+      useAuthStore.getState().syncPreferencesToServer({ enabledModules: persisted });
     }
 
     return { enabledModules: updated, user: updatedUser };

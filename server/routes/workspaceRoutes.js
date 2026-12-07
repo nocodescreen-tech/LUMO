@@ -13,6 +13,15 @@ router.use('/expense-approvals',require('./expenseApprovalRoutes'));
 router.use('/leave',require('./leaveRoutes'));
 router.use('/crm',require('./crmRoutes'));
 router.use(protect,authorize('admin'));
+const workspaceModules=require('../utils/workspaceModules');
+router.get('/module-settings',async(req,res,next)=>{try{
+ return sendResponse(res,200,{plan:await workspaceModules.read(req.user),catalog:workspaceModules.catalog,core:workspaceModules.core});
+}catch(e){next(e)}});
+router.put('/module-settings',async(req,res,next)=>{try{
+ const result=await workspaceModules.change(req.user.id,req.body);
+ if(result.error)return res.status(result.error==='MODULE_OWNER_ONLY'?403:result.error==='INVALID_MODULE'?400:409).json(result);
+ return sendResponse(res,200,result);
+}catch(e){next(e)}});
 router.get('/staff-assignments',async(req,res,next)=>{try{const uid=req.user.tenantId,page=Math.max(1,Math.min(100000,parseInt(req.query.page)||1)),limit=Math.max(1,Math.min(100,parseInt(req.query.limit)||20)),where={parentId:uid};if(typeof req.query.q==='string'&&req.query.q.trim())where.nom={[Op.iLike]:'%'+req.query.q.trim().slice(0,100)+'%'};
  const result=await User.findAndCountAll({where,attributes:['id','nom','role','isSuspended'],order:[['nom','ASC'],['id','ASC']],limit,offset:(page-1)*limit});
  const [latest]=await sequelize.query('SELECT DISTINCT ON ("staffId") * FROM "StaffAssignments" WHERE "userId"= :uid AND "staffId" IN (:ids) ORDER BY "staffId",id DESC',{replacements:{uid,ids:result.rows.length?result.rows.map(r=>r.id):[-1]}});

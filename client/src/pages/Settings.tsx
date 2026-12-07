@@ -5,6 +5,8 @@ import {readDisplayPreferences,saveDisplayPreferences,type DisplayPreferences} f
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import BackupCenter from './BackupCenter';
+import ModuleSettings from './ModuleSettings';
+import {moduleEnabled} from '../design-system/workspaceModulePreferences';
 import {
   Lock,
   User as UserIcon,
@@ -476,7 +478,7 @@ const Settings = () => {
         preferences: {
           theme,
           language,
-          enabledModules,
+          enabledModules:user?.preferences?.enabledModules||[],
           currency,
           exchangeRate,
           autoBackupEnabled,
@@ -554,7 +556,7 @@ const Settings = () => {
           </nav>
           <div className="service-settings-links">
             <Link to="/notifications"><Bell size={17}/>{fr?'Notifications':'Notifications'}</Link>
-            {user?.role==='admin'&&([['/subscription','Abonnement','Subscription'],['/support','Assistance','Support'],['/access-governance','Accès et permissions','Access and permissions'],['/documents','Documents commerciaux','Commercial documents']] as const).map(([path,label,en])=>{
+            {user?.role==='admin'&&([['/subscription','Abonnement','Subscription'],['/support','Assistance','Support'],['/access-governance','Accès et permissions','Access and permissions'],['/documents','Documents commerciaux','Commercial documents']] as const).filter(([path])=>path!=='/documents'||moduleEnabled(user?.workspaceModules,'documents')).map(([path,label,en])=>{
               const Icon=workspaceIcons[path];return <Link key={path} to={path}><Icon size={17} aria-hidden="true"/>{fr?label:en}</Link>;
             })}
           </div>
@@ -774,16 +776,14 @@ const Settings = () => {
               <motion.div key="modules" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <div>
                   <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('moduleHub')}</h2>
-                  <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('moduleHubDesc')}</p>
+                  <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{fr?'Gardez les modules utiles à votre activité.':'Keep the modules your business uses.'}</p>
                 </div>
 
+                {user?.role==='admin'&&<ModuleSettings/>}
+                <h3>{fr?'Règles de caisse et de crédit':'Cash register and credit settings'}</h3>
                 {[
-                  { id: 'ai', label: t('moduleAILabel'), desc: t('moduleAIDesc'), icon: Sparkles, color: '#155E58', active: enabledModules.includes('ai') },
-                  { id: 'suppliers', label: t('moduleSuppliersLabel'), desc: t('moduleSuppliersDesc'), icon: Truck, color: '#0F9D6A', active: enabledModules.includes('suppliers') },
-                  { id: 'debts', label: t('moduleDebtsLabel'), desc: t('moduleDebtsDesc'), icon: CreditCard, color: '#C07E12', active: enabledModules.includes('debts') },
-                  { id: 'analytics', label: t('moduleStatsLabel'), desc: t('moduleStatsDesc'), icon: BarChart2, color: '#2E6E8E', active: enabledModules.includes('analytics') },
+                  { id:'debts', label:t('moduleDebtsLabel'), desc:t('moduleDebtsDesc'), icon:CreditCard, color:'#C07E12', active:enabledModules.includes('debts') },
                   { id: 'cash', label: t('moduleCashLabel'), desc: t('moduleCashDesc'), icon: Wallet, color: '#0F9D6A', active: enabledModules.includes('cash') },
-                  { id: 'barcode', label: t('moduleBarcodeLabel'), desc: t('moduleBarcodeDesc'), icon: Camera, color: '#C98A1B', active: enabledModules.includes('barcode') },
                 ].map((mod) => (
                   <div
                     key={mod.id}
@@ -805,12 +805,12 @@ const Settings = () => {
                         <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: '4px 0 0 0', fontWeight: 600 }}>{mod.desc}</p>
                       </div>
                     </div>
-                    <div
+                    <button type="button" role="switch" aria-label={mod.label} aria-checked={mod.active}
                       onClick={() => toggleModule(mod.id)}
                       style={{ width: '56px', height: '30px', backgroundColor: mod.active ? mod.color : 'var(--border-strong)', borderRadius: '20px', position: 'relative', cursor: 'pointer', transition: 'all 0.4s' }}
                     >
                       <motion.div animate={{ x: mod.active ? 28 : 2 }} transition={{ type: "spring", stiffness: 500, damping: 30 }} style={{ width: '24px', height: '24px', backgroundColor: 'white', borderRadius: '50%', position: 'absolute', top: '3px', boxShadow: '0 4px 8px rgba(0,0,0,0.1)' }} />
-                    </div>
+                    </button>
                   </div>
                 ))}
               </motion.div>

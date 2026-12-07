@@ -21,3 +21,19 @@
 .settings-preference small{font-size:.79rem;line-height:1.45;color:var(--text-muted)}
 .settings-preference select{min-height:42px;border:1px solid var(--border);border-radius:7px;padding:7px;font:inherit;background:var(--bg-card);color:var(--text-main)}
 @media(max-width:480px){.settings-preference{grid-template-columns:1fr}.settings-preference select{width:100%}.settings-section-button{min-height:50px}.settings-page-header>button{padding:8px 12px!important}}
+
+.lumo-module-settings,.lumo-module-grid{display:grid;min-width:0;gap:10px}
+.lumo-module-settings>p{font-size:.88rem;color:var(--text-muted);line-height:1.5}
+.lumo-module-core{display:grid;gap:4px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-main);font-size:.84rem}
+.lumo-module-core span,.lumo-module-option p{color:var(--text-muted);line-height:1.45}
+.lumo-module-option{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-card)}
+.lumo-module-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:7px;background:var(--primary-glow);color:var(--primary)}
+.lumo-module-option h3{margin:0;font-size:.91rem;font-weight:700}
+.lumo-module-option p,.lumo-module-option small{margin:3px 0 0;font-size:.77rem;overflow-wrap:anywhere}
+.lumo-module-option small{color:var(--primary)}
+.lumo-module-option button{min-height:40px;min-width:62px;padding:4px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg-main);color:var(--text-main);font:inherit;font-size:.78rem;cursor:pointer}
+.lumo-module-option button[aria-checked=true]{border-color:var(--primary);color:var(--primary);background:var(--primary-glow)}
+.lumo-module-option button:disabled{opacity:.6;cursor:wait}
+.lumo-module-message{display:flex;align-items:center;gap:7px;padding:12px;border-radius:8px;border:1px solid var(--border);font-size:.85rem}
+.lumo-module-message[data-kind=error]{border-color:var(--danger);color:var(--danger)}
+.lumo-module-message svg{flex:none}

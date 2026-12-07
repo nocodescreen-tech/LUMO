@@ -19,6 +19,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.use(require('../utils/operationalMetrics').observe);
  app.use(express.json());
  app.use(require('cookie-parser')());
+ app.get('/auth/profile',protect,require('../controllers/authController').getProfile);
  app.post('/auth/refresh',require('../middleware/sessionOrigin').protectRefresh,require('../controllers/authController').refreshAccessToken);
  app.get('/test-failure',(_req,_res,next)=>next(new Error('SECRET_TEST_VALUE')));
  app.post('/sales',protect,checkPermission('pos'),sale.createSale);
@@ -117,6 +118,27 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await post('/staff-payments',{staffId:member.id,amount:1000,devise:'CDF',operationId:'payroll-test-key-0001'})).status).toBe(200);
  });
  test('journal entries cannot be changed',async()=>{const row=await JournalEntry.findOne();await expect(row.update({amount:99})).rejects.toThrow();});
+ test('workspace module plan is owner-only, shared with staff, and isolated between businesses',async()=>{
+  const actor=async(label,role,parentId=null)=>{
+   const sessionId='workspace-module-test-'+label;
+   const row=await User.create({nom:'Module test '+label,email:'module-'+label+'@example.com',motDePasse:'TestOnlyPassword123!',
+    role,parentId,isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}],preferences:{}});
+   return {row, auth:'Bearer '+generateToken(row.id,sessionId).accessToken};
+  };
+  const owner=await actor('owner','admin'), other=await actor('other','admin');
+  const staff=await actor('staff','caissier',owner.row.id),url='/workspace/module-settings';
+  const read=(path,auth)=>request(app).get(path).set('Authorization',auth);
+  const change=(auth,id,enabled,revision)=>request(app).put(url).set('Authorization',auth).send({id,enabled,revision});
+  expect((await read(url,owner.auth)).body.data.plan.revision).toBe(0);
+  expect((await change(staff.auth,'pos',false,0)).status).toBe(403);
+  expect((await change(owner.auth,'pos',false,0)).body.data.plan.enabled).not.toContain('pos');
+  const active=await change(owner.auth,'barcode',true,1);
+  expect(active.status).toBe(200);expect(active.body.data.added).toEqual(['pos','barcode']);
+  expect((await change(owner.auth,'pos',false,2)).body).toMatchObject({error:'MODULE_REQUIRED',blockers:['barcode']});
+  expect((await change(owner.auth,'barcode',false,1)).body.error).toBe('MODULE_PLAN_CHANGED');
+  expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(active.body.data.plan.enabled);
+  expect((await read('/auth/profile',other.auth)).body.user.workspaceModules).toBeNull();
+ });
  test('workspace trial, concurrent quota and tenant isolation',async()=>{
  const get=(url,token=ta)=>request(app).get(url).set('Authorization','Bearer '+token);
  const r=await get('/workspace/context');expect(r.status).toBe(200);expect(r.body.data.subscription.plan).toBe('TRIAL');
