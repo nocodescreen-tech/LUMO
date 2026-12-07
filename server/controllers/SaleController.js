@@ -1,4 +1,4 @@
-const { Sale, Product, Client, Notification } = require('../models');
+const { Sale, Product, Client, CashSession, User } = require('../models');
 const { validateSale } = require('../middleware/validators');
 const { sequelize } = require('../config/database');
 const { Op } = require('sequelize');
@@ -6,14 +6,19 @@ const { logActivite } = require('./activiteController');
 const { convertCurrency } = require('../utils/currency');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const { invalidateCache } = require('../utils/cache');
-const REFUNDED_STATUSES = ['Remboursee', 'Remboursée'];
-const isRefundedStatus = (status = '') =>
-  REFUNDED_STATUSES.includes(String(status)) || String(status).toLowerCase().includes('rembours');
-const normalizeCurrency = (currency) => {
-  const normalized = String(currency || '').toUpperCase();
-  if (normalized === 'FC') return 'CDF';
-  return normalized === 'USD' ? 'USD' : 'CDF';
+const logger = require('../utils/logger');
+const refreshSaleCaches = async () => {
+  // A cache outage after commit must not be reported as a failed sale.
+  for (const result of await Promise.allSettled([invalidateCache('stats'), invalidateCache('products')])) {
+    if (result.status === 'rejected') logger.warn('Un cache de ventes ou de stock n’a pas pu être actualisé.');
+  }
 };
+const {
+  normalizeCurrency, isCreditPayment, isCashPayment, isRefundedStatus,
+  roundMoney, saleExchangeRate, lineAmounts, cashValueInRegister
+} = require('../utils/saleAccounting');
+
+const saleError = (status, message) => Object.assign(new Error(message), { status });
 
 const safeParseArticles = (articles) => {
   if (Array.isArray(articles)) return articles;
@@ -70,224 +75,121 @@ exports.getSales = async (req, res, next) => {
 
 
 exports.createSale = async (req, res, next) => {
-  const { error } = validateSale(req.body);
+  const { error, value } = validateSale(req.body);
   if (error) return res.status(400).json({ message: error.details[0].message });
 
-  let transaction;
+  const userId = req.user.tenantId;
+  const { items, methodePaiement, clientId, clientInfo, devise: saleCurrency, tauxChange } = value;
+  const isCredit = isCreditPayment(methodePaiement, value.statut);
+  const paymentCurrency = value.devisePaiement || saleCurrency;
+
   try {
-    const userId = req.user.tenantId;
-    const { 
-      items, 
-      montantTotal, 
-      methodePaiement, 
-      clientId, 
-      clientInfo,
-      devise,
-      devisePaiement,
-      montantRecu
-    } = req.body;
+    const sale = await sequelize.transaction(async (transaction) => {
+      // Same lock ordering as cash opening/closing: owner, then products/client.
+      const owner = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (!owner) throw saleError(404, 'Boutique introuvable.');
+      const shopCurrency = normalizeCurrency(owner.entreprise?.devise);
+      const finalRate = saleExchangeRate(null, owner);
+      if (!Number.isFinite(finalRate) || finalRate <= 0) {
+        throw saleError(400, "Taux de change invalide. Vérifiez les paramètres de la boutique.");
+      }
 
-    transaction = await sequelize.transaction();
-
-    // Récupérer le propriétaire pour la devise et le taux de change
-    const ownerId = req.user.parentId || userId;
-    const owner = await require('../models/User').findByPk(ownerId, { transaction });
-    const shopCurrency = normalizeCurrency(owner?.entreprise?.devise);
-    const saleCurrency = devise || 'USD';
-    const finalRate = Number(owner?.preferences?.exchangeRate) || 2250;
-    if (!Number.isFinite(finalRate) || finalRate <= 0) {
-      await transaction.rollback();
-      return res.status(400).json({
-        message: "Taux de change invalide. Configurez le taux dans Paramètres avant d'enregistrer une vente."
+      const products = await Product.findAll({
+        where: { id: [...new Set(items.map(item => item.id))], userId },
+        order: [['id', 'ASC']], transaction, lock: transaction.LOCK.UPDATE
       });
-    }
-
-    // Mise à jour de la session de caisse active
-    const { CashSession } = require('../models');
-    const activeSession = await CashSession.findOne({ 
-      where: { userId, status: 'OPEN' } 
-    });
-
-    if (activeSession) {
-      // Normaliser le montant de la vente dans la devise de la caisse avant de l'accumuler
-      let saleAmountInShopCurrency = Number(montantTotal);
-      if (saleCurrency !== shopCurrency) {
-        if (saleCurrency === 'USD' && shopCurrency === 'CDF') {
-          saleAmountInShopCurrency = Math.round(saleAmountInShopCurrency * finalRate);
-        } else if (saleCurrency === 'CDF' && shopCurrency === 'USD') {
-          saleAmountInShopCurrency = Math.round((saleAmountInShopCurrency / finalRate) * 100) / 100;
+      const productMap = new Map(products.map(product => [product.id, product]));
+      const quantities = new Map();
+      let profit = 0;
+      let total = 0;
+      let requiresConversion = paymentCurrency !== saleCurrency || shopCurrency !== saleCurrency;
+      const articles = items.map(item => {
+        const product = productMap.get(item.id);
+        if (!product) throw saleError(404, 'Un produit du panier est introuvable.');
+        const quantity = item.quantite;
+        const productCurrency = normalizeCurrency(product.devise || shopCurrency);
+        const unit = convertCurrency(Number(product.prix), productCurrency, saleCurrency, finalRate);
+        if (roundMoney(Number(item.prixUnitaire ?? item.prix)) !== roundMoney(unit)) {
+          throw saleError(409, 'Un prix catalogue a changé. Actualisez le panier avant de réessayer.');
         }
+        const cost = Number(product.prixAchat || 0);
+        const amounts = lineAmounts(unit, quantity, saleCurrency, finalRate);
+        quantities.set(product.id, (quantities.get(product.id) || 0) + quantity);
+        total += amounts.totalLigneOrigine;
+        requiresConversion ||= productCurrency !== saleCurrency;
+        const revenue = shopCurrency === 'USD' ? amounts.totalLigneUSD : amounts.totalLigneCDF;
+        profit += revenue - convertCurrency(cost * quantity, productCurrency, shopCurrency, finalRate);
+        return {
+          id: product.id, nom: product.nom, nomAffiche: item.nomAffiche || product.nom,
+          prixUnitaire: unit, quantite: quantity, prixAchat: cost, deviseOrigine: saleCurrency,
+          tauxChange: finalRate, ...amounts, deviseProduit: productCurrency, metadata: item.metadata || null
+        };
+      });
+      total = roundMoney(total);
+      if (total !== roundMoney(value.montantTotal)) {
+        throw saleError(409, 'Le total ne correspond plus au panier. Vérifiez les montants.');
       }
-      activeSession.totalSales = Number(activeSession.totalSales || 0) + saleAmountInShopCurrency;
-      activeSession.expectedBalance = Number(activeSession.expectedBalance || 0) + saleAmountInShopCurrency;
-      await activeSession.save({ transaction });
-    }
+      if (requiresConversion && tauxChange != null && Math.abs(tauxChange - finalRate) > 1e-6) {
+        throw saleError(409, 'Le taux de change a changé. Actualisez la caisse avant de réessayer.');
+      }
+      const due = convertCurrency(total, saleCurrency, paymentCurrency, finalRate);
+      const received = isCredit ? 0 : roundMoney(value.montantRecu ?? due);
+      if (!isCredit && isCashPayment(methodePaiement) && received < due) {
+        throw saleError(400, 'Le montant reçu est inférieur au montant à payer.');
+      }
 
-    // Optimisation N+1 : Récupérer tous les produits concernés en une seule requête
-    const productIds = items.map(item => item.id);
-    const products = await Product.findAll({ where: { id: productIds }, transaction });
-    const productMap = {};
-    for (const p of products) {
-      productMap[p.id] = p;
-    }
+      let client = null;
+      if (clientId) {
+        client = await Client.findOne({ where: { id: clientId, userId }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!client) throw saleError(404, 'Client introuvable.');
+      } else if (clientInfo?.nom && !/^(client de passage|walk-in customer)$/i.test(clientInfo.nom.trim())) {
+        const nom = clientInfo.nom.trim();
+        const telephone = clientInfo.telephone?.trim() || '';
+        const lock = transaction.LOCK.UPDATE;
+        if (telephone) client = await Client.findOne({ where: { telephone, userId }, transaction, lock });
+        if (!client) client = await Client.findOne({ where: { nom, userId }, transaction, lock });
+        if (!client) client = await Client.create({ nom, telephone, email: clientInfo.email?.trim() || '', userId }, { transaction });
+      }
+      if (isCredit && !client) throw saleError(400, 'Sélectionnez ou renseignez un client pour une vente à crédit.');
 
-    // Initialise profit normalisé en CDF — BUG FIX: variable non initialisée causait ReferenceError
-    let profitNormalized = 0;
-
-    // Déduction du stock et notifications
-    for (const item of items) {
-      const product = productMap[item.id];
-      if (product) {
-        const requestedQty = Number(item.quantite || 0);
-        if (requestedQty <= 0) {
-          throw new Error(`Quantité invalide pour ${product.nom}`);
-        }
-        if (Number(product.stock || 0) < requestedQty) {
-          throw new Error(`Stock insuffisant pour ${product.nom}`);
-        }
+      for (const product of products) {
+        const quantity = quantities.get(product.id);
+        if (product.stock < quantity) throw saleError(409, `Stock insuffisant pour ${product.nom}.`);
         product.stockUpdateRaison = 'Vente';
-        product.stock -= requestedQty;
+        product.stock -= quantity;
         await product.save({ transaction });
-
-        // Les notifications de stock sont gérées automatiquement par les hooks du modèle Product
       }
-    }
-    // owner et finalRate déjà définis plus haut
 
-    // Normaliser montantTotal en CDF avant stockage
-    const computedTotalSaleCurrency = Array.isArray(items) ? items.reduce((acc, it) => acc + (Number(it.prixUnitaire ?? it.prix ?? 0) * Number(it.quantite || 0)), 0) : 0;
-    const safeMontantTotal = Number.isFinite(computedTotalSaleCurrency) && computedTotalSaleCurrency > 0 ? computedTotalSaleCurrency : Number(montantTotal);
-
-    const montantTotalNormalized = safeMontantTotal;
-
-    // Normaliser prixUnitaire en CDF avant calcul du profitNet
-    const articles = Array.isArray(items)
-      ? items.map((item) => {
-          const quantite = item.quantite || 1;
-          const productRef = productMap[item.id];
-          const prixUnitaire = Number(item.prixUnitaire ?? item.prix ?? 0);            // déjà en devise shop (CDF)
-          let prixUnitaireCDF = prixUnitaire;
-          if (saleCurrency === 'USD' && shopCurrency === 'CDF') {
-            prixUnitaireCDF = Math.round(prixUnitaire * finalRate);
-          } else if (saleCurrency === 'CDF' && shopCurrency === 'USD') {
-            prixUnitaireCDF = Math.round((prixUnitaire / finalRate) * 100) / 100;
-          }
-          const productDevise = item.deviseProduit || productRef?.devise || saleCurrency || shopCurrency;
-          const rawPrixAchat = Number(item.prixAchat || productRef?.prixAchat || 0);
-          let prixAchatCDF = rawPrixAchat;
-          if (productDevise !== shopCurrency) {
-            if (productDevise === 'USD' && shopCurrency === 'CDF') {
-              prixAchatCDF = Math.round(prixAchatCDF * finalRate * 100) / 100;
-            } else if (productDevise === 'CDF' && shopCurrency === 'USD') {
-              prixAchatCDF = Math.round((prixAchatCDF / finalRate) * 100) / 100;
-            }
-          }
-          profitNormalized += (prixUnitaireCDF - prixAchatCDF) * quantite;
-
-          return {
-                      id: item.id,
-                      nom: item.nom,
-                      nomAffiche: item.nomAffiche || item.nom,
-                      prixUnitaire,
-                      quantite,
-                      prixAchat: rawPrixAchat,
-                      deviseOrigine: saleCurrency,
-                      tauxChange: finalRate,
-                      totalLigneOrigine: Math.round((prixUnitaire * quantite) * 100) / 100,
-                      totalLigneCDF: Math.round((prixUnitaireCDF * quantite) * 100) / 100,
-                      totalLigneUSD: Math.round(((prixUnitaireCDF * quantite) / finalRate) * 100) / 100,
-                      deviseProduit: productDevise,
-                      metadata: item.metadata || null,
-                    };
-        })
-      : [];
-
-    const remise = 0;
-    profitNormalized -= remise;
-
-    // Arrondi à 2 décimales — toutes les valeurs sont déjà en CDF
-    let profitNet = Math.round(profitNormalized * 100) / 100;
-
-    // Résoudre le client avant création de la vente
-    let resolvedClientId = clientId || null;
-    if (!resolvedClientId && clientInfo && clientInfo.nom && clientInfo.nom.trim() !== 'Client de passage') {
-      const trimmedNom = clientInfo.nom.trim();
-      const trimmedPhone = clientInfo.telephone?.trim();
-      let existingClient = null;
-      if (trimmedPhone) {
-        existingClient = await Client.findOne({ where: { telephone: trimmedPhone, userId }, transaction });
+      const saleInShopCurrency = convertCurrency(total, saleCurrency, shopCurrency, finalRate);
+      if (isCredit) {
+        client.detteTotale = roundMoney(Number(client.detteTotale || 0) + saleInShopCurrency);
+        await client.save({ transaction });
       }
-      if (!existingClient) {
-        existingClient = await Client.findOne({ where: { nom: trimmedNom, userId }, transaction });
-      }
-      if (existingClient) {
-        resolvedClientId = existingClient.id;
-      } else {
-        const newClient = await Client.create({
-          nom: trimmedNom,
-          telephone: trimmedPhone || '',
-          email: clientInfo.email?.trim() || '',
-          userId
-        }, { transaction });
-        resolvedClientId = newClient.id;
-      }
-    }
 
-    const sale = await Sale.create({
-      userId,
-      clientId: resolvedClientId,
-      articles,
-      montantTotal: montantTotalNormalized,
-      remise,
-      profitNet: profitNet,
-      methodePaiement: methodePaiement || 'Espèces',
-      clientInfo: clientInfo || { nom: 'Client de passage', email: '' },
-      devise: saleCurrency,
-      tauxChange: finalRate,
-      devisePaiement: devisePaiement || saleCurrency,
-      montantRecu: montantRecu || montantTotal,
-      sellerId: req.user.id
-    }, { transaction });
-
-    const isCredit = (methodePaiement && (
-      methodePaiement.toLowerCase().includes('crédit') || 
-      methodePaiement.toLowerCase().includes('credit') ||
-      methodePaiement.toLowerCase() === 'dette'
-    )) || req.body.statut === 'Dette' || req.body.statut === 'Crédit';
-    
-    // M4 Fix: Normalize debt amount to the shop's base currency
-    if (resolvedClientId && isCredit) {
-      const dbClient = await Client.findByPk(resolvedClientId, { transaction });
-      const owner = await require('../models/User').findByPk(userId);
-      const shopCurrency = normalizeCurrency(owner?.entreprise?.devise);
-      
-      let amountToAdd = Number(montantTotal - remise);
-      const effectiveDevise = devise || 'USD';
-      
-      // If sale currency differs from shop currency, convert it (authoritative server rate)
-      if (effectiveDevise !== shopCurrency) {
-        const rate = finalRate;
-        if (!Number.isFinite(rate) || rate <= 0) {
-          await transaction.rollback();
-          return res.status(400).json({ message: "Taux de change invalide pour la gestion des dettes." });
+      const activeSession = await CashSession.findOne({ where: { userId, status: 'OPEN' }, transaction });
+      if (activeSession) {
+        activeSession.totalSales = roundMoney(Number(activeSession.totalSales || 0) + saleInShopCurrency);
+        if (!isCredit && isCashPayment(methodePaiement)) {
+          activeSession.expectedBalance = roundMoney(Number(activeSession.expectedBalance || 0) + cashValueInRegister(total, saleCurrency, paymentCurrency, shopCurrency, finalRate));
         }
-        amountToAdd = convertCurrency(amountToAdd, devise, shopCurrency, rate);
+        await activeSession.save({ transaction });
       }
-
-      if (dbClient) {
-        dbClient.detteTotale = Number(dbClient.detteTotale || 0) + amountToAdd;
-        await dbClient.save({ transaction });
-      }
-    }
-
-    await transaction.commit();
-    await invalidateCache('stats');
-    await logActivite(req.user.id, 'VENTE', `Vente #${sale.id} (${sale.montantTotal} ${sale.devise})`, 'Ventes', userId);
+      return Sale.create({
+        userId, clientId: client?.id ?? null, articles, montantTotal: total, remise: 0,
+        profitNet: roundMoney(profit), methodePaiement, statut: isCredit ? 'Dette' : 'Complétée',
+        clientInfo: client
+          ? { nom: client.nom, telephone: client.telephone || '', email: client.email || '' }
+          : { nom: 'Client de passage', email: '' },
+        devise: saleCurrency, tauxChange: finalRate, devisePaiement: paymentCurrency,
+        montantRecu: received, sellerId: req.user.id
+      }, { transaction });
+    });
+    await refreshSaleCaches();
     const { sendResponse } = require('../utils/response');
-    sendResponse(res, 201, sale, 'Vente enregistrée avec succès');
+    return sendResponse(res, 201, sale, 'Vente enregistrée avec succès');
   } catch (error) {
-    if (transaction) await transaction.rollback();
-    next(error);
+    if (error.status && [400, 404, 409].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    return next(error);
   }
 };
 
@@ -311,7 +213,7 @@ exports.deleteSale = async (req, res, next) => {
     const saleArticles = safeParseArticles(sale.articles);
     if (!isRefundedStatus(sale.statut) && saleArticles.length > 0) {
       const productIds = saleArticles.map(item => item.id);
-      const products = await Product.findAll({ where: { id: productIds }, transaction });
+      const products = await Product.findAll({ where: { id: productIds, userId: sale.userId }, order: [['id', 'ASC']], transaction, lock: transaction.LOCK.UPDATE });
       
       for (const item of saleArticles) {
         const product = products.find(p => p.id === item.id);
@@ -324,10 +226,7 @@ exports.deleteSale = async (req, res, next) => {
     }
 
     // Restitution de la dette client si applicable
-    const isCredit = (sale.methodePaiement && (
-      sale.methodePaiement.toLowerCase().includes('crédit') ||
-      sale.methodePaiement.toLowerCase().includes('credit')
-    )) || sale.statut === 'Dette';
+    const isCredit = isCreditPayment(sale.methodePaiement, sale.statut);
 
     if (sale.clientId && isCredit && !isRefundedStatus(sale.statut)) {
         const client = await Client.findByPk(sale.clientId, { transaction });
@@ -352,11 +251,11 @@ exports.deleteSale = async (req, res, next) => {
 
     await sale.destroy({ transaction });
     await transaction.commit();
-    await invalidateCache('stats');
+    await refreshSaleCaches();
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, null, 'Vente supprimée avec succès');
   } catch (error) {
-    if (transaction) await transaction.rollback();
+    if (transaction && !transaction.finished) await transaction.rollback();
     next(error);
   }
 };
@@ -374,7 +273,7 @@ exports.deleteAllSales = async (req, res, next) => {
       const stockAdjustments = {}; // productId -> adjustmentAmount
 
       for (const sale of sales) {
-        if (sale.statut !== 'Remboursée' && sale.articles && Array.isArray(sale.articles)) {
+        if (!isRefundedStatus(sale.statut) && sale.articles && Array.isArray(sale.articles)) {
           for (const item of sale.articles) {
             stockAdjustments[item.id] = (stockAdjustments[item.id] || 0) + item.quantite;
           }
@@ -384,7 +283,7 @@ exports.deleteAllSales = async (req, res, next) => {
       // Appliquer les ajustements en masse
       const affectedProductIds = Object.keys(stockAdjustments);
       if (affectedProductIds.length > 0) {
-        const products = await Product.findAll({ where: { id: affectedProductIds }, transaction });
+        const products = await Product.findAll({ where: { id: affectedProductIds, userId }, transaction });
         for (const product of products) {
           product.stockUpdateRaison = 'Suppression Masse';
           product.stock += stockAdjustments[product.id];
@@ -409,7 +308,7 @@ exports.deleteAllSales = async (req, res, next) => {
       }
 
       await transaction.commit();
-      await invalidateCache('stats');
+      await refreshSaleCaches();
       const { sendResponse } = require('../utils/response');
       sendResponse(res, 200, null, 'Historique des ventes vidé et stocks restitués');
     } catch (error) {
@@ -427,7 +326,10 @@ exports.updateSale = async (req, res, next) => {
     const sale = await Sale.findOne({ where: { id: req.params.id, userId } });
     if (!sale) return res.status(404).json({ message: 'Vente non trouvée' });
     
-    const allowedFields = ['statut', 'methodePaiement', 'clientInfo'];
+    const allowedFields = ['clientInfo'];
+    if (req.body.statut !== undefined || req.body.methodePaiement !== undefined) {
+      return res.status(400).json({ message: 'Utilisez le remboursement pour corriger une vente enregistrée.' });
+    }
     const payload = {};
     for (const key of allowedFields) {
       if (req.body[key] !== undefined) payload[key] = req.body[key];
@@ -436,7 +338,7 @@ exports.updateSale = async (req, res, next) => {
       return res.status(400).json({ message: 'Aucune mise ? jour valide fournie.' });
     }
     await sale.update(payload);
-    await invalidateCache('stats');
+    await refreshSaleCaches();
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, sale, 'Vente mise à jour');
   } catch (error) {
@@ -449,13 +351,14 @@ exports.refundSale = async (req, res, next) => {
   try {
     const userId = req.user.tenantId;
     transaction = await sequelize.transaction();
-    const sale = await Sale.findOne({ where: { id: req.params.id, userId }, transaction });
+    await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+    const sale = await Sale.findOne({ where: { id: req.params.id, userId }, transaction, lock: transaction.LOCK.UPDATE });
     if (!sale) {
       await transaction.rollback();
       return res.status(404).json({ message: 'Vente non trouvée' });
     }
     
-    if (sale.statut === 'Remboursée') {
+    if (isRefundedStatus(sale.statut)) {
       await transaction.rollback();
       return res.status(400).json({ message: 'Vente déjà remboursée' });
     }
@@ -463,7 +366,7 @@ exports.refundSale = async (req, res, next) => {
     // Restitution du stock
     if (sale.articles && Array.isArray(sale.articles)) {
       for (const item of sale.articles) {
-        const product = await Product.findByPk(item.id, { transaction });
+        const product = await Product.findOne({ where: { id: item.id, userId }, transaction, lock: transaction.LOCK.UPDATE });
         if (product) {
           product.stockUpdateRaison = 'Remboursement Vente';
           product.stock += item.quantite;
@@ -473,10 +376,7 @@ exports.refundSale = async (req, res, next) => {
     }
     
     // Restitution de la dette client si applicable
-    const isCredit = (sale.methodePaiement && (
-      sale.methodePaiement.toLowerCase().includes('crédit') ||
-      sale.methodePaiement.toLowerCase().includes('credit')
-    )) || sale.statut === 'Dette';
+    const isCredit = isCreditPayment(sale.methodePaiement, sale.statut);
 
     if (sale.clientId && isCredit) {
         const client = await Client.findByPk(sale.clientId, { transaction });
@@ -502,14 +402,14 @@ exports.refundSale = async (req, res, next) => {
     sale.statut = 'Remboursée';
     await sale.save({ transaction });
 
-    // Log activité remboursement
-    await logActivite(req.user.id, 'REMBOURSEMENT', `Remboursement vente #${sale.id} (${sale.montantTotal} ${sale.devise})`, 'Ventes', userId);
     await transaction.commit();
-    await invalidateCache('stats');
+    // Journal after commit, outside the transaction that holds the owner lock.
+    await logActivite(req.user.id, 'REMBOURSEMENT', `Remboursement vente #${sale.id} (${sale.montantTotal} ${sale.devise})`, 'Ventes', userId);
+    await refreshSaleCaches();
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, sale, 'Vente remboursée et stock restitué');
   } catch (error) {
-    if (transaction) await transaction.rollback();
+    if (transaction && !transaction.finished) await transaction.rollback();
     next(error);
   }
 };

@@ -35,7 +35,8 @@ const POS = () => {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [amountReceived, setAmountReceived] = useState('');
-    const [receivedCurrency, setReceivedCurrency] = useState('LOCAL'); // 'LOCAL' or 'ALT'
+    const [receivedCurrency, setReceivedCurrency] = useState<'LOCAL' | 'ALT'>('LOCAL');
+    const checkoutInFlight = React.useRef(false);
     const [clientName, setClientName] = useState('');
     const [clientPhone, setClientPhone] = useState('');
     const [clientEmail, setClientEmail] = useState('');
@@ -77,6 +78,7 @@ const POS = () => {
     const [cashSession, setCashSession] = useState<any>(null);
     const [showCashModal, setShowCashModal] = useState(false);
     const [openingBalance, setOpeningBalance] = useState('0');
+    const registerCurrency = user?.entreprise?.devise === 'USD' ? 'USD' : 'CDF';
     // Variant state
     const [selectedProductForVariants, setSelectedProductForVariants] = useState<any>(null);
     const [tempSelectedVariants, setTempSelectedVariants] = useState<any[]>([]);
@@ -84,7 +86,6 @@ const POS = () => {
     const [openingCash, setOpeningCash] = useState(false);
     const [checkingSession, setCheckingSession] = useState(true);
 
-    const altCurrency = currency === 'CDF' ? 'USD' : 'CDF';
 
     const productsRef = React.useRef(products);
     useEffect(() => { productsRef.current = products; }, [products]);
@@ -354,7 +355,7 @@ const POS = () => {
         setOpeningCash(true);
         try {
             const { data } = await api.post('/cash/open', { openingBalance: Number(openingBalance) });
-            setCashSession(data);
+            setCashSession(data?.success ? data.data : data);
             setShowCashModal(false);
             toast.success(t('cashOpened'));
         } catch (error: any) {
@@ -371,18 +372,8 @@ const POS = () => {
         }
     };
 
-    const handleCloseSession = async () => {
-        try {
-            await api.post('/cash/close');
-            setCashSession(null);
-            toast.success(t('cashClosed'));
-        } catch (error) {
-            toast.error(t('cashCloseError'));
-        }
-    };
-
     const getCartItemPriceInSaleCurrency = (item: any) => {
-        const rawPrice = item.prixOriginal || item.prix || 0;
+        const rawPrice = Number(item.prixOriginal ?? item.prix ?? 0);
         const deviseOrigin = item.deviseOriginal || currency;
         const rate = liveRate;
         if (deviseOrigin === saleCurrency) return rawPrice;
@@ -391,20 +382,34 @@ const POS = () => {
     };
 
     const getSaleTotal = () => {
-        return cart.reduce((acc, item) => acc + (getCartItemPriceInSaleCurrency(item) * item.quantite), 0);
+        return Number(cart.reduce((acc, item) => acc + Number((getCartItemPriceInSaleCurrency(item) * item.quantite).toFixed(2)), 0).toFixed(2));
     };
 
     const displayCartItemPrice = (item: any) => {
         return `${Number(getCartItemPriceInSaleCurrency(item)).toLocaleString()} ${saleCurrency}`;
     };
 
+    const paymentCurrency = receivedCurrency === 'ALT' && paymentMethod === 'Espèces'
+        ? (saleCurrency === 'USD' ? 'CDF' : 'USD') : saleCurrency;
+    const paymentDue = normalizeAmount(getSaleTotal(), saleCurrency, paymentCurrency, liveRate);
+    const cashTooLow = paymentMethod === 'Espèces' && amountReceived !== '' &&
+        (!Number.isFinite(Number(amountReceived)) || Number(amountReceived) < paymentDue);
+
+    useEffect(() => { setAmountReceived(''); }, [saleCurrency, receivedCurrency, paymentMethod]);
+
     const handleCheckout = () => {
-        if (cart.length === 0) return;
+        if (cart.length === 0 || cashTooLow || checkoutInFlight.current) return;
         setClientSearch(clientName === t('walkInClient') ? '' : clientName);
         setShowClientModal(true);
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
+        if (checkoutInFlight.current || cashTooLow || cart.length === 0) return;
+        if (paymentMethod === 'Crédit' && (!finalClientName.trim() || finalClientName === t('walkInClient'))) {
+            toast.error(language === 'en' ? 'Select a customer for credit.' : 'Sélectionnez un client pour une vente à crédit.');
+            return;
+        }
+        checkoutInFlight.current = true;
         setLoading(true);
         setClientName(finalClientName);
         setClientPhone(finalClientPhone);
@@ -438,7 +443,8 @@ const POS = () => {
             devise: saleCurrency || currency || 'USD',
             tauxChange: liveRate,
             methodePaiement: paymentMethod || 'Espèces',
-            montantRecu: paymentMethod === 'Espèces' ? Number(amountReceived) || saleTotal : saleTotal,
+            devisePaiement: paymentCurrency,
+            montantRecu: paymentMethod === 'Crédit' ? 0 : amountReceived === '' ? paymentDue : Number(amountReceived),
             clientInfo: {
                 nom: finalClientName.trim() || t('walkInClient'),
                 telephone: finalClientPhone.trim() || '',
@@ -447,21 +453,6 @@ const POS = () => {
         };
 
         try {
-            if (finalClientName.trim() && finalClientName !== t('walkInClient')) {
-                const exists = allClients.find(c => c.nom.toLowerCase() === finalClientName.toLowerCase());
-                if (!exists) {
-                    try {
-                        await api.post('/clients', {
-                            nom: finalClientName.trim(),
-                            telephone: finalClientPhone.trim(),
-                            email: finalClientEmail.trim()
-                        });
-                    } catch (clientError) {
-                        console.warn('Client non créé silencieusement:', clientError);
-                    }
-                }
-            }
-
             const response = await api.post('/sales', salePayload);
             const createdSale = response.data?.success ? response.data.data : response.data;
             setLastSale(createdSale);
@@ -471,6 +462,7 @@ const POS = () => {
             setShowClientModal(false);
             clearCart();
             await checkCashSession();
+            void fetchProducts();
         } catch (error: any) {
             if (!navigator.onLine || error.code === 'ERR_NETWORK' || error.message?.includes('Network Error')) {
                 const pending = JSON.parse(localStorage.getItem('pending-sales') || '[]');
@@ -492,6 +484,7 @@ const POS = () => {
                 toast.error(error.response?.data?.message || t('saleError'));
             }
         } finally {
+            checkoutInFlight.current = false;
             setLoading(false);
             setClientEmail('');
         }
@@ -561,7 +554,7 @@ toast.info(syncMsg);
                     <button 
                         onClick={() => {
                             if (checkingSession) return;
-                            cashSession ? handleCloseSession() : setShowCashModal(true);
+                            cashSession ? navigate('/cash') : setShowCashModal(true);
                         }}
                         disabled={checkingSession}
                         className={`btn-hover ${cashSession ? 'danger' : 'primary'}`}
@@ -737,10 +730,18 @@ toast.info(syncMsg);
                     {paymentMethod === 'Espèces' && (
                         <div style={{ background: 'linear-gradient(135deg, rgba(21,94,88,0.1), rgba(168,85,247,0.05))', borderRadius: '16px', border: '1px solid rgba(21,94,88,0.2)', padding: '16px' }}>
                             <div style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>{t('changeToReturn')}</div>
+                            <select aria-label={language === 'en' ? 'Payment currency' : 'Devise du paiement'} value={receivedCurrency}
+                                onChange={e => setReceivedCurrency(e.target.value as 'LOCAL' | 'ALT')}>
+                                <option value="LOCAL">{saleCurrency}</option>
+                                <option value="ALT">{saleCurrency === 'USD' ? 'CDF' : 'USD'}</option>
+                            </select>
+                            <p style={{ margin: '6px 0', fontSize: '0.85rem' }}>{t('totalToPay')}: {paymentDue.toLocaleString()} {paymentCurrency}</p>
                             <div style={{ position: 'relative', marginBottom: '8px' }}>
-                                <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: 'var(--primary)', fontSize: '1rem' }}>{saleCurrency === 'USD' ? '$' : 'CDF'}</span>
+                                <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: 'var(--primary)', fontSize: '1rem' }}>{paymentCurrency === 'USD' ? '$' : 'CDF'}</span>
                                 <input
                                     type="number"
+                                    min="0"
+                                    step={paymentCurrency === 'USD' ? '0.01' : '1'}
                                     placeholder={t('amountReceived')}
                                     value={amountReceived}
                                     onChange={(e) => setAmountReceived(e.target.value)}
@@ -750,15 +751,15 @@ toast.info(syncMsg);
                             {amountReceived && !isNaN(parseFloat(amountReceived)) && (
                                 <div style={{ 
                                     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                                    background: parseFloat(amountReceived) >= getSaleTotal() ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
+                                    background: parseFloat(amountReceived) >= paymentDue ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
                                     borderRadius: '12px', padding: '10px 14px',
-                                    border: `1px solid ${parseFloat(amountReceived) >= getSaleTotal() ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`
+                                    border: `1px solid ${parseFloat(amountReceived) >= paymentDue ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`
                                 }}>
-                                    <span style={{ fontWeight: 800, fontSize: '0.85rem', color: parseFloat(amountReceived) >= getSaleTotal() ? 'var(--success)' : 'var(--danger)' }}>
-                                        {parseFloat(amountReceived) >= getSaleTotal() ? t('changeToGive') : t('insufficientAmount')}
+                                    <span style={{ fontWeight: 800, fontSize: '0.85rem', color: parseFloat(amountReceived) >= paymentDue ? 'var(--success)' : 'var(--danger)' }}>
+                                        {parseFloat(amountReceived) >= paymentDue ? t('changeToGive') : t('insufficientAmount')}
                                     </span>
-                                    <span style={{ fontWeight: 800, fontSize: '1.1rem', color: parseFloat(amountReceived) >= getSaleTotal() ? 'var(--success)' : 'var(--danger)' }}>
-                                        {Math.abs(parseFloat(amountReceived) - getSaleTotal()).toLocaleString()} {saleCurrency}
+                                    <span style={{ fontWeight: 800, fontSize: '1.1rem', color: parseFloat(amountReceived) >= paymentDue ? 'var(--success)' : 'var(--danger)' }}>
+                                        {Math.abs(parseFloat(amountReceived) - paymentDue).toLocaleString(undefined, { maximumFractionDigits: paymentCurrency === 'USD' ? 2 : 0 })} {paymentCurrency}
                                     </span>
                                 </div>
                             )}
@@ -767,9 +768,9 @@ toast.info(syncMsg);
 
                     <button
                         onClick={handleCheckout}
-                        disabled={(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
+                        disabled={(enabledModules?.includes('cash') && !cashSession) || cart.length === 0 || cashTooLow || loading}
                         className="btn-premium primary"
-                        style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: ((enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
+                        style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: ((enabledModules?.includes('cash') && !cashSession) || cart.length === 0 || cashTooLow || loading) ? 0.5 : 1 }}
                     >
                         <CreditCard size={20} /> {(enabledModules?.includes('cash') && !cashSession) ? t('openCashFirst') : t('finalizeSale')} <ChevronRight size={16} />
                     </button>
@@ -838,8 +839,8 @@ toast.info(syncMsg);
                                 <Zap size={40} fill="var(--primary)" />
                             </div>
                             <h2 style={{ fontSize: '1.8rem', fontWeight: 800, marginBottom: '8px' }}>{t('cashRegisterOpening')}</h2>
-                            <p style={{ color: 'var(--text-muted)', marginBottom: '32px' }}>{t('initialBalanceHint').replace('{currency}', currency)}</p>
-                            <input type="number" value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} autoFocus style={{ width: '100%', padding: '20px', borderRadius: '16px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.5rem', fontWeight: 800, textAlign: 'center', outline: 'none', marginBottom: '32px' }} />
+                            <p style={{ color: 'var(--text-muted)', marginBottom: '32px' }}>{t('initialBalanceHint').replace('{currency}', registerCurrency)}</p>
+                            <input type="number" min="0" step={registerCurrency === 'USD' ? '0.01' : '1'} value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} autoFocus style={{ width: '100%', padding: '20px', borderRadius: '16px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.5rem', fontWeight: 800, textAlign: 'center', outline: 'none', marginBottom: '32px' }} />
                             <div style={{ display: 'flex', gap: '12px' }}>
                                 <button onClick={() => setShowCashModal(false)} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('cancelBtn')}</button>
                                 <button onClick={handleOpenSession} disabled={openingCash} className="btn-premium primary" style={{ flex: 2, padding: '16px', opacity: openingCash ? 0.6 : 1 }}>

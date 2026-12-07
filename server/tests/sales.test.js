@@ -38,6 +38,7 @@ describe('Sales & Stock Logic', () => {
       const product = await Product.create({
         nom: 'Laptop',
         prix: 1000,
+        devise: 'USD',
         stock: 10,
         stockAlerte: 2,
         userId: adminId

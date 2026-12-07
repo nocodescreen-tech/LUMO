@@ -293,9 +293,9 @@ exports.getAnalytics = async (req, res, next) => {
         const productKey = item?.id ? `${nom}::${item.id}` : nom;
         const quantite = Number(item?.quantite || 0);
         const unitSale = normalizeItemSalesUnit(item);
-        const revenu = Number.isFinite(Number(item?.totalLigneCDF))
-          ? Number(item.totalLigneCDF)
-          : Number(toCDF(unitSale * quantite, item?.deviseProduit || s.devise || 'CDF', saleRate, safeRate) || 0);
+        // The line price is recorded in the transaction currency, not the product currency.
+        // Recompute even when an older stored totalLigneCDF was labelled incorrectly.
+        const revenu = toCDF(unitSale * quantite, item?.deviseOrigine || s.devise || shopCurrency, saleRate, safeRate);
         cost += toCDF((Number(item?.prixAchat || 0) * quantite), item?.deviseProduit || s.devise || 'CDF', saleRate, safeRate);
 
         if (!topProductsMap[productKey]) topProductsMap[productKey] = { nom, quantite: 0, revenu: 0 };

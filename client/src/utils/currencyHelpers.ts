@@ -8,10 +8,10 @@ import { useAuthStore } from '../store/useAuthStore';
 /**
  * Format a number with appropriate precision based on magnitude
  */
-const formatSmart = (num: number): string => {
+const formatSmart = (num: number, currency: string): string => {
   return num.toLocaleString(undefined, {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: currency === 'USD' ? 2 : 0,
   });
 };
 
@@ -54,8 +54,8 @@ export const getDisplayAmount = (
   const altAmount = normalizeAmount(rawAmount, deviseOrigin, altCurrency, exchangeRate);
 
   return {
-    main: `${formatSmart(normalized)} ${displayCurrency}`,
-    sub: `${formatSmart(altAmount)} ${altCurrency}`,
+    main: `${formatSmart(normalized, displayCurrency)} ${displayCurrency}`,
+    sub: `${formatSmart(altAmount, altCurrency)} ${altCurrency}`,
     mainDevise: displayCurrency,
     subDevise: altCurrency
   };
@@ -71,7 +71,7 @@ export const formatMontant = (
   exchangeRate: number
 ): string => {
   const converted = normalizeAmount(montant, deviseOrigin, displayCurrency, exchangeRate);
-  return `${formatSmart(converted)} ${displayCurrency}`;
+  return `${formatSmart(converted, displayCurrency)} ${displayCurrency}`;
 };
 
 /**
