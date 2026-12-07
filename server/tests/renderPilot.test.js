@@ -48,23 +48,35 @@ test.each([
   catch(error) { expect(error.pilotCode).toBe(code); }
 });
 
-test('only health is public; private pilot keeps API headers intact',async()=>{
+async function getForm(app) {
+  const r=await request(app).get('/pilot-access');
+  return { proof:r.text.match(/name="proof" value="([^"]+)"/)[1], cookie:r.headers['set-cookie'][0].split(';')[0], headers:r.headers };
+}
+test('only health is public; real form route keeps API headers intact',async()=>{
   const app=webPilot(cfg,{api,build:root,ready:async()=>{}});
   expect((await request(app).get('/pilot-health')).body.environment).toBe('pilot-fictif');
   expect((await request(app).get('/pos')).headers.location).toBe('/pilot-access');
   expect((await request(app).get('/api/sales')).status).toBe(401);
-  expect((await request(app).post('/pilot-access').set('Origin','https://other.example.invalid')
-    .type('form').send({code:cfg.gate})).status).toBe(401);
-  const r=await request(app).post('/pilot-access').set('Origin',cfg.origin).type('form').send({code:cfg.gate});
+  const {proof,cookie,headers}=await getForm(app);
+  expect(headers['referrer-policy']).toBe('same-origin');
+  const submit=(origin,securedFormProof=proof,formCookie=cookie,code=cfg.gate)=>request(app)
+    .post('/pilot-access').set('Origin',origin).set('Cookie',formCookie).type('form').send({proof:securedFormProof,code});
+  expect((await submit('https://other.example.invalid')).text).toContain('Session du formulaire expirée');
+  expect((await submit('null','invalid')).status).toBe(401);
+  expect((await submit('null',proof,cookie+'x')).status).toBe(401);
+  expect((await submit('null',proof,cookie,'mot-de-passe-fictif-invalide')).text).toContain('Code du pilote incorrect');
+  const r=await submit('null',proof,cookie,' '+cfg.gate+' ');
   expect(r.status).toBe(303);
-  expect(r.headers['set-cookie'][0]).toMatch(/HttpOnly; Secure; SameSite=Strict/);
-  const cookie=r.headers['set-cookie'][0].split(';')[0];
-  expect((await request(app).get('/pos').set('Cookie',cookie)).text).toBe('Pilot fixture');
-  expect((await request(app).get('/api/sales').set('Cookie',cookie).set('Authorization','Bearer fixture')).body.synthetic).toBe(true);
+  expect(r.headers.location).toBe('/login');
+  const session=r.headers['set-cookie'].find(v=>v.startsWith('__Host-lumo-pilot='));
+  expect(session).toMatch(/HttpOnly; Secure; SameSite=Strict/);
+  const loginCookie=session.split(';')[0];
+  expect((await request(app).get('/pos').set('Cookie',loginCookie)).text).toBe('Pilot fixture');
+  expect((await request(app).get('/api/sales').set('Cookie',loginCookie).set('Authorization','Bearer fixture')).body.synthetic).toBe(true);
   expect(api.mock.calls[0][0].get('Authorization')).toBe('Bearer fixture');
-  expect((await request(app).post('/api/v1/auth/register').set('Cookie',cookie)).status).toBe(403);
-  expect((await request(app).post('/api/auth/profile/').set('Cookie',cookie)).status).toBe(403);
-  expect((await request(app).get('/api/sales').set('Cookie',cookie+'x')).status).toBe(401);
+  expect((await request(app).post('/api/v1/auth/register').set('Cookie',loginCookie)).status).toBe(403);
+  expect((await request(app).post('/api/auth/profile/').set('Cookie',loginCookie)).status).toBe(403);
+  expect((await request(app).get('/api/sales').set('Cookie',loginCookie+'x')).status).toBe(401);
 });
 
 function fixtureSocket(overrides={}, name='lumo_staging_neon_pilot') {

@@ -10,6 +10,9 @@ const headers = require('../middleware/backendHeaders');
 const DB = 'lumo_staging_neon_pilot';
 const EMAIL = 'demo@lumo.example.invalid';
 const COOKIE = '__Host-lumo-pilot';
+const FORM_COOKIE = '__Host-lumo-pilot-form';
+const FORM_TTL = 10 * 60;
+const cookieOptions = {secure:true,httpOnly:true,sameSite:'strict',path:'/'};
 const TTL = 8 * 60 * 60;
 
 function readConfig(env) {
@@ -60,19 +63,37 @@ function webPilot(cfg, { api, build, ready }) {
     try { await ready(); res.json({ ok: true, environment: 'pilot-fictif' }); }
     catch { res.status(503).json({ ok: false }); }
   });
-  const form = (res, rejected = false) => res.status(rejected ? 401 : 200).type('html').send(
-    '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-    + '<title>LUMO · Pilote privé</title><body style="margin:10vh auto;padding:22px;max-width:480px;font:1rem system-ui;background:#f7f5f0;color:#231e1a">'
-    + '<main><h1>LUMO · Pilote privé</h1><p>Espace de test. Données fictives uniquement.</p>'
-    + (rejected ? '<p role="alert">Accès refusé.</p>' : '')
-    + '<form method="post" action="/pilot-access"><label>Code du pilote <input required type="password" name="code" autocomplete="current-password" maxlength="80"></label> <button>Ouvrir</button></form></main></body></html>');
+  const formSign = payload => crypto.createHmac('sha256', cfg.jwt).update('lumo-pilot-form:' + payload).digest('base64url');
+  const form = (res, reason = '') => {
+    const payload = String(Math.floor(Date.now()/1000) + FORM_TTL) + '.' + crypto.randomBytes(18).toString('base64url');
+    const proof = payload + '.' + formSign(payload);
+    const message = reason === 'code' ? 'Code du pilote incorrect.' :
+      reason === 'form' ? 'Session du formulaire expirée. Réessayez sur cette page.' : '';
+    return res.set('Referrer-Policy','same-origin').cookie(FORM_COOKIE,proof,{...cookieOptions,maxAge:FORM_TTL*1000})
+      .status(reason ? 401 : 200).type('html').send(
+        '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+        + '<title>LUMO · Pilote privé</title><body style="margin:10vh auto;padding:22px;max-width:480px;font:1rem system-ui;background:#f7f5f0;color:#231e1a">'
+        + '<main><h1>LUMO · Pilote privé</h1><p>Espace de test. Données fictives uniquement.</p>'
+        + (message ? '<p role="alert">' + message + '</p>' : '')
+        + '<form method="post" action="/pilot-access"><input type="hidden" name="proof" value="' + proof
+        + '"><label>Code du pilote <input required type="password" name="code" autocomplete="current-password" maxlength="80"></label> <button>Ouvrir</button></form></main></body></html>');
+  };
   app.get('/pilot-access', (_req, res) => form(res));
   app.post('/pilot-access', rateLimit({windowMs: 15 * 60 * 1000, max: 10}), express.urlencoded({extended:false, limit:'1kb', parameterLimit:2}), (req, res) => {
-    if (req.get('origin') !== cfg.origin || typeof req.body?.code !== 'string' || !same(req.body.code, cfg.gate)) return form(res, true);
+    const origin=req.get('origin'), fetchSite=req.get('sec-fetch-site');
+    const {proof,code}=req.body || {};
+    const match=typeof proof==='string' && /^(\d{10}\.[\w-]{24})\.([\w-]{43})$/.exec(proof);
+    const returned=req.cookies[FORM_COOKIE];
+    // A signed, expiring browser-bound form permits navigation clients that omit
+    // Origin or emit "null". An explicit foreign site is still rejected.
+    if ((origin && origin!=='null' && origin!==cfg.origin) || fetchSite==='cross-site'
+        || !match || Number(match[1].split('.')[0])<=Math.floor(Date.now()/1000)
+        || typeof returned!=='string' || !same(returned,proof) || !same(match[2],formSign(match[1]))) return form(res,'form');
+    if (typeof code!=='string' || !same(code.trim(),cfg.gate)) return form(res,'code');
     const expires = String(Math.floor(Date.now()/1000) + TTL);
-    return res.cookie(COOKIE, expires + '.' + signature(cfg.jwt, expires), {
-      secure:true, httpOnly:true, sameSite:'strict', path:'/', maxAge:TTL*1000
-    }).redirect(303, '/login');
+    return res.clearCookie(FORM_COOKIE,cookieOptions)
+      .cookie(COOKIE, expires + '.' + signature(cfg.jwt, expires), {...cookieOptions,maxAge:TTL*1000})
+      .redirect(303, '/login');
   });
   app.use((req, res, next) => {
     const cookie = req.cookies[COOKIE];
