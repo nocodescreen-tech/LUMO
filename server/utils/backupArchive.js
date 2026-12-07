@@ -28,7 +28,7 @@ const digest=buffer=>crypto.createHash('sha256').update(buffer).digest('hex');
 const aad=(ownerId,id,keyId)=>Buffer.from(format+':'+ownerId+':'+id+(keyId?':key:'+keyId:''));
 function seal(payload){
  const buf=Buffer.from(JSON.stringify(payload));if(buf.length>MAX_BYTES)throw fail('Archive trop volumineuse : export administrateur requis',413);
- const ring=keyring(),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',ring.active,iv);cipher.setAAD(aad(payload.ownerId,payload.archiveId,ring.activeId));
+ const ring=keyring(),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',ring.active,iv,{authTagLength:16});cipher.setAAD(aad(payload.ownerId,payload.archiveId,ring.activeId));
  const ciphertext=Buffer.concat([cipher.update(buf),cipher.final()]);
  return {format,archiveId:payload.archiveId,ownerId:payload.ownerId,...(ring.activeId?{keyId:ring.activeId}:{}),iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:ciphertext.toString('base64')};
 }
@@ -39,7 +39,7 @@ function open(envelope,ownerId){
  if(Object.hasOwn(envelope,'keyId')&&(typeof keyId!=='string'||!keyIdPattern.test(keyId)))throw Error('Invalid key identifier');
  const key=keyId?ring.keys.get(keyId):ring.legacy;if(!key)throw Error('Unavailable archive key');
  const iv=Buffer.from(envelope.iv,'base64'),tag=Buffer.from(envelope.tag,'base64');if(iv.length!==12||tag.length!==16)throw Error('Invalid header');
- const decipher=crypto.createDecipheriv('aes-256-gcm',key,iv);decipher.setAAD(aad(ownerId,envelope.archiveId,keyId));decipher.setAuthTag(tag);
+ const decipher=crypto.createDecipheriv('aes-256-gcm',key,iv,{authTagLength:16});decipher.setAAD(aad(ownerId,envelope.archiveId,keyId));decipher.setAuthTag(tag);
  const payload=JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext,'base64')),decipher.final()]).toString('utf8'));
  if(payload.ownerId!==ownerId||payload.archiveId!==envelope.archiveId||payload.version!==2||!payload.data||typeof payload.data!=='object')throw Error('Invalid archive');
  return payload;

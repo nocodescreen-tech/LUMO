@@ -22,7 +22,7 @@ const server=createServer(async(req,res)=>{
   const user={id:role==='admin'?101:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products']}};
   if(endpoint==='auth/profile')return send(200,{user});
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
-  if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:0}});
+  if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
   return send(403,{message:'Synthetic route not enabled'});
@@ -75,6 +75,12 @@ try{
   await wait(()=>evaluate('location.pathname==='+JSON.stringify(scenario.expected)+'&&!!document.querySelector('+JSON.stringify(scenario.selector)+')'),45000);
   await wait(async()=>requests.slice(offset).some(x=>x.endpoint==='auth/profile'&&x.bearer));
   if(role==='admin')await wait(async()=>requests.slice(offset).some(x=>x.endpoint==='activites'&&x.bearer));
+  if(role==='admin'){
+   await wait(()=>evaluate(`document.querySelector('button[aria-label="Notifications"]')?.innerText.trim()==='3'`));
+   const updates=requests.filter(x=>x.role===role&&x.endpoint==='notifications/summary'&&x.bearer).length;
+   await evaluate(`window.dispatchEvent(new Event('lumo-notifications-change'))`);
+   await wait(()=>requests.filter(x=>x.role===role&&x.endpoint==='notifications/summary'&&x.bearer).length>updates);
+  }
   await sleep(300);
   const state=await evaluate('({path:location.pathname,keys:Object.keys(localStorage),privateLink:!!document.querySelector("a[href=\\\"/accounting\\\"]"),width:innerWidth,scrollWidth:document.documentElement.scrollWidth})');
   if(state.keys.some(k=>['lumo-token','lumo-token-superadmin','lumo-auth','token','refreshToken'].includes(k)))throw Error('Auth persisted to localStorage');

@@ -30,7 +30,6 @@ import { useAuthStore } from '../../store/useAuthStore';
 import NotificationDropdown from './NotificationDropdown';
 import Logo from './Logo';
 import api from '../../api/axios';
-import { socketService } from '../../utils/socket';
 import { toast } from 'sonner';
 import SessionTimeoutModal from './SessionTimeoutModal';
 import Modal from '../common/Modal';
@@ -131,12 +130,9 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         };
         void poll();
         const interval=setInterval(poll,60000);document.addEventListener('visibilitychange',poll);
-        const socket=socketService.connect(id);
-        const onNotification=()=>{if(!stopped&&useAuthStore.getState().user?.id===id)void fetchUnreadCount();};
         const onLocalChange=()=>void fetchUnreadCount();
-        socket.on('notification',onNotification);
         window.addEventListener('lumo-notifications-change',onLocalChange);
-        return()=>{stopped=true;clearInterval(interval);document.removeEventListener('visibilitychange',poll);socket.off('notification',onNotification);socketService.disconnect();window.removeEventListener('lumo-notifications-change',onLocalChange);};
+        return()=>{stopped=true;clearInterval(interval);document.removeEventListener('visibilitychange',poll);window.removeEventListener('lumo-notifications-change',onLocalChange);};
     },[user?.id,user?.role,fetchUnreadCount]);
 
     const toggleTheme = () => setTheme(theme === 'light' ? 'dark' : 'light');
