@@ -11,7 +11,7 @@ const DB = 'lumo_staging_neon_pilot';
 const EMAIL = 'demo@lumo.example.invalid';
 const COOKIE = '__Host-lumo-pilot';
 const FORM_COOKIE = '__Host-lumo-pilot-form';
-const FORM_TTL = 10 * 60;
+const FORM_TTL = 30 * 60;
 const cookieOptions = {secure:true,httpOnly:true,sameSite:'strict',path:'/'};
 const TTL = 8 * 60 * 60;
 
@@ -68,9 +68,10 @@ function webPilot(cfg, { api, build, ready }) {
     const payload = String(Math.floor(Date.now()/1000) + FORM_TTL) + '.' + crypto.randomBytes(18).toString('base64url');
     const proof = payload + '.' + formSign(payload);
     const message = reason === 'code' ? 'Code du pilote incorrect.' :
-      reason === 'form' ? 'Session du formulaire expirée. Réessayez sur cette page.' : '';
+      reason === 'form' ? 'Formulaire expiré. Réessayez sur cette page.' :
+      reason === 'cookies' ? 'Le navigateur n’a pas conservé la session. Autorisez les cookies de ce site et ouvrez-le directement dans Chrome.' : '';
     return res.set('Referrer-Policy','same-origin').cookie(FORM_COOKIE,proof,{...cookieOptions,maxAge:FORM_TTL*1000})
-      .status(reason ? 401 : 200).type('html').send(
+      .status(reason && reason!=='cookies' ? 401 : 200).type('html').send(
         '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         + '<title>LUMO · Pilote privé</title><body style="margin:10vh auto;padding:22px;max-width:480px;font:1rem system-ui;background:#f7f5f0;color:#231e1a">'
         + '<main><h1>LUMO · Pilote privé</h1><p>Espace de test. Données fictives uniquement.</p>'
@@ -78,29 +79,32 @@ function webPilot(cfg, { api, build, ready }) {
         + '<form method="post" action="/pilot-access"><input type="hidden" name="proof" value="' + proof
         + '"><label>Code du pilote <input required type="password" name="code" autocomplete="current-password" maxlength="80"></label> <button>Ouvrir</button></form></main></body></html>');
   };
-  app.get('/pilot-access', (_req, res) => form(res));
+  app.get('/pilot-access', (req, res) => form(res,req.query.session==='required'?'cookies':''));
   app.post('/pilot-access', rateLimit({windowMs: 15 * 60 * 1000, max: 10}), express.urlencoded({extended:false, limit:'1kb', parameterLimit:2}), (req, res) => {
     const origin=req.get('origin'), fetchSite=req.get('sec-fetch-site');
     const {proof,code}=req.body || {};
     const match=typeof proof==='string' && /^(\d{10}\.[\w-]{24})\.([\w-]{43})$/.exec(proof);
     const returned=req.cookies[FORM_COOKIE];
-    // A signed, expiring browser-bound form permits navigation clients that omit
-    // Origin or emit "null". An explicit foreign site is still rejected.
+    // The signed form is always required. Trust browser-enforced same-origin
+    // signals when the short-lived form cookie was lost; only use the cookie
+    // as a fallback for clients with neither usable origin nor Fetch Metadata.
+    const sameOrigin = origin===cfg.origin || fetchSite==='same-origin';
+    const cookieMatches = !!match && typeof returned==='string' && same(returned,proof);
     if ((origin && origin!=='null' && origin!==cfg.origin) || fetchSite==='cross-site'
         || !match || Number(match[1].split('.')[0])<=Math.floor(Date.now()/1000)
-        || typeof returned!=='string' || !same(returned,proof) || !same(match[2],formSign(match[1]))) return form(res,'form');
+        || (!sameOrigin && !cookieMatches) || !same(match[2],formSign(match[1]))) return form(res,'form');
     if (typeof code!=='string' || !same(code.trim(),cfg.gate)) return form(res,'code');
     const expires = String(Math.floor(Date.now()/1000) + TTL);
     return res.clearCookie(FORM_COOKIE,cookieOptions)
-      .cookie(COOKIE, expires + '.' + signature(cfg.jwt, expires), {...cookieOptions,maxAge:TTL*1000})
-      .redirect(303, '/login');
+      .cookie(COOKIE, expires + '.' + signature(cfg.jwt, expires), {...cookieOptions,sameSite:'lax',maxAge:TTL*1000})
+      .redirect(303, '/login?pilot=opened');
   });
   app.use((req, res, next) => {
     const cookie = req.cookies[COOKIE];
     const match = typeof cookie === 'string' && /^(\d{10})\.([\w-]{43})$/.exec(cookie);
     if (match && Number(match[1]) > Math.floor(Date.now()/1000) && same(match[2], signature(cfg.jwt, match[1]))) return next();
     if (/^\/(api|socket\.io)(\/|$)/i.test(req.path) || !['GET','HEAD'].includes(req.method)) return res.status(401).json({message:'Pilote privé'});
-    return res.redirect(303, '/pilot-access');
+    return res.redirect(303, req.path==='/login'&&req.query.pilot==='opened' ? '/pilot-access?session=required' : '/pilot-access');
   });
   // Account provisioning and external integrations are outside the pilot.
   app.use((req, res, next) => {

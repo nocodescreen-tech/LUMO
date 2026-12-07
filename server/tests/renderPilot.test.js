@@ -61,15 +61,15 @@ test('only health is public; real form route keeps API headers intact',async()=>
   expect(headers['referrer-policy']).toBe('same-origin');
   const submit=(origin,securedFormProof=proof,formCookie=cookie,code=cfg.gate)=>request(app)
     .post('/pilot-access').set('Origin',origin).set('Cookie',formCookie).type('form').send({proof:securedFormProof,code});
-  expect((await submit('https://other.example.invalid')).text).toContain('Session du formulaire expirée');
+  expect((await submit('https://other.example.invalid')).text).toContain('Formulaire expiré');
   expect((await submit('null','invalid')).status).toBe(401);
   expect((await submit('null',proof,cookie+'x')).status).toBe(401);
   expect((await submit('null',proof,cookie,'mot-de-passe-fictif-invalide')).text).toContain('Code du pilote incorrect');
   const r=await submit('null',proof,cookie,' '+cfg.gate+' ');
   expect(r.status).toBe(303);
-  expect(r.headers.location).toBe('/login');
+  expect(r.headers.location).toBe('/login?pilot=opened');
   const session=r.headers['set-cookie'].find(v=>v.startsWith('__Host-lumo-pilot='));
-  expect(session).toMatch(/HttpOnly; Secure; SameSite=Strict/);
+  expect(session).toMatch(/HttpOnly; Secure; SameSite=Lax/);
   const loginCookie=session.split(';')[0];
   expect((await request(app).get('/pos').set('Cookie',loginCookie)).text).toBe('Pilot fixture');
   expect((await request(app).get('/api/sales').set('Cookie',loginCookie).set('Authorization','Bearer fixture')).body.synthetic).toBe(true);
@@ -79,6 +79,20 @@ test('only health is public; real form route keeps API headers intact',async()=>
   expect((await request(app).get('/api/sales').set('Cookie',loginCookie+'x')).status).toBe(401);
 });
 
+test('accepts a fresh signed same-origin form without a form cookie, and diagnoses a missing session',async()=>{
+  const app=webPilot(cfg,{api,build:root,ready:async()=>{}});
+  const {proof}=await getForm(app);
+  const submit=(origin,site,form=proof)=>request(app).post('/pilot-access').set('Origin',origin)
+    .set('Sec-Fetch-Site',site).type('form').send({proof:form,code:cfg.gate});
+  expect((await submit(cfg.origin,'same-origin')).status).toBe(303);
+  expect((await submit('null','same-origin')).status).toBe(303);
+  expect((await submit('null','cross-site')).status).toBe(401);
+  expect((await submit('https://other.example.invalid','same-origin')).status).toBe(401);
+  expect((await submit(cfg.origin,'same-origin',proof.slice(0,-1)+(proof.endsWith('a')?'b':'a'))).status).toBe(401);
+  const missed=await request(app).get('/login?pilot=opened');
+  expect(missed.headers.location).toBe('/pilot-access?session=required');
+  expect((await request(app).get(missed.headers.location)).text).toContain('Autorisez les cookies de ce site');
+});
 function fixtureSocket(overrides={}, name='lumo_staging_neon_pilot') {
   const client={connection:{stream:{encrypted:true,authorized:true,getProtocol:()=> 'TLSv1.3',...overrides}},
     query:jest.fn().mockResolvedValue({rows:[{name,users:false,migrated:false}]})};
