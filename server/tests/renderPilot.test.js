@@ -1,0 +1,56 @@
+const {mkdtempSync, writeFileSync, rmSync} = require('node:fs');
+const {tmpdir} = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const request = require('supertest');
+const {readConfig, webPilot, initialize} = require('../scripts/start-render-pilot.cjs');
+
+const env = {
+  NODE_ENV:'production', LUMO_DEPLOY_ENV:'staging', LUMO_STAGING_DATABASE:'lumo_staging_neon_pilot',
+  LUMO_STAGING_CONFIRM:'lumo_staging_neon_pilot', RENDER_EXTERNAL_URL:'https://lumo-test.onrender.com',
+  DATABASE_URL:'postgresql://fixture:unused@ep-demo.aws.neon.tech/lumo_staging_neon_pilot',
+  JWT_SECRET:crypto.randomBytes(32).toString('hex'),
+  LUMO_PILOT_GATE_PASSWORD:crypto.randomBytes(32).toString('hex'),
+  LUMO_PILOT_ACCOUNT_PASSWORD:crypto.randomBytes(32).toString('hex')
+};
+const cfg = readConfig(env);
+const root = mkdtempSync(path.join(tmpdir(), 'lumo-render-test-'));
+const api=jest.fn((_req,res)=>res.json({synthetic:true}));
+writeFileSync(path.join(root,'index.html'),'Pilot fixture');
+afterAll(()=>rmSync(root,{force:true,recursive:true}));
+
+test.each([
+  {DATABASE_URL:'postgresql://fixture:unused@ep-demo.aws.neon.tech/neondb'},
+  {DATABASE_URL:'postgresql://fixture:unused@db.railway.internal/lumo_staging_neon_pilot'},
+  {DATABASE_URL:'postgresql://fixture:unused@ep-demo-pooler.aws.neon.tech/lumo_staging_neon_pilot'},
+  {RENDER_EXTERNAL_URL:'https://production.example.invalid'}, {FIREBASE_SERVICE_ACCOUNT:'fixture'},
+  {LUMO_STAGING_CONFIRM:'wrong'}, {LUMO_PILOT_ACCOUNT_PASSWORD:env.JWT_SECRET}
+])('refuses a non-dedicated target or unsafe configuration (%#)', changes=>{
+  expect(()=>readConfig({...env,...changes})).toThrow();
+});
+
+test('only health is public; private pilot keeps API headers intact',async()=>{
+  const app=webPilot(cfg,{api,build:root,ready:async()=>{}});
+  expect((await request(app).get('/pilot-health')).body.environment).toBe('pilot-fictif');
+  expect((await request(app).get('/pos')).headers.location).toBe('/pilot-access');
+  expect((await request(app).get('/api/sales')).status).toBe(401);
+  expect((await request(app).post('/pilot-access').set('Origin','https://other.example.invalid')
+    .type('form').send({code:cfg.gate})).status).toBe(401);
+  const r=await request(app).post('/pilot-access').set('Origin',cfg.origin).type('form').send({code:cfg.gate});
+  expect(r.status).toBe(303);
+  expect(r.headers['set-cookie'][0]).toMatch(/HttpOnly; Secure; SameSite=Strict/);
+  const cookie=r.headers['set-cookie'][0].split(';')[0];
+  expect((await request(app).get('/pos').set('Cookie',cookie)).text).toBe('Pilot fixture');
+  expect((await request(app).get('/api/sales').set('Cookie',cookie).set('Authorization','Bearer fixture')).body.synthetic).toBe(true);
+  expect(api.mock.calls[0][0].get('Authorization')).toBe('Bearer fixture');
+  expect((await request(app).post('/api/v1/auth/register').set('Cookie',cookie)).status).toBe(403);
+  expect((await request(app).post('/api/auth/profile/').set('Cookie',cookie)).status).toBe(403);
+  expect((await request(app).get('/api/sales').set('Cookie',cookie+'x')).status).toBe(401);
+});
+
+test('never initializes without database identity and negotiated TLS',async()=>{
+  const bootstrap=jest.fn();
+  const sequelize={authenticate:async()=>{},query:async()=>[[{name:'lumo_staging_neon_pilot',tls:false}]]};
+  await expect(initialize(cfg,{sequelize,models:{},bootstrap})).rejects.toThrow('TLS');
+  expect(bootstrap).not.toHaveBeenCalled();
+});
