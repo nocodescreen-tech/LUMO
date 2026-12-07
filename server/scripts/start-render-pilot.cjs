@@ -113,7 +113,7 @@ function webPilot(cfg, { api, build, ready }) {
     if (pathname.startsWith('/api/auth/') && !/^\/api\/auth\/(login|logout|refresh|profile)\/?$/.test(pathname)
         || /^\/api\/(contact|newsletter|ai|backup)(\/|$)/.test(pathname)
         || pathname === '/api/auth/profile' && !['GET','HEAD'].includes(req.method)) {
-      return res.status(403).json({message:'Fonction désactivée dans le pilote de démonstration'});
+      return res.status(403).json({code:'PILOT_FEATURE_DISABLED',message:'Fonction désactivée dans le pilote de démonstration'});
     }
     if (/^\/(api|public)(\/|$)/i.test(req.path)) return api(req, res, next);
     next();

@@ -9,7 +9,7 @@ const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
-let role=null;const requests=[];
+let role=null, backupScenario='demo';const requests=[];
 const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics']};
 let modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
@@ -35,6 +35,12 @@ const server=createServer(async(req,res)=>{
    const enabled=patch.enabled?[...new Set([...before,patch.id,...(patch.id==='barcode'?['pos']:[])])]:before.filter(x=>x!==patch.id);
    modulePlan={revision:modulePlan.revision+1,enabled,configured:true};
    return send(200,{data:{plan:modulePlan,added:enabled.filter(x=>!before.includes(x))}});
+  }
+  if(endpoint==='backup/history'&&role==='admin'){
+   if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
+   if(backupScenario==='denied')return send(403,{message:'No access'});
+   if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
+   return send(200,{data:{ready:true,rows:[],total:0}});
   }
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
@@ -216,6 +222,51 @@ try{
  await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='standard';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='standard'`));
  results.push({route:'/settings#appearance',width:412,checks:'unique module icons, deep-link selection, persistent reading preference',icons:icons.count});
+ // Each related screen must open from the phone selector and keep one shared heading.
+ const destinations=[['/notifications','Notifications'],['/subscription','Abonnement'],['/support','Assistance'],['/access-governance','Accès et permissions'],['/documents','Documents commerciaux']];
+ const pickSetting=async value=>evaluate(`(() => {
+   const select=document.querySelector('.settings-mobile-picker select');
+   select.value=${JSON.stringify(value)};
+   select.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);
+ for(const [path,title] of destinations){
+  await wait(()=>evaluate(`!!document.querySelector('.settings-mobile-picker select')`));
+  await pickSetting(path);
+  await wait(()=>evaluate(`location.pathname===${JSON.stringify(path)} && document.querySelector('.settings-linked-header h1')?.textContent===${JSON.stringify(title)}`));
+  if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Horizontal overflow on '+path);
+  await evaluate(`document.querySelector('.settings-back-link').click()`);
+ }
+ await wait(()=>evaluate(`!!document.querySelector('.settings-mobile-picker select')`));
+ await pickSetting('#backup');
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-notice h3')?.textContent==='Sauvegardes désactivées dans la démo'`));
+ if(await evaluate(`document.querySelector('.settings-backup-content button')!==null`))throw Error('A disabled demo feature must not show a retry');
+ const pilotBackup=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'settings-backups-mobile.png'),Buffer.from(pilotBackup.data,'base64'));
+ await call('Emulation.setDeviceMetricsOverride',{width:980,height:900,deviceScaleFactor:1,mobile:false});
+ await wait(()=>evaluate(`getComputedStyle(document.querySelector('.settings-mobile-picker')).display!=='none' && document.documentElement.scrollWidth<=innerWidth+2`));
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+
+ backupScenario='denied';
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-notice h3')?.textContent==='Accès aux sauvegardes refusé'`));
+ backupScenario='temporary';
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('.lumo-error-compact h3')?.textContent==='Historique des sauvegardes indisponible'`));
+ if(await evaluate(`document.querySelectorAll('.settings-backup-content button').length!==1`))throw Error('Backup error must have only one recovery action');
+ backupScenario='ready';
+ await evaluate(`document.querySelector('.lumo-error-compact button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-content .sa-empty')?.textContent.includes('Aucune opération')`));
+ await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ const consistent=await evaluate(`(() => {
+  const a=document.querySelector('.settings-sections button strong');
+  const b=document.querySelector('.settings-related a strong');
+  return getComputedStyle(a).fontSize===getComputedStyle(b).fontSize &&
+    getComputedStyle(a).fontWeight===getComputedStyle(b).fontWeight &&
+    document.querySelectorAll('.settings-related a small').length===5;
+ })()`);
+ if(!consistent)throw Error('Settings and related links do not share typography and descriptions');
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ results.push({route:'/settings#backup',width:412,checks:'five linked pages and return, desktop typography, demo/denied/temporary states and successful retry'});
  // Optional workspaces: remove a module, enable its dependency together, block removal if required.
  await call('Page.navigate',{url:origin+'/settings#modules'});
  const moduleButton=(name)=>`document.querySelector('.lumo-module-settings [role="switch"][aria-label="${name}"]')`;

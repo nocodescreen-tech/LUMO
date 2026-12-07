@@ -4,7 +4,7 @@ import {
   KeyRound, Banknote, Users2, UserCheck, Landmark, BookOpen, Coins, FileText, Wrench,
   Building2, LifeBuoy, ShieldCheck, ScrollText, Settings, ShoppingCart, Package,
   Users, UserPlus, Receipt, ShoppingBag, History, BarChart3, Wallet, Truck, CreditCard,
-  Archive, User, Store, Palette, Cpu,
+  Archive, User, Store, Palette, Cpu, CircleDollarSign,
 } from 'lucide-react';
 
 export const workspaceIcons = {
@@ -16,7 +16,7 @@ export const workspaceIcons = {
   '/settings':Settings,'/activities':ScrollText,'/pos':ShoppingCart,'/products':Package,
   '/clients':Users,'/subusers':UserPlus,'/sales':Receipt,'/purchases':ShoppingBag,
   '/stock-history':History,'/stats':BarChart3,'/cash':Wallet,'/fournisseurs':Truck,
-  '/dettes':CreditCard,'/subscription':Archive
+  '/dettes':CircleDollarSign,'/subscription':CreditCard
 } as const;
 export type WorkspacePath = keyof typeof workspaceIcons;
 
@@ -39,3 +39,12 @@ export function settingsSection(hash:string, role?:string) {
   return visibleSettings(role).find(section=>section.id===id)?.id||'profile';
 }
 export const searchable = (value:string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+
+export const relatedSettings = [
+  {path:'/notifications',fr:'Notifications',en:'Notifications',descriptionFr:'Consultez vos alertes et choisissez celles à recevoir.',descriptionEn:'Review alerts and choose which ones to receive.'},
+  {path:'/subscription',fr:'Abonnement',en:'Subscription',descriptionFr:'Consultez votre offre, vos quotas et vos factures.',descriptionEn:'View your plan, usage limits and invoices.'},
+  {path:'/support',fr:'Assistance',en:'Support',descriptionFr:'Créez une demande et suivez la réponse de LUMO.',descriptionEn:'Open a ticket and follow the response from LUMO.'},
+  {path:'/access-governance',fr:'Accès et permissions',en:'Access and permissions',descriptionFr:'Gérez les rôles et les droits des collaborateurs.',descriptionEn:'Manage team roles and permissions.'},
+  {path:'/documents',fr:'Documents commerciaux',en:'Commercial documents',descriptionFr:'Créez et retrouvez vos devis, factures et bons de livraison.',descriptionEn:'Create and find quotes, invoices and delivery notes.'},
+] as const;
+export type RelatedSettingsPath = typeof relatedSettings[number]['path'];

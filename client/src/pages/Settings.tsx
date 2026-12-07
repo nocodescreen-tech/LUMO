@@ -1,6 +1,6 @@
 import './service-commercial.css';
 import {Link,useLocation,useNavigate} from 'react-router-dom';
-import {settingsSection,visibleSettings,workspaceIcons} from '../design-system/workspaceNavigation';
+import {settingsSection,visibleSettings,workspaceIcons,relatedSettings,settingsSections} from '../design-system/workspaceNavigation';
 import {readDisplayPreferences,saveDisplayPreferences,type DisplayPreferences} from '../design-system/displayPreferences';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -53,7 +53,6 @@ import {
   Truck,
   Wallet,
   TrendingDown
-  ,Bell
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import InputField from '../components/common/InputField';
@@ -509,6 +508,9 @@ const Settings = () => {
 
 
   const tabs=visibleSettings(user?.role);
+  const links=relatedSettings.filter(({path})=>path==='/notifications'||(user?.role==='admin'&&(path!=='/documents'||moduleEnabled(user?.workspaceModules,'documents'))));
+  const activeSection=settingsSections.find(tab=>tab.id===activeTab);
+  const sectionTitle=activeSection&&(fr?activeSection.fr:activeSection.en);
 
   const activityTypes = Object.keys(BUSINESS_TYPES);
   const devises = [
@@ -535,7 +537,7 @@ const Settings = () => {
         </button>
       </header>
 
-      <div className="responsive-grid lumo-settings-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1fr) minmax(0, 3fr)', gap: '20px' }}>
+      <div className="lumo-settings-grid">
         {/* Tab Sidebar */}
         <div className="lumo-settings-nav" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div className="premium-card" style={{ padding: '24px', borderRadius: '28px', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
@@ -547,6 +549,13 @@ const Settings = () => {
               <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{user?.role}</p>
             </div>
           </div>
+          <label className="settings-mobile-picker">
+            <span>{fr?'Section des paramètres':'Settings section'}</span>
+            <select value={'#'+activeTab} onChange={e=>navigate(e.target.value.startsWith('#')?'/settings'+e.target.value:e.target.value)}>
+              <optgroup label={fr?'Réglages':'Settings'}>{tabs.map(tab=><option key={tab.id} value={'#'+tab.id}>{fr?tab.fr:tab.en}</option>)}</optgroup>
+              <optgroup label={fr?'Pages liées':'Related pages'}>{links.map(item=><option key={item.path} value={item.path}>{fr?item.fr:item.en}</option>)}</optgroup>
+            </select>
+          </label>
           <nav className="settings-sections" aria-label={fr?'Sections des paramètres':'Settings sections'}>
           {tabs.map(tab=><button type="button" key={tab.id} className="service-setting-tab settings-section-button"
             aria-current={activeTab===tab.id?'page':undefined} onClick={()=>navigate('/settings#'+tab.id)}>
@@ -554,23 +563,26 @@ const Settings = () => {
             <small>{fr?tab.descriptionFr:tab.descriptionEn}</small></span>
           </button>)}
           </nav>
-          <div className="service-settings-links">
-            <Link to="/notifications"><Bell size={17}/>{fr?'Notifications':'Notifications'}</Link>
-            {user?.role==='admin'&&([['/subscription','Abonnement','Subscription'],['/support','Assistance','Support'],['/access-governance','Accès et permissions','Access and permissions'],['/documents','Documents commerciaux','Commercial documents']] as const).filter(([path])=>path!=='/documents'||moduleEnabled(user?.workspaceModules,'documents')).map(([path,label,en])=>{
-              const Icon=workspaceIcons[path];return <Link key={path} to={path}><Icon size={17} aria-hidden="true"/>{fr?label:en}</Link>;
+          <nav className="settings-sections settings-related" aria-labelledby="settings-related-label">
+            <p id="settings-related-label">{fr?'Pages liées':'Related pages'}</p>
+            {links.map(({path,fr:label,en,descriptionFr,descriptionEn})=>{
+              const Icon=workspaceIcons[path];
+              return <Link key={path} className="service-setting-tab settings-section-button" to={path}>
+                <Icon size={19} aria-hidden="true"/><span><strong>{fr?label:en}</strong><small>{fr?descriptionFr:descriptionEn}</small></span>
+              </Link>;
             })}
-          </div>
+          </nav>
         </div>
 
         {/* Main Content */}
-        <div className="premium-card service-settings-content" style={{ padding: '48px', borderRadius: '32px', boxShadow: 'var(--shadow-lg)' }}>
+        <div className={activeTab==='backup'?'service-settings-content settings-backup-content':'premium-card service-settings-content'} style={{ padding: '48px', borderRadius: '32px', boxShadow: 'var(--shadow-lg)' }}>
           <AnimatePresence mode="wait">
 
             {/* PROFILE */}
             {activeTab === 'profile' && (
               <motion.div key="profile" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0', letterSpacing: '-0.03em' }}>{t('personalIdentity')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0', letterSpacing: '-0.03em' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('personalIdentitySubtitle')}</p>
                 </div>
 
@@ -670,7 +682,7 @@ const Settings = () => {
             {activeTab === 'business' && (
               <motion.div key="business" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('businessConfig')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('businessConfigSubtitle')}</p>
                 </div>
 
@@ -741,7 +753,7 @@ const Settings = () => {
             {activeTab === 'appearance' && (
               <motion.div key="appearance" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('visualExperience')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('visualExperienceDesc')}</p>
                 </div>
 
@@ -775,7 +787,7 @@ const Settings = () => {
             {activeTab === 'modules' && (
               <motion.div key="modules" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('moduleHub')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{fr?'Gardez les modules utiles à votre activité.':'Keep the modules your business uses.'}</p>
                 </div>
 
@@ -820,7 +832,7 @@ const Settings = () => {
             {activeTab === 'security' && (
               <motion.div key="security" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('vaultAccess')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('vaultAccessDesc')}</p>
                 </div>
 

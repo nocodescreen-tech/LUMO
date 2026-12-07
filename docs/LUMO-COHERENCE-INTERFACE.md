@@ -11,3 +11,10 @@
 2. **Facturation** : réunir identité de facturation, modèle de document, mentions et règles de numérotation par entreprise/succursale. Reprendre la séquence existante du moteur, sans réécrire les factures historiques.
 3. **Notifications** : préférences par rôle et par type (rupture, créance échue, dépenses à approuver) avec un canal de test et un historique d’envoi.
 4. **Sécurité et sauvegardes** : afficher les sessions/appareils, les dates des derniers exports et résultats de restauration. Ne pas exposer un bouton « Restaurer » tant que la procédure hébergée n’a pas été qualifiée.
+
+## Recette : Paramètres et pages liées
+
+- Sur écran large, vérifier police, graisse, taille, icônes et descriptions pour les réglages et les cinq pages liées.
+- Sur téléphone, ouvrir Notifications, Abonnement, Assistance, Accès et permissions puis Documents commerciaux depuis le sélecteur. Vérifier le titre, l’absence de débordement horizontal et le retour vers Paramètres.
+- Dans Sauvegardes : le pilote affiche un état désactivé, sans tentative d’export ni bouton de réessai. Un accès refusé hors pilote est distinct d’une panne temporaire. En cas de panne, le bouton unique recharge l’historique.
+- Ce travail ne change ni les droits des rôles, ni la politique du pilote, ni le contenu des archives. Il ne valide pas un export ni une restauration sur un hébergeur.
