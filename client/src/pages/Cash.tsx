@@ -111,7 +111,7 @@ const Cash = () => {
                 openingBalance: combinedShopCurrency,
                 note: formData.note
             });
-            setCurrentSession(data);
+            setCurrentSession(data?.success ? data.data : data);
             setShowOpenModal(false);
             setFormData({ ...formData, openingBalanceUSD: '', openingBalanceCDF: '', note: '' });
             toast.success(t('cashOpenedSuccess'));
@@ -262,7 +262,7 @@ const Cash = () => {
                                 <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>{t('theoreticalBalanceCaps')}</span>
                             </div>
                             <h3 style={{ fontSize: '1.8rem', fontWeight: 800 }}>
-                                {formatAmt(Number(currentSession.openingBalance) + Number(currentSession.totalSales || 0))}
+                                {formatAmt(Number(currentSession.expectedBalance ?? 0))}
                             </h3>
                         </div>
                     </motion.div>
@@ -424,7 +424,7 @@ const Cash = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                             <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>{t('theoreticalBalanceExpected')}</span>
                             <span style={{ fontWeight: 900, color: 'var(--primary)', fontSize: '1.2rem' }}>
-                                {formatAmt(Number(currentSession?.openingBalance) + Number(currentSession?.totalSales || 0))}
+                                {formatAmt(Number(currentSession?.expectedBalance ?? 0))}
                             </span>
                         </div>
                     </div>

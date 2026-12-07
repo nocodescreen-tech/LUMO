@@ -107,18 +107,26 @@ const validateFournisseur = (data) => {
 const validateSale = (data) => {
     const schema = Joi.object({
         items: Joi.array().items(Joi.object({
-            id: Joi.number().required(),
+            id: Joi.number().integer().positive().required(),
             nom: Joi.string().required(),
-            prix: Joi.number().required(),
+            prix: Joi.number().min(0).required(),
             prixUnitaire: Joi.number().min(0).optional(),
             prixAchat: Joi.number().min(0).optional(),
             deviseProduit: Joi.string().valid('USD', 'CDF').optional(),
             quantite: Joi.number().integer().positive().required()
         }).unknown(true)).min(1).required(),
         montantTotal: Joi.number().min(0).required(),
-        methodePaiement: Joi.string().required(),
+        methodePaiement: Joi.string().trim().max(80).required(),
         devise: Joi.string().valid('USD', 'CDF').required(),
-        tauxChange: Joi.number().positive().optional()
+        tauxChange: Joi.number().positive().optional(),
+        devisePaiement: Joi.string().valid('USD', 'CDF').optional(),
+        montantRecu: Joi.number().min(0).optional(),
+        clientId: Joi.number().integer().positive().allow(null).optional(),
+        clientInfo: Joi.object({
+            nom: Joi.string().trim().max(255).allow('').optional(),
+            telephone: Joi.string().trim().max(80).allow('').optional(),
+            email: Joi.string().trim().max(255).allow('').optional()
+        }).unknown(true).allow(null).optional()
     }).unknown(true);
     return schema.validate(data);
 };

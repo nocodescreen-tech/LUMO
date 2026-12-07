@@ -15,7 +15,7 @@ jobs:
     - name: Use Node.js
       uses: actions/setup-node@v3
       with:
-        node-version: '18.x'
+        node-version: '22.x'
         cache: 'npm'
         cache-dependency-path: '**/package-lock.json'
         
@@ -28,8 +28,45 @@ jobs:
     - name: Frontend - Install & Build
       run: |
         cd client
-        npm install
+        npm install --legacy-peer-deps
+        npm test -- --run
         npm run build
+
+  checkout-accounting:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: lumo_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: lumo_checkout_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumo_test -d lumo_checkout_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: lumo_test
+      DB_PASSWORD: local-test-only
+      DB_NAME_TEST: lumo_checkout_test
+      JWT_SECRET: local-checkout-test-jwt
+    steps:
+    - uses: actions/checkout@v3
+    - uses: actions/setup-node@v3
+      with:
+        node-version: '22.x'
+        cache: 'npm'
+        cache-dependency-path: 'server/package-lock.json'
+    - name: Run checkout scenarios against isolated PostgreSQL
+      working-directory: server
+      run: |
+        npm install
+        npm test -- --runInBand checkout.accounting sales.test
 
   docker-validation:
     needs: test-and-build

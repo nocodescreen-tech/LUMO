@@ -1,125 +1,87 @@
-const { CashSession, Sale } = require('../models');
+const { CashSession, Sale, User } = require('../models');
 const { Op } = require('sequelize');
+const { sequelize } = require('../config/database');
 const { logActivite } = require('./activiteController');
+const { sendResponse } = require('../utils/response');
+const { normalizeCurrency, summarizeRegister } = require('../utils/saleAccounting');
+
+const parseBalance = (value) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (typeof value !== 'number' && typeof value !== 'string') return NaN;
+    const number = Number(value);
+    return number >= 0 && Number.isFinite(number) ? number : NaN;
+};
+
+async function registerTotals(session, owner, end, transaction) {
+    const currency = normalizeCurrency(owner?.entreprise?.devise);
+    const sales = await Sale.findAll({
+        where: { userId: session.userId, createdAt: { [Op.between]: [session.openingTime, end] } },
+        attributes: ['montantTotal', 'remise', 'devise', 'devisePaiement', 'tauxChange', 'methodePaiement', 'statut'],
+        transaction
+    });
+    return { ...summarizeRegister(session, sales, currency, owner), currency };
+}
 
 exports.getCurrentSession = async (req, res, next) => {
     try {
         const userId = req.user.tenantId;
-        const session = await CashSession.findOne({
-            where: { userId, status: 'OPEN' }
+        const result = await sequelize.transaction(async (transaction) => {
+            const owner = await User.findByPk(userId, { transaction, lock: transaction.LOCK.SHARE });
+            const session = await CashSession.findOne({ where: { userId, status: 'OPEN' }, transaction });
+            if (!session) return null;
+            return { ...session.toJSON(), ...await registerTotals(session, owner, new Date(), transaction) };
         });
-
-        if (!session) {
-            return res.status(200).json(null);
-        }
-
-        // Recalculer dynamiquement les totaux avec conversion de devise correcte
-        const owner = await require('../models/User').findByPk(userId);
-        const shopCurrency = owner?.entreprise?.devise || 'CDF';
-        const defaultRate = Number(owner?.preferences?.exchangeRate || 2800);
-
-        const sales = await Sale.findAll({
-            where: { userId, createdAt: { [Op.gte]: session.openingTime } }
-        });
-
-        // Tous les montants sont stockés en CDF dans la DB
-        const totalSales = sales.reduce((acc, s) => acc + Number(s.montantTotal || 0), 0);
-
-        const totalExpenses = 0;
-
-        // Mettre à jour la session avec les valeurs recalculées (sans sauvegarder en DB)
-        const sessionData = session.toJSON();
-        sessionData.totalSales = totalSales;
-        sessionData.totalExpenses = totalExpenses;
-        sessionData.expectedBalance = Number(session.openingBalance) + totalSales - totalExpenses;
-
-        res.status(200).json(sessionData);
+        return res.status(200).json(result);
     } catch (error) {
-        next(error);
+        return next(error);
     }
 };
 
 exports.openSession = async (req, res, next) => {
     try {
         const userId = req.user.tenantId;
-        const { openingBalance, note } = req.body;
-
-        // Vérifier si une session est déjà ouverte
-        const existingSession = await CashSession.findOne({
-            where: { userId, status: 'OPEN' }
+        const openingBalance = parseBalance(req.body.openingBalance);
+        if (Number.isNaN(openingBalance)) return res.status(400).json({ message: "Fonds de caisse invalide." });
+        const result = await sequelize.transaction(async (transaction) => {
+            await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+            const existing = await CashSession.findOne({ where: { userId, status: 'OPEN' }, transaction });
+            if (existing) return { session: existing, created: false };
+            const session = await CashSession.create({
+                userId, openingBalance: openingBalance ?? 0, expectedBalance: openingBalance ?? 0,
+                note: req.body.note, status: 'OPEN'
+            }, { transaction });
+            return { session, created: true };
         });
-
-        if (existingSession) {
-            // Au lieu de renvoyer une erreur, on renvoie la session existante pour être idempotent
-            const { sendResponse } = require('../utils/response');
-            return sendResponse(res, 200, existingSession, 'Session déjà ouverte');
-        }
-
-        const session = await CashSession.create({
-            userId,
-            openingBalance: openingBalance || 0,
-            expectedBalance: openingBalance || 0,
-            note,
-            status: 'OPEN'
-        });
-
-        // Log activité
-        await logActivite(req.user.id, 'CAISSE', `Ouverture de caisse #${session.id}`, 'Caisse', userId);
-        const { sendResponse } = require('../utils/response');
-        sendResponse(res, 201, session, 'Caisse ouverte');
+        if (result.created) await logActivite(req.user.id, 'CAISSE', `Ouverture de caisse #${result.session.id}`, 'Caisse', userId);
+        return sendResponse(res, result.created ? 201 : 200, result.session, result.created ? 'Caisse ouverte' : 'Session déjà ouverte');
     } catch (error) {
-        next(error);
+        return next(error);
     }
 };
 
 exports.closeSession = async (req, res, next) => {
     try {
         const userId = req.user.tenantId;
-        const { closingBalance, note } = req.body;
-
-        const session = await CashSession.findOne({
-            where: { userId, status: 'OPEN' }
+        const closingBalance = parseBalance(req.body?.closingBalance);
+        if (Number.isNaN(closingBalance)) return res.status(400).json({ message: "Solde compté invalide." });
+        const result = await sequelize.transaction(async (transaction) => {
+            const owner = await User.findByPk(userId, { transaction, lock: transaction.LOCK.UPDATE });
+            const session = await CashSession.findOne({ where: { userId, status: 'OPEN' }, transaction });
+            if (!session) return null;
+            const closingTime = new Date();
+            const totals = await registerTotals(session, owner, closingTime, transaction);
+            const { expectedBalance, totalSales, totalExpenses } = totals;
+            await session.update({
+                closingTime, closingBalance: closingBalance ?? expectedBalance, expectedBalance, totalSales, totalExpenses,
+                status: 'CLOSED', note: req.body?.note ?? session.note
+            }, { transaction });
+            return { ...session.toJSON(), ...totals };
         });
-
-        if (!session) {
-            return res.status(404).json({ message: "Aucune session ouverte trouvée." });
-        }
-
-        // Calculer les ventes depuis l'ouverture
-        const sales = await Sale.findAll({
-            where: {
-                userId,
-                createdAt: { [Op.gte]: session.openingTime }
-            }
-        });
-
-        // Récupérer la devise de la boutique pour normaliser
-        const owner = await require('../models/User').findByPk(userId);
-        const shopCurrency = owner?.entreprise?.devise || 'CDF';
-        const defaultRate = Number(owner?.preferences?.exchangeRate || 2800);
-
-        // Tous les montants sont stockés en CDF dans la DB
-        const totalSales = sales.reduce((acc, s) => acc + Number(s.montantTotal || 0), 0);
-
-        const totalExpenses = 0;
-        
-        const expectedBalance = Number(session.openingBalance) + totalSales - totalExpenses;
-
-        await session.update({
-            closingTime: new Date(),
-            closingBalance: closingBalance || expectedBalance,
-            expectedBalance,
-            totalSales,
-            totalExpenses,
-            status: 'CLOSED',
-            note: note || session.note
-        });
-
-        // Log activité
-        await logActivite(req.user.id, 'CAISSE', `Fermeture de caisse #${session.id} — solde: ${closingBalance || expectedBalance}`, 'Caisse', userId);
-        res.status(200).json(session);
+        if (!result) return res.status(404).json({ message: "Aucune session ouverte trouvée." });
+        await logActivite(req.user.id, 'CAISSE', `Fermeture de caisse #${result.id} : ${result.closingBalance} ${result.currency}`, 'Caisse', userId);
+        return res.status(200).json(result);
     } catch (error) {
-        next(error);
+        return next(error);
     }
 };
 

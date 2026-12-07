@@ -340,9 +340,13 @@ export const generateTicket = (data: any, user: any = null) => {
     const total = Number(ticketData.montantTotal || ticketData.total || 0);
     const clientName = esc(ticketData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
     const paymentMethod = esc(ticketData.methodePaiement || t(lang, 'Espèces', 'Cash'));
-    const amountReceived = Number(ticketData.montantRecu || total);
-    const changeDue = Math.max(0, amountReceived - total);
+    const paymentCurrency = normalizeCurrency(ticketData.devisePaiement || ticketData.currency);
+    const dueInPaymentCurrency = normalizeAmount(total, ticketData.currency, paymentCurrency, rate);
+    const amountReceived = Number(ticketData.montantRecu ?? dueInPaymentCurrency);
+    const changeDue = Math.max(0, Number((amountReceived - dueInPaymentCurrency).toFixed(2)));
+    const methodKey = String(ticketData.methodePaiement || 'Espèces').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
     const refunded = isRefundedSale(ticketData);
+    const showCash = !refunded && ['especes', 'cash', 'liquide'].includes(methodKey) && amountReceived > 0;
 
     const html = `
       <html>
@@ -413,10 +417,10 @@ export const generateTicket = (data: any, user: any = null) => {
               <div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>
             </div>
           </div>
-          ${amountReceived > 0 ? `
+          ${showCash ? `
           <div style="margin-top:2mm;font-size:11px;">
-            <div style="display:flex;justify-content:space-between;"><span>${t(lang, 'Montant reçu', 'Amount received')}</span><span>${formatAmount(amountReceived, ticketData.currency)}</span></div>
-            <div style="display:flex;justify-content:space-between;font-weight:bold;"><span>${t(lang, 'Monnaie à rendre', 'Change')}</span><span>${formatAmount(changeDue, ticketData.currency)}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>${t(lang, 'Montant reçu', 'Amount received')}</span><span>${formatAmount(amountReceived, paymentCurrency)}</span></div>
+            <div style="display:flex;justify-content:space-between;font-weight:bold;"><span>${t(lang, 'Monnaie à rendre', 'Change')}</span><span>${formatAmount(changeDue, paymentCurrency)}</span></div>
           </div>` : ''}
 
           <div class="footer text-center">
@@ -581,7 +585,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
     const currency = normalizeCurrency(user?.preferences?.currency || user?.entreprise?.devise || 'CDF');
     const altCurrency = currency === 'CDF' ? 'USD' : 'CDF';
     const exchangeRate = getEffectiveRate();
-    const shopCurrency = normalizeCurrency(user?.entreprise?.devise || 'CDF');
+    const shopCurrency = normalizeCurrency(session?.currency || user?.entreprise?.devise || 'CDF');
 
     const formatMain = (amount: number) => {
       const converted = normalizeAmount(amount, shopCurrency, currency, exchangeRate);
@@ -600,6 +604,8 @@ export const generateCashSessionReport = (session: any, user: any) => {
     );
     if (!printWindow) return;
 
+    const closed = session?.status === 'CLOSED' || Boolean(session?.closingTime);
+    const counted = closed && session?.closingBalance != null;
     const diff = Number(session?.closingBalance || 0) - Number(session?.expectedBalance || 0);
     const logo = user?.entreprise?.logo;
 
@@ -626,7 +632,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
           <div class="report-box">
             <div class="header">
               ${logo ? `<img src="${esc(logo)}" alt="Logo" style="height: 50px; object-fit: contain; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;">` : ''}
-              <h1 style="margin: 0; font-size: 24px; font-weight: 900;">${t(lang, 'RAPPORT DE CLÔTURE DE CAISSE', 'CASH SESSION CLOSING REPORT')}</h1>
+              <h1 style="margin: 0; font-size: 24px; font-weight: 900;">${closed ? t(lang, 'RAPPORT DE CLÔTURE DE CAISSE', 'CASH SESSION CLOSING REPORT') : t(lang, 'SITUATION DE CAISSE', 'CURRENT CASH SESSION')}</h1>
               <p style="color: #64748b; font-weight: 600; margin-top: 8px;">${esc(user?.entreprise?.nom || 'LUMO Pro')}</p>
             </div>
 
@@ -650,7 +656,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
                 <div class="stat-sub">≈ ${formatSub(Number(session?.openingBalance || 0))}</div>
               </div>
               <div class="stat-card">
-                <div class="stat-label">${t(lang, 'Ventes (+)', 'Sales (+)')}</div>
+                <div class="stat-label">${t(lang, 'Ventes totales', 'Total sales')}</div>
                 <div class="stat-value" style="color: #10b981;">${formatMain(Number(session?.totalSales || 0))}</div>
                 <div class="stat-sub">≈ ${formatSub(Number(session?.totalSales || 0))}</div>
               </div>
@@ -663,15 +669,15 @@ export const generateCashSessionReport = (session: any, user: any) => {
                 <div style="font-size: 11px; color: #94a3b8; font-weight: normal; margin-top: 2px;">≈ ${formatSub(Number(session?.expectedBalance || 0))}</div>
               </div>
             </div>
-            <div class="detail-row">
+            ${counted ? `<div class="detail-row">
               <span>${t(lang, 'Solde Réel (Compté)', 'Counted Balance')}</span>
               <div style="text-align: right;">
                 <div>${formatMain(Number(session?.closingBalance || 0))}</div>
                 <div style="font-size: 11px; color: #94a3b8; font-weight: normal; margin-top: 2px;">≈ ${formatSub(Number(session?.closingBalance || 0))}</div>
               </div>
-            </div>
+            </div>` : ''}
 
-             ${session?.status === 'CLOSED' || session?.closingTime ? `
+             ${counted ? `
                <div class="diff-box" style="background: ${diff === 0 ? '#e6f4ea' : '#fce8e6'}; color: ${diff === 0 ? '#137333' : '#c5221f'}; margin-top: 20px; padding: 16px; border-radius: 12px; text-align: center; font-weight: 800;">
                  ${diff === 0 
                    ? t(lang, 'Session équilibrée (aucun écart)', 'Session balanced (no variance)') 
