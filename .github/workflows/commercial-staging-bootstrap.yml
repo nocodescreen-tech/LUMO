@@ -1,0 +1,59 @@
+name: Commercial staging bootstrap
+on:
+  pull_request:
+    branches: [commercial-v2, main]
+    paths:
+      - 'server/migrations/**'
+      - 'server/models/**'
+      - 'server/tests/bootstrap.staging.test.js'
+      - '.github/workflows/commercial-staging-bootstrap.yml'
+  push:
+    branches: [commercial-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  staging-from-empty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lumo_test
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: lumo_staging_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumo_test -d lumo_staging_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: lumo_test
+      DB_PASSWORD: disposable-test-only
+      DB_NAME_TEST: lumo_staging_ci
+      JWT_SECRET: staging-fixture-only-not-production
+      LUMO_DEPLOY_ENV: staging
+      LUMO_STAGING_DATABASE: lumo_staging_ci
+      LUMO_STAGING_CONFIRM: lumo_staging_ci
+      LUMO_STAGING_SMOKE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npm test -- --runInBand tests/bootstrap.staging.test.js

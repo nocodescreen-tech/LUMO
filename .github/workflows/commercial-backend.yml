@@ -34,8 +34,8 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -45,7 +45,7 @@ jobs:
       - run: npm test -- --runInBand tests/transactionSafety.unit.test.js tests/pagination.test.js tests/sessionOrigin.test.js tests/cacheMemory.test.js tests/backendHeaders.test.js tests/providerSafety.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: commercial-performance
@@ -119,7 +119,7 @@ jobs:
           done
           test "$ready" = 1
           node scripts/dast-passive.cjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: commercial-dast-passive
@@ -131,7 +131,7 @@ jobs:
       - name: Record validation manifest
         run: |
           node -e 'const fs=require("fs"),crypto=require("crypto");const migrations=fs.readdirSync("migrations").filter(x=>/^\d+.*\.sql$/.test(x)).sort().map(name=>({name,sha256:crypto.createHash("sha256").update(fs.readFileSync("migrations/"+name)).digest("hex")}));fs.writeFileSync("release-validation.json",JSON.stringify({commit:process.env.GITHUB_SHA,runId:process.env.GITHUB_RUN_ID,packageVersion:require("./package.json").version,backendIntegration:"passed",isolatedRecoveryDrill:"passed",migrations},null,2))'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: backend-release-validation
           path: server/release-validation.json

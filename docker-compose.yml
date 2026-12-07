@@ -29,6 +29,7 @@ services:
     env_file:
       - ./server/.env
     environment:
+      - PORT=5001
       - DB_HOST=db
       - DB_PORT=5432
       - REDIS_HOST=redis
@@ -44,7 +45,9 @@ services:
     build: ./client
     container_name: lumo-frontend
     ports:
-      - "3000:80"
+      - "3000:8080"
+    environment:
+      - NGINX_API_UPSTREAM=http://server:5001
     depends_on:
       - server
 
