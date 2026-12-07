@@ -10,6 +10,7 @@ await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 let role=null;const requests=[];
+const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
  const pathname=new URL(req.url,'http://127.0.0.1').pathname;
@@ -19,12 +20,35 @@ const server=createServer(async(req,res)=>{
   if(!role)return send(401,{message:'Synthetic unauthenticated API'});
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
-  const user={id:role==='admin'?101:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products']}};
+  const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
   if(endpoint==='auth/profile')return send(200,{user});
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
+  if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return send(200,{id:201,status:'open',openingBalance:50000});
+  if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
+   saleFixture.attempts++;
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=JSON.parse(Buffer.concat(chunks).toString());
+   if(saleFixture.recorded||!body.operationId||body.devise!=='CDF'||body.montantTotal!==125000||body.items?.length!==1||body.items[0].quantite!==1||req.headers['x-lumo-client']!=='1')return send(409,{message:'Unexpected synthetic checkout'});
+   saleFixture.recorded={operationId:body.operationId,id:701};
+   saleFixture.stock--;
+   // Start a reply so Chromium cannot transparently retry an unopened response.
+   // Drop the connection before a complete JSON acknowledgement reaches the app.
+   res.writeHead(201,{'Content-Type':'application/json','Content-Length':'256','Cache-Control':'no-store'});
+   res.write('{"success":');
+   setTimeout(()=>res.destroy(),120);
+   return;
+  }
+  if(role==='caissier'&&req.method==='GET'&&endpoint.startsWith('finance/operations/sale.create/')){
+   saleFixture.checks++;
+   const key=decodeURIComponent(endpoint.split('/').at(-1));
+   const committed=saleFixture.visible&&!!saleFixture.recorded&&saleFixture.recorded.operationId===key;
+   return send(200,{data:{committed,resourceId:committed?saleFixture.recorded.id:null}});
+  }
   return send(403,{message:'Synthetic route not enabled'});
  }
  const file=path.resolve(root,'.'+pathname);if(!file.startsWith(root+path.sep)&&file!==root){res.writeHead(403);return res.end()}
@@ -115,6 +139,42 @@ try{
   await writeFile(path.join(out,'authenticated-'+role+'.png'),Buffer.from(capture.data,'base64'));
   results.push({role,route:scenario.route,expectedPath:scenario.expected,actualPath:state.path,elapsedMs:Math.round(performance.now()-start),horizontalOverflow:state.scrollWidth>state.width+2,checks:'passed'});
  }
+ // Mobile-size checkout with a synthetic API. No production routes or real payments.
+ role='caissier';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/pos?browserRecovery=1'});
+ const clickText=async label=>evaluate(`(() => {
+   const button=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});
+   if(!button||button.disabled)return false;
+   button.click();return true;
+ })()`);
+ await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ if(!await clickText('Finaliser la vente'))throw Error('No checkout button');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
+ await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+ await wait(()=>evaluate('!navigator.onLine'));
+ if(!await clickText('Client de passage'))throw Error('No walk-in checkout button');
+ await wait(()=>evaluate(`document.body.innerText.includes('Connexion requise')`));
+ if(saleFixture.attempts!==0||saleFixture.stock!==3)throw Error('Offline checkout attempted a write');
+ await call('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+ await wait(()=>evaluate('navigator.onLine'));
+ if(!await clickText('Client de passage'))throw Error('Checkout was lost before reconnecting');
+ await wait(()=>saleFixture.recorded&&saleFixture.stock===2);
+ await wait(()=>evaluate(`document.body.innerText.includes('Résultat incertain') && !!document.querySelector('.pc-pending-sale')`));
+ const persisted=await evaluate(`JSON.parse(sessionStorage.getItem('lumo-financial:103:sale.create'))`);
+ if(persisted?.key!==saleFixture.recorded.operationId||Object.keys(persisted).sort().join(',')!=='hash,key'||!/^[a-f0-9]{64}$/.test(persisted.hash))throw Error('Unexpected data persisted for recovery');
+ await call('Page.reload');
+ await wait(()=>evaluate(`!!document.querySelector('.pc-pending-sale')`));
+ if(!await clickText('Vérifier la dernière vente'))throw Error('Missing recovery button');
+ await wait(()=>evaluate(`document.querySelector('.pc-pending-sale [role=status]')?.textContent.includes('Aucune confirmation pour le moment')`));
+ saleFixture.visible=true;
+ if(!await clickText('Vérifier la dernière vente'))throw Error('Could not repeat read-only recovery');
+ await wait(()=>evaluate(`document.querySelector('.pc-pending-sale [role=status]')?.textContent.includes('Vente enregistrée (#701)')`));
+ if(saleFixture.attempts!==1||saleFixture.checks!==2||saleFixture.stock!==2)throw Error('Recovery performed an unexpected write or stock change');
+ const receipt=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'pos-mobile-recovery.png'),Buffer.from(receipt.data,'base64'));
+ results.push({route:'/pos',width:412,scenario:'offline then lost response, reload same tab, unconfirmed then committed',saleWrites:saleFixture.attempts,recoveryReads:saleFixture.checks,initialStock:3,finalStock:saleFixture.stock,synthetic:true});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{

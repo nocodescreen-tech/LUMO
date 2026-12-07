@@ -7,3 +7,5 @@
 4. Pour le scénario crédit, vérifier une seule vente de 50 USD et un seul mouvement de stock (3 → 2). Encaisser un remboursement de 75 000 CDF : valeur 30 USD, solde client 20 USD. Le solde attendu en caisse vaut 130 USD ; compter 100 USD et 75 000 CDF, puis saisir leur équivalent de 130 USD à la clôture de cette caisse USD.
 
 La vérification après rechargement utilise une référence technique conservée dans le même onglet. Elle ne restaure pas le panier, n'enregistre pas les coordonnées client sur l'appareil et ne rejoue pas l'ancienne file hors ligne. Elle ne valide aucune vente sans connexion.
+
+Le test Chromium automatisé (`client/scripts/browser-smoke.mjs`) couvre l'interface en largeur mobile avec un compte caissier fictif et une API simulée : tentative hors ligne bloquée, réponse interrompue après un enregistrement simulé, puis deux vérifications en lecture seule après rechargement du même onglet. Le test contrôle une seule écriture, un seul retrait du stock et l'absence de données client dans l'état de reprise. Il complète les tests PostgreSQL ; il ne remplace pas la validation sur un vrai téléphone Android.

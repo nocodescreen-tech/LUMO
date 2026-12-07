@@ -470,7 +470,8 @@ const POS = () => {
             await Promise.all([checkCashSession(),fetchProducts(warehouseId)]);
         } catch (error: any) {
             if(!error.response && (['ERR_NETWORK','ECONNABORTED','ETIMEDOUT'].includes(error.code)||!navigator.onLine)){
-                toast.error(language==='fr'?'Résultat incertain. Conservez le panier et réessayez la même vente après reconnexion.':'Result uncertain. Keep the cart and retry the same sale after reconnecting.');
+                setShowClientModal(false);
+                toast.error(language==='fr'?'Résultat incertain. Vérifiez la dernière vente avant de réencaisser.':'Result uncertain. Check the last sale before collecting payment again.');
             } else toast.error(error.response?.data?.message || error.message || t('saleError'));
         } finally {
             setLoading(false);
