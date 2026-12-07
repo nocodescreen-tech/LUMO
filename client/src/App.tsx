@@ -107,7 +107,7 @@ const App = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <BrowserRouter>
       <Toaster position="top-right" richColors theme={theme as any} />
       <div style={{ backgroundColor: 'var(--bg-main)', minHeight: '100vh', transition: 'background-color 0.5s ease' }}>
         <Suspense fallback={<LoadingFallback />}>

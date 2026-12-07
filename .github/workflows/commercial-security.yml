@@ -3,7 +3,7 @@ on:
   push:
     branches: [commercial-v2]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, commercial-v2]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,8 +14,6 @@ jobs:
   repository-security:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      SECURITY_OUTPUT: ${{ runner.temp }}/lumo-security
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,6 +24,8 @@ jobs:
           node-version: '22'
       - name: Prepare isolated reports
         run: |
+          SECURITY_OUTPUT="$RUNNER_TEMP/lumo-security"
+          printf 'SECURITY_OUTPUT=%s\n' "$SECURITY_OUTPUT" >> "$GITHUB_ENV"
           mkdir -p "$SECURITY_OUTPUT/raw" "$SECURITY_OUTPUT/summary"
           chmod 700 "$SECURITY_OUTPUT/raw"
           git rev-parse HEAD > "$SECURITY_OUTPUT/summary/revision.txt"
@@ -97,4 +97,7 @@ jobs:
           retention-days: 30
       - name: Remove raw scanner data
         if: ${{ always() }}
-        run: rm -rf -- "$SECURITY_OUTPUT"
+        run: |
+          if [ -n "${SECURITY_OUTPUT:-}" ] && [ "$SECURITY_OUTPUT" = "$RUNNER_TEMP/lumo-security" ]; then
+            rm -rf -- "$SECURITY_OUTPUT"
+          fi
