@@ -35,3 +35,29 @@ export async function postFinancial(url:string,body:any,operation:string,method:
   }
  }finally{busy.delete(storageKey);}
 }
+
+// Read-only reconciliation. A missing receipt is not proof that a request in flight failed.
+const pendingKey = (actor: number, operation: string) => {
+ const raw = sessionStorage.getItem('lumo-financial:'+actor+':'+operation);
+ if (!raw) return null;
+ try {
+  const pending = JSON.parse(raw);
+  return typeof pending?.key === 'string' && pending.key.length ? pending.key : null;
+ } catch { return null; }
+};
+export const hasPendingSale = (actor?: number) => !!actor && !!pendingKey(actor, 'sale.create');
+export async function verifyPendingSale() {
+ const actor = useAuthStore.getState().user?.id;
+ const key = actor ? pendingKey(actor, 'sale.create') : null;
+ if (!actor || !key) return { state: 'none' } as const;
+ if (!navigator.onLine) return { state: 'offline' } as const;
+ const { data } = await api.get('/finance/operations/sale.create/'+encodeURIComponent(key));
+ if (useAuthStore.getState().user?.id !== actor || pendingKey(actor, 'sale.create') !== key) {
+  return { state: 'none' } as const;
+ }
+ if (data?.data?.committed === true) {
+  return { state: 'committed', resourceId: data.data.resourceId as string | number | null } as const;
+ }
+ if (data?.data?.committed === false) return { state: 'unconfirmed' } as const;
+ throw new Error('Réponse de vérification inattendue.');
+}

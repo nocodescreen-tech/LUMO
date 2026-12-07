@@ -429,8 +429,19 @@ suite('Commercial PostgreSQL integration',()=>{
   const p=await Product.create({nom:'USD product',prix:50,prixAchat:10,devise:'USD',stock:3,userId:owner.id});
   const cust=await Client.create({nom:'USD customer',userId:owner.id});
   expect((await send('/cash/open',{openingBalance:100})).status).toBe(201);
-  const sale=await send('/sales',payload(p,1,50,{methodePaiement:'Crédit',clientId:cust.id,operationId:'receivable-fx-sale-001'}));
+  const op='receivable-fx-sale-001';
+  const salePayload=payload(p,1,50,{methodePaiement:'Crédit',clientId:cust.id,operationId:op});
+  const lookup=()=>request(app).get('/finance/operations/sale.create/'+op).set('Authorization','Bearer '+token);
+  expect((await lookup()).body.data).toMatchObject({committed:false,resourceId:null});
+  const sale=await send('/sales',salePayload);
   expect(sale.status).toBe(201);
+  const receipt=await lookup();
+  expect(receipt.body.data.committed).toBe(true);
+  expect(String(receipt.body.data.resourceId)).toBe(String(sale.body.data.id));
+  const sameSale=await send('/sales',salePayload);
+  expect(sameSale.status).toBe(200);
+  expect(sameSale.body.data.id).toBe(sale.body.data.id);
+  expect(Number((await p.reload()).stock)).toBe(2);
   const row=await Receivable.findOne({where:{userId:owner.id,saleId:sale.body.data.id}});
   const path='/finance/receivables/'+row.id+'/payments';
   const payment={montant:75000,currency:'USD',tenderCurrency:'CDF',exchangeRateExpected:2500,operationId:'receivable-fx-pay-cdf-001'};
@@ -451,6 +462,11 @@ suite('Commercial PostgreSQL integration',()=>{
   const entry=await JournalEntry.findOne({where:{userId:owner.id,event:'DEBT_PAYMENT'}});
   expect(entry).toMatchObject({debitAccount:'CASH',creditAccount:'RECEIVABLE',currency:'USD'});
   expect(Number(entry.amount)).toBe(30);
+  const closed=await send('/cash/close',{sessionId:cash.id,branchKey:0,closingBalance:130});
+  expect(closed.status).toBe(200);
+  await cash.reload();
+  expect(cash.status).toBe('CLOSED');
+  expect(Number(cash.closingBalance)).toBe(130);
  });
  test('repair advances are liabilities until invoicing and refunds are single-use',async()=>{
  const {RepairBill,RepairPayment}=require('../models');
