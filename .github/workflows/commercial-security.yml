@@ -48,14 +48,21 @@ jobs:
             printf '%s' "$status" > "$SECURITY_OUTPUT/raw/gitleaks-$mode.status"
           done
           node scripts/security-summary.cjs secrets "$SECURITY_OUTPUT"
+      - name: Test sanitized security reporting
+        if: ${{ !cancelled() }}
+        run: node --test scripts/security-summary.test.cjs
       - name: Static security scan of commercial and legacy source
         if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
-          docker pull semgrep/semgrep:latest
-          image="$(docker image inspect semgrep/semgrep:latest --format '{{index .RepoDigests 0}}')"
-          printf '%s\n' "$image" > "$SECURITY_OUTPUT/summary/semgrep-image.txt"
+          # Use the same pinned distribution and relative target as the local qualification.
+          python3 -m venv "$SECURITY_OUTPUT/semgrep-venv"
+          "$SECURITY_OUTPUT/semgrep-venv/bin/python" -m pip install --disable-pip-version-check --quiet --only-binary=:all: 'semgrep==1.188.0'
+          mkdir -p "$SECURITY_OUTPUT/semgrep-home"
+          export PATH="$SECURITY_OUTPUT/semgrep-venv/bin:$PATH"
+          export HOME="$SECURITY_OUTPUT/semgrep-home" XDG_CONFIG_HOME="$SECURITY_OUTPUT/semgrep-home" XDG_CACHE_HOME="$SECURITY_OUTPUT/semgrep-home"
+          semgrep --version > "$SECURITY_OUTPUT/summary/semgrep-version.txt"
           # Scan the current tree, plus the default branch if present and different.
           legacy="$SECURITY_OUTPUT/legacy"
           mkdir -p "$legacy"
@@ -68,7 +75,7 @@ jobs:
           scan() {
             local name="$1" source="$2" status
             set +e
-            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$source:/src:ro" -v "$SECURITY_OUTPUT/raw:/out" "$image" semgrep scan --config p/owasp-top-ten --config p/javascript --metrics=off --disable-version-check --json --output "/out/semgrep-$name.json" /src > "$SECURITY_OUTPUT/raw/semgrep-$name.log" 2>&1
+            (cd "$source" && semgrep scan --jobs 2 --config p/owasp-top-ten --config p/javascript --metrics=off --disable-version-check --json --output "$SECURITY_OUTPUT/raw/semgrep-$name.json" .) > "$SECURITY_OUTPUT/raw/semgrep-$name.log" 2>&1
             status=$?
             set -e
             printf '%s' "$status" > "$SECURITY_OUTPUT/raw/semgrep-$name.status"
