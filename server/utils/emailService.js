@@ -45,7 +45,7 @@ const logoBlockLight = () => `
 // ─────────────────────────────────────────────────────────────
 //  RESEND (primary) — simple HTTP API, works on every cloud
 // ─────────────────────────────────────────────────────────────
-const sendViaResend = async ({ email, subject, html, attachments }) => {
+const sendViaResend = async ({ email, subject, html, text, attachments }) => {
     const { Resend } = require('resend');
     const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -57,7 +57,8 @@ const sendViaResend = async ({ email, subject, html, attachments }) => {
         from: fromEmail,
         to: [email],
         subject,
-        html,
+        ...(html !== undefined ? { html } : {}),
+        ...(text !== undefined ? { text } : {}),
     };
 
     if (attachments && attachments.length > 0) {
@@ -81,7 +82,7 @@ const sendViaResend = async ({ email, subject, html, attachments }) => {
 // ─────────────────────────────────────────────────────────────
 //  NODEMAILER (fallback SMTP) — utilisé si RESEND_API_KEY absent
 // ─────────────────────────────────────────────────────────────
-const sendViaSMTP = async ({ email, subject, html, attachments }) => {
+const sendViaSMTP = async ({ email, subject, html, text, attachments }) => {
     const smtpUser  = (process.env.SMTP_USER || '').replace(/['"]/g, '').trim();
     const smtpPass  = (process.env.SMTP_PASS || '').replace(/['"]/g, '').replace(/\s/g, '');
     const smtpHost  = (process.env.SMTP_HOST || 'smtp.gmail.com').replace(/['"]/g, '').trim();
@@ -116,7 +117,8 @@ const sendViaSMTP = async ({ email, subject, html, attachments }) => {
         from: fromFinal,
         to: email,
         subject,
-        html,
+        ...(html !== undefined ? { html } : {}),
+        ...(text !== undefined ? { text } : {}),
         attachments: attachments || [],
     });
 
@@ -129,16 +131,16 @@ const sendViaSMTP = async ({ email, subject, html, attachments }) => {
 //  Priorité : SMTP Gmail (si configuré) → Resend API (fallback)
 //  Raison : Resend nécessite un domaine vérifié pour envoyer à n'importe qui
 // ─────────────────────────────────────────────────────────────
-const sendEmail = async ({ email, subject, html, attachments }) => {
+const sendEmail = async ({ email, subject, html, text, attachments }) => {
     // Si SMTP configuré → priorité absolue (pas de restriction de domaine)
     if (process.env.SMTP_USER && process.env.SMTP_PASS) {
         try {
-            return await sendViaSMTP({ email, subject, html, attachments });
+            return await sendViaSMTP({ email, subject, html, text, attachments });
         } catch (smtpError) {
             console.error('[EMAIL] ⚠️ SMTP échoué, tentative Resend:', smtpError.message);
             // Fallback Resend si disponible
             if (process.env.RESEND_API_KEY) {
-                return await sendViaResend({ email, subject, html, attachments });
+                return await sendViaResend({ email, subject, html, text, attachments });
             }
             throw smtpError;
         }
@@ -146,7 +148,7 @@ const sendEmail = async ({ email, subject, html, attachments }) => {
 
     // Pas de SMTP → Resend (nécessite domaine vérifié pour autres emails)
     if (process.env.RESEND_API_KEY) {
-        return await sendViaResend({ email, subject, html, attachments });
+        return await sendViaResend({ email, subject, html, text, attachments });
     }
 
     throw new Error('[EMAIL] Aucun service email configuré (SMTP_USER ou RESEND_API_KEY requis)');

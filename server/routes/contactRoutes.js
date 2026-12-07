@@ -5,24 +5,15 @@ const { Activite } = require('../models');
 
 router.post('/', async (req, res) => {
   try {
-    const { nom, email, message } = req.body;
-    if (!nom || !email || !message) {
+    const { nom, email, message } = req.body || {};
+    if ([nom, email, message].some((value) => typeof value !== 'string' || !value.trim())) {
       return res.status(400).json({ message: 'Veuillez remplir tous les champs.' });
     }
 
     await sendEmail({
       email: 'no.codescreen@gmail.com',
-      subject: `[LUMO] Nouvelle question de ${nom}`,
-      html: `
-        <div style="font-family: sans-serif; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-          <h2 style="color: #6d28d9;">Nouvelle demande de contact</h2>
-          <p><strong>Nom :</strong> ${nom}</p>
-          <p><strong>Email :</strong> ${email}</p>
-          <hr />
-          <p><strong>Message :</strong></p>
-          <p style="background: #f9f9f9; padding: 15px; border-radius: 5px;">${message}</p>
-        </div>
-      `,
+      subject: '[LUMO] Nouvelle demande de contact',
+      text: ['Nouvelle demande de contact', 'Nom : ' + nom, 'Email : ' + email, '', message].join('\n'),
     });
 
     await Activite.create({
