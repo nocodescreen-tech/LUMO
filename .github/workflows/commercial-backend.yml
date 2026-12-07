@@ -64,14 +64,8 @@ jobs:
           trap 'rm -f "$dump"' EXIT
           docker exec "$PG_CONTAINER" pg_dump -U lumo_test -Fc --no-owner --no-privileges lumo_commercial_test > "$dump"
           docker exec "$PG_CONTAINER" createdb -U lumo_test lumo_recovery_drill
-          docker exec -i "$PG_CONTAINER" pg_restore -U lumo_test --exit-on-error --no-owner --no-privileges -d lumo_recovery_drill < "$dump"
-          for table in Users Products Sales Purchases JournalEntries CashSessions SupportTickets SupportMessages BackupRuns WarehouseBalances InventoryTransfers InventoryCounts InventoryLots LotMovements ReorderRules SerialUnits SerialEvents RepairOrders RepairEvents CommercialDocuments DocumentEvents DocumentSequences Receivables ReceivablePayments RepairBills RepairPayments AccountingLocks TreasuryAccounts TreasuryTransfers TreasuryReconciliations StaffAssignments StaffProfileRevisions AttendanceRevisions PayRates PayrollSlips PayrollMovements AccessRevisions ExpensePolicies ExpenseRequests ExpenseRequestEvents Organizations Branches Warehouses Subscriptions SubscriptionEvents BudgetCenters BudgetRevisions NotificationSettings Opportunities OpportunityEvents SalesTargets SaasPrices SaasInvoices SaasPayments SaasInvoiceEvents PlanEntitlements AiMonthlyUsage LumoSchemaMigrations; do
-            query="SELECT count(*) FROM \"$table\";"
-            source_count="$(docker exec "$PG_CONTAINER" psql -U lumo_test -d lumo_commercial_test -At -v ON_ERROR_STOP=1 -c "$query")"
-            restore_count="$(docker exec "$PG_CONTAINER" psql -U lumo_test -d lumo_recovery_drill -At -v ON_ERROR_STOP=1 -c "$query")"
-            test "$source_count" = "$restore_count"
-            echo "$table: $restore_count rows verified"
-          done
+          docker exec -i "$PG_CONTAINER" pg_restore -U lumo_test --single-transaction --exit-on-error --no-owner --no-privileges -d lumo_recovery_drill < "$dump"
+          node scripts/verify-recovery-drill.cjs
           docker exec "$PG_CONTAINER" psql -U lumo_test -d lumo_recovery_drill -At -v ON_ERROR_STOP=1 -c "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname IN ('lumo_journal_immutable','lumo_platform_audit_immutable','lumo_support_message_immutable','crm_event_immutable','crm_target_immutable','crm_opportunity_guard','saas_price_immutable','saas_payment_immutable','saas_event_immutable','saas_invoice_guard','plan_entitlement_immutable') ORDER BY tgname" | tee /tmp/lumo-recovery-triggers
           test "$(wc -l < /tmp/lumo-recovery-triggers)" -eq 11
       - name: Isolated authenticated HTTP passive scan (ZAP)
