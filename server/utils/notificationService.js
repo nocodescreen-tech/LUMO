@@ -4,6 +4,8 @@ const {Op}=require('sequelize');
 const {fail,currency}=require('./transactionSafety');
 const {today}=require('./lotService');
 const budget=require('./budgetService');
+const workspaceModules=require('./workspaceModules');
+const moduleFor={EXPENSE_QUEUE:'expenseApprovals',PERSONAL_EXPENSE:'expenseApprovals',BUDGET:'budgets',RECEIVABLE:'receivables',LEAVE_QUEUE:'leave',PERSONAL_LEAVE:'leave'};
 const labels={STOCK:'Stock physique faible',EXPENSE_QUEUE:'Dépenses à contrôler',BUDGET:'Budgets',RECEIVABLE:'Créances échues',LEAVE_QUEUE:'Congés à traiter',EXPIRY:'Péremption des lots',ACCESS:'Modifications des accès',PERSONAL_EXPENSE:'Mes demandes de dépenses',PERSONAL_LEAVE:'Mes congés'};
 const owner=u=>u.role==='admin'&&!u.parentId;
 const has=(u,p)=>Array.isArray(u.permissions)&&u.permissions.includes(p);
@@ -19,7 +21,8 @@ async function scan(userId,{force=false}={}){
   if(!org||!owner(org)||org.isSuspended)return {created:0,skipped:true};
   const [pref]=await NotificationSetting.findOrCreate({where:{userId},defaults:{muted:[]},transaction:t});
   if(!force&&pref.lastScanAt&&Date.now()-new Date(pref.lastScanAt).getTime()<60000)return {created:0,skipped:true,lastScanAt:pref.lastScanAt};
-  const date=today(),available=new Set(categories(u).filter(k=>!(pref.muted||[]).includes(k))),items=[];
+  const plan=await workspaceModules.configured(uid,t);
+  const date=today(),available=new Set(categories(u).filter(k=>!(pref.muted||[]).includes(k)&&(!plan||!moduleFor[k]||plan.enabled.includes(moduleFor[k])))),items=[];
   function add(category,key,title,body,type,path){if(available.has(category))items.push({userId,category,dedupeKey:category+':'+key,titre:title,contenu:body,type,targetPath:path,lu:false});}
   const daily=(category,count,title,body,type,path,suffix='')=>{if(count>0)add(category,date+suffix,title,body,type,path)};
   if(available.has('STOCK')){

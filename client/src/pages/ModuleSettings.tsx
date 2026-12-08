@@ -1,22 +1,50 @@
 import {useEffect,useState} from 'react';
-import {BarChart3,ScanLine,ShoppingCart,ShoppingBag,Truck,FileText,Sparkles,AlertCircle} from 'lucide-react';
+import {BarChart3,ScanLine,ShoppingCart,ShoppingBag,Truck,FileText,Sparkles,AlertCircle,type LucideIcon} from 'lucide-react';
 import api from '../api/axios';
 import {useAuthStore} from '../store/useAuthStore';
+import {workspaceIcons} from '../design-system/workspaceNavigation';
 
 const modules={
- pos:{icon:ShoppingCart,fr:'Point de vente',en:'Point of sale'},
- barcode:{icon:ScanLine,fr:'Lecteur de codes-barres',en:'Barcode scanner'},
- purchases:{icon:ShoppingBag,fr:'Achats',en:'Purchases'},
- suppliers:{icon:Truck,fr:'Fournisseurs',en:'Suppliers'},
- documents:{icon:FileText,fr:'Documents commerciaux',en:'Commercial documents'},
- analytics:{icon:BarChart3,fr:'Statistiques détaillées',en:'Detailed analytics'},
- ai:{icon:Sparkles,fr:'Assistant IA',en:'AI assistant'},
-};
+ pos:{icon:ShoppingCart,fr:'Point de vente',en:'Point of sale',hint:['Encaissez les ventes au comptoir.','Ring up counter sales.']},
+ barcode:{icon:ScanLine,fr:'Lecteur de codes-barres',en:'Barcode scanner',hint:['Scannez les produits en caisse.','Scan products at checkout.']},
+ purchases:{icon:ShoppingBag,fr:'Achats',en:'Purchases',hint:['Enregistrez et suivez vos approvisionnements.','Record and track purchases.']},
+ suppliers:{icon:Truck,fr:'Fournisseurs',en:'Suppliers',hint:['Gérez vos partenaires et leurs coordonnées.','Manage supplier contacts.']},
+ documents:{icon:FileText,fr:'Documents commerciaux',en:'Commercial documents',hint:['Créez des devis, factures et bons de livraison.','Create quotes, invoices and delivery notes.']},
+ analytics:{icon:BarChart3,fr:'Statistiques détaillées',en:'Detailed analytics',hint:['Analysez les ventes et la performance.','Review sales and performance.']},
+ ai:{icon:Sparkles,fr:'Assistant IA',en:'AI assistant',hint:['Consultez les recommandations du tableau de bord.','Review dashboard recommendations.']},
+ crm:{icon:workspaceIcons['/crm'],fr:'CRM et performance',en:'Sales CRM',hint:['Suivez les prospects, relances et objectifs commerciaux.','Track leads, follow-ups and sales targets.']},
+ budgets:{icon:workspaceIcons['/budgets'],fr:'Budgets et engagements',en:'Budgets and commitments',hint:['Suivez les dépenses engagées et disponibles.','Track spending commitments and available budgets.']},
+ expenseApprovals:{icon:workspaceIcons['/expense-approvals'],fr:'Approbations de dépenses',en:'Expense approvals',hint:['Soumettez, contrôlez et validez des demandes.','Submit, review and approve requests.']},
+ accounting:{icon:workspaceIcons['/accounting'],fr:'Comptabilité',en:'Accounting',hint:['Consultez le journal et les clôtures.','Review journal entries and closing periods.']},
+ receivables:{icon:workspaceIcons['/receivables'],fr:'Créances et échéances',en:'Receivables and due dates',hint:['Suivez les soldes, échéances et règlements des clients.','Track customer balances, due dates and payments.']},
+ treasury:{icon:workspaceIcons['/treasury'],fr:'Trésorerie',en:'Treasury',hint:['Gérez les comptes bancaires, Mobile Money et rapprochements.','Manage bank and mobile money accounts and reconciliations.']},
+ hr:{icon:workspaceIcons['/hr'],fr:'Ressources humaines',en:'Human resources',hint:['Tenez les dossiers et l’historique de l’équipe.','Maintain staff records and history.']},
+ staffAssignments:{icon:workspaceIcons['/staff-assignments'],fr:'Affectations d’équipe',en:'Staff assignments',hint:['Rattachez les collaborateurs aux points de travail.','Assign staff to work locations.']},
+ leave:{icon:workspaceIcons['/leave'],fr:'Congés et absences',en:'Leave and absences',hint:['Suivez les demandes et absences de l’équipe.','Track leave requests and absences.']},
+ payroll:{icon:workspaceIcons['/payroll'],fr:'Paie et rémunérations',en:'Payroll and compensation',hint:['Gérez les rémunérations et bulletins.','Manage compensation and payslips.']},
+} as const;
+const groups=[
+ {id:'commerce',names:['Commerce','Sales'],ids:['crm','pos','barcode','documents','analytics','ai']},
+ {id:'stock',names:['Stock et achats','Stock and purchasing'],ids:['purchases','suppliers']},
+ {id:'finance',names:['Finance','Finance'],ids:['budgets','expenseApprovals','accounting','receivables','treasury']},
+ {id:'people',names:['Équipe et RH','People and HR'],ids:['hr','staffAssignments','leave','payroll']},
+] as const;
 const essentials:Record<string,[string,string]>={products:['Produits','Products'],sales:['Historique des ventes','Sales history'],clients:['Clients','Customers']};
 type Id=keyof typeof modules;
 type Plan={revision:number;enabled:string[];configured:boolean};
 type Payload={plan:Plan;catalog:Record<string,string[]>;core:string[]};
 type Notice={kind:'error'|'success';text:string};
+
+export function ModuleRow({icon:Icon,title,detail,dependency,enabled,pending,disabled,switchText,onToggle}:{
+ icon:LucideIcon;title:string;detail:string;dependency?:string;enabled:boolean;pending?:boolean;disabled?:boolean;
+ switchText:string;onToggle:()=>void;
+}){
+ return <article className="lumo-module-option" data-enabled={enabled}>
+  <span className="lumo-module-icon"><Icon size={19} aria-hidden="true"/></span>
+  <div className="lumo-module-copy"><h4>{title}</h4><p>{detail}</p>{dependency&&<small>{dependency}</small>}</div>
+  <button type="button" role="switch" aria-label={title} aria-checked={enabled} aria-busy={pending||undefined} disabled={disabled} onClick={onToggle}>{switchText}</button>
+ </article>;
+}
 
 export default function ModuleSettings(){
  const {language,user,setWorkspaceModules}=useAuthStore(),fr=language!=='en';
@@ -61,17 +89,22 @@ export default function ModuleSettings(){
   <p>{tr('La navigation de l’équipe suit ces réglages, sans supprimer les données ni ajouter de permissions.','Team navigation follows these settings without deleting records or granting permissions.')}</p>
   <div className="lumo-module-core"><strong>{tr('Toujours disponibles selon les rôles','Always available according to permissions')}</strong><span>{data.core.map(name).join(' · ')}</span></div>
   {notice&&<div className="lumo-module-message" role={notice.kind==='error'?'alert':'status'} data-kind={notice.kind}><AlertCircle size={17} aria-hidden="true"/>{notice.text}</div>}
-  <div className="lumo-module-grid">{(Object.keys(modules) as Id[]).map(id=>{
-   const meta=modules[id],Icon=meta.icon,checked=data.plan.enabled.includes(id),deps=data.catalog[id]||[];
-   const missing=deps.filter(dep=>!(data.core.includes(dep)||data.plan.enabled.includes(dep)));
-   return <article key={id} className="lumo-module-option">
-    <span className="lumo-module-icon"><Icon size={20} aria-hidden="true"/></span>
-    <div><h3>{name(id)}</h3><p>{deps.length?tr('Requiert : ','Requires: ')+deps.map(name).join(', '):tr('Aucun module supplémentaire requis.','No additional module required.')}</p>
-    {missing.length>0&&<small>{tr('Activés ensemble : ','Enabled together: ')+missing.map(name).join(', ')}</small>}</div>
-    <button type="button" role="switch" aria-label={name(id)} aria-checked={checked} disabled={!!pending} onClick={()=>void change(id,!checked)}>
-     {pending===id?tr('En cours…','Saving…'):checked?tr('Actif','On'):tr('Inactif','Off')}
-    </button>
-   </article>;
-  })}</div>
+  {groups.map(group=>{
+   const ids=group.ids.filter(id=>Object.hasOwn(data.catalog,id));
+   if(!ids.length)return null;
+   const count=ids.filter(id=>data.plan.enabled.includes(id)).length;
+   return <section className="lumo-module-family" key={group.id} aria-labelledby={'module-family-'+group.id}>
+    <header><h3 id={'module-family-'+group.id}>{group.names[fr?0:1]}</h3><small>{count}/{ids.length} {tr('actifs','active')}</small></header>
+    <div className="lumo-module-grid">{ids.map(id=>{
+     const meta=modules[id],checked=data.plan.enabled.includes(id),deps=(data.catalog[id]||[]).filter(dep=>!data.core.includes(dep));
+     const missing=deps.filter(dep=>!data.plan.enabled.includes(dep));
+     const dependency=missing.length?tr('Activés ensemble : ','Enabled together: ')+missing.map(name).join(', '):
+      deps.length?tr('Requiert : ','Requires: ')+deps.map(name).join(', '):undefined;
+     return <ModuleRow key={id} title={name(id)} icon={meta.icon} detail={meta.hint[fr?0:1]} dependency={dependency}
+      enabled={checked} pending={pending===id} disabled={!!pending}
+      switchText={pending===id?tr('En cours…','Saving…'):checked?tr('Actif','On'):tr('Inactif','Off')} onToggle={()=>void change(id,!checked)}/>;
+    })}</div>
+   </section>;
+  })}
  </section>;
 }

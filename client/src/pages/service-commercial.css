@@ -79,3 +79,15 @@
 .settings-account-sessions li small{display:block}
 .settings-current-session{font-size:.75rem;background:var(--primary-glow);color:var(--primary);padding:6px 8px;border-radius:6px;text-align:center}
 .settings-account-sessions .sa-button{min-height:40px}
+
+/* The module catalog and the older cash/credit settings share one row style. */
+.lumo-module-family{display:grid;gap:8px;margin-top:7px;padding:12px;background:var(--bg-main);border:1px solid var(--border);border-radius:11px;min-width:0}
+.lumo-module-family>header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;padding:0 2px 3px}
+.lumo-module-family h3,.lumo-module-copy h4{margin:0;color:var(--text-main);line-height:1.35;font-weight:700}
+.lumo-module-family h3{font-size:1rem}
+.lumo-module-family>header small{color:var(--text-muted);font-size:.78rem}
+.lumo-module-copy h4{font-size:.91rem}
+.lumo-module-option button{min-height:44px;flex:none}
+.lumo-module-option[data-enabled="true"] .lumo-module-icon{background:var(--primary-glow);color:var(--primary)}
+.lumo-module-option[data-enabled="false"] .lumo-module-icon{background:var(--bg-main);color:var(--text-muted)}
+@media(max-width:530px){.lumo-module-family{padding:8px}.lumo-module-option{padding:9px;gap:8px}.lumo-module-icon{width:29px;height:29px}}

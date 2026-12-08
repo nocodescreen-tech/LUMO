@@ -10,4 +10,11 @@ export function effectiveFlags(prefs:string[]|undefined|null,plan:string[]|undef
 }
 export const workspaceRoutes:Record<string,string> = {
   '/pos':'pos','/purchases':'purchases','/fournisseurs':'suppliers','/documents':'documents','/stats':'analytics',
+  '/crm':'crm','/budgets':'budgets','/expense-approvals':'expenseApprovals','/accounting':'accounting',
+  '/receivables':'receivables','/treasury':'treasury','/hr':'hr','/staff-assignments':'staffAssignments','/leave':'leave','/payroll':'payroll',
 };
+
+export function workspaceRouteEnabled(plan:string[]|null|undefined,path:string){
+ const module=workspaceRoutes[path.split(/[?#]/,1)[0]];
+ return !module||moduleEnabled(plan,module);
+}

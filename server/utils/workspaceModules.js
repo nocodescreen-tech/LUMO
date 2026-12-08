@@ -10,8 +10,19 @@ const catalog=Object.freeze({
   documents:['clients'],
   analytics:[],
   ai:['analytics'],
+  crm:['clients'],
+  budgets:[],
+  expenseApprovals:[],
+  accounting:[],
+  receivables:['clients'],
+  treasury:['accounting'],
+  hr:[],
+  staffAssignments:['hr'],
+  leave:['hr'],
+  payroll:['hr'],
 });
-const defaults=['pos','purchases','documents'];
+const addedInV2=['crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
+const defaults=['pos','purchases','documents',...addedInV2];
 const keyFor=ownerId=>'workspace_modules_v1:'+ownerId;
 function closeDependencies(input) {
  const enabled=new Set();
@@ -37,11 +48,15 @@ function decode(row){
  if(!row)return null;
  const plan=JSON.parse(row.value);
  if(!Number.isSafeInteger(plan?.revision)||plan.revision<1||!Array.isArray(plan.enabled))throw Error('Configuration des modules illisible.');
- return {revision:plan.revision,enabled:closeDependencies(plan.enabled),configured:true};
+ return {revision:plan.revision,enabled:closeDependencies(plan.catalogVersion>=2?plan.enabled:[...plan.enabled,...addedInV2]),configured:true};
 }
 async function configured(ownerId,transaction) {
  if(!Number.isSafeInteger(ownerId)||ownerId<=0)return null;
  return decode(await GlobalSetting.findOne({where:{key:keyFor(ownerId)},attributes:['value'],transaction}));
+}
+async function initialize(ownerId,transaction){
+ const value=JSON.stringify({revision:1,enabled:[],configured:true,catalogVersion:2});
+ await GlobalSetting.create({key:keyFor(ownerId),value},{transaction});
 }
 async function read(owner) { return await configured(owner.id)||legacy(owner.preferences); }
 async function change(ownerId,payload) {
@@ -61,9 +76,9 @@ async function change(ownerId,payload) {
    return {error:'MODULE_OPEN_REGISTER'};
   }
   const plan={enabled:outcome.enabled,revision:before.revision+1,configured:true};
-  const value=JSON.stringify(plan);
+  const value=JSON.stringify({...plan,catalogVersion:2});
   if(row)await row.update({value},{transaction});else await GlobalSetting.create({key,value},{transaction});
   return {plan,added:outcome.added};
  });
 }
-module.exports={catalog,core,closeDependencies,resolvePlan,legacy,configured,read,change};
+module.exports={catalog,core,closeDependencies,resolvePlan,legacy,configured,initialize,read,change};

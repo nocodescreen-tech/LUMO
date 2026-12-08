@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import TicketPreview from '../components/common/TicketPreview';
 import AccountSessions from './AccountSessions';
 import BackupCenter from './BackupCenter';
-import ModuleSettings from './ModuleSettings';
+import ModuleSettings,{ModuleRow} from './ModuleSettings';
 import {moduleEnabled} from '../design-system/workspaceModulePreferences';
 import {
   Lock,
@@ -799,39 +799,19 @@ const Settings = () => {
                 </div>
 
                 {user?.role==='admin'&&<ModuleSettings/>}
-                <h3>{fr?'Règles de caisse et de crédit':'Cash register and credit settings'}</h3>
-                {[
-                  { id:'debts', label:t('moduleDebtsLabel'), desc:t('moduleDebtsDesc'), icon:CreditCard, color:'#C07E12', active:enabledModules.includes('debts') },
-                  { id: 'cash', label: t('moduleCashLabel'), desc: t('moduleCashDesc'), icon: Wallet, color: '#0F9D6A', active: enabledModules.includes('cash') },
-                ].map((mod) => (
-                  <div
-                    key={mod.id}
-                    style={{
-                      padding: '24px',
-                      borderRadius: '24px',
-                      border: `2px solid ${mod.active ? `${mod.color}40` : 'var(--border)'}`,
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      backgroundColor: mod.active ? `${mod.color}05` : 'var(--bg-main)',
-                      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-                      <div style={{ width: '54px', height: '54px', borderRadius: '16px', backgroundColor: `${mod.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: mod.color }}>
-                        <mod.icon size={26} />
-                      </div>
-                      <div>
-                        <p style={{ fontWeight: '900', fontSize: '0.95rem', margin: 0 }}>{mod.label}</p>
-                        <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: '4px 0 0 0', fontWeight: 600 }}>{mod.desc}</p>
-                      </div>
-                    </div>
-                    <button type="button" role="switch" aria-label={mod.label} aria-checked={mod.active}
-                      onClick={() => toggleModule(mod.id)}
-                      style={{ width: '56px', height: '30px', backgroundColor: mod.active ? mod.color : 'var(--border-strong)', borderRadius: '20px', position: 'relative', cursor: 'pointer', transition: 'all 0.4s' }}
-                    >
-                      <motion.div animate={{ x: mod.active ? 28 : 2 }} transition={{ type: "spring", stiffness: 500, damping: 30 }} style={{ width: '24px', height: '24px', backgroundColor: 'white', borderRadius: '50%', position: 'absolute', top: '3px', boxShadow: '0 4px 8px rgba(0,0,0,0.1)' }} />
-                    </button>
+                <section className="lumo-module-family" aria-labelledby="cash-credit-rules">
+                  <header><h3 id="cash-credit-rules">{fr?'Règles de caisse et de crédit':'Cash register and credit settings'}</h3></header>
+                  <div className="lumo-module-grid">
+                    {[
+                      {id:'cash',title:fr?'Caisse':'Cash register',detail:t('moduleCashDesc'),icon:Wallet},
+                      {id:'debts',title:fr?'Vente à crédit':'Credit sales',detail:t('moduleDebtsDesc'),icon:CreditCard},
+                    ].map(item=>{
+                      const enabled=enabledModules.includes(item.id);
+                      return <ModuleRow key={item.id} icon={item.icon} title={item.title} detail={item.detail} enabled={enabled}
+                        switchText={enabled?(fr?'Actif':'On'):(fr?'Inactif':'Off')} onToggle={()=>toggleModule(item.id)}/>;
+                    })}
                   </div>
-                ))}
+                </section>
               </motion.div>
             )}
 

@@ -121,3 +121,8 @@ html[data-theme='dark']{
 
 .lumo-shell .btn-premium.primary,.lumo-auth button[type=submit]{background:var(--action-bg);color:var(--action-text)}
 .lumo-shell .btn-premium.primary:hover,.lumo-auth button[type=submit]:hover{background:var(--action-hover)}
+
+.lumo-disabled-module{max-width:36rem;margin:18px auto;padding:clamp(18px,4vw,32px);display:grid;gap:12px}
+.lumo-disabled-module h1,.lumo-disabled-module p{margin:0}
+.lumo-disabled-module p{color:var(--text-muted);line-height:1.55}
+.lumo-disabled-module a{justify-self:start}

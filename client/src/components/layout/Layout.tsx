@@ -203,7 +203,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
         { name: t.purchases, icon:workspaceIcons['/purchases'], path:'/purchases', group: 'STORE' },
         { name: t.stockHistoryNav || 'Stock History', icon:workspaceIcons['/stock-history'], path:'/stock-history', group: 'STORE' },
         ...(enabledModules.includes('analytics') ? [{ name: t.stats, icon:workspaceIcons['/stats'], path:'/stats', group: 'STORE' }] : []),
-        ...(enabledModules.includes('cash') ? [{ name: t.cashNav || 'Treasury', icon:workspaceIcons['/cash'], path:'/cash', group: 'STORE' }] : []),
+        ...(enabledModules.includes('cash') ? [{ name: t.cashNav || 'Cash register', icon:workspaceIcons['/cash'], path:'/cash', group: 'STORE' }] : []),
         ...(enabledModules.includes('suppliers') ? [{ name: t.suppliers, icon:workspaceIcons['/fournisseurs'], path:'/fournisseurs', group: 'STORE' }] : []),
         ...(enabledModules.includes('debts') ? [{ name: t.debts, icon:workspaceIcons['/dettes'], path:'/dettes', group: 'STORE' }] : []),
         ...(user?.role !== 'superadmin' ? [{ name: t.activities, icon:workspaceIcons['/activities'], path:'/activities', group: 'STORE' }] : []),

@@ -10,10 +10,11 @@ await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 let role=null, backupScenario='demo', successfulCheckout=false;const requests=[];
-const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics']};
+const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
+const moduleDefaults=['pos','purchases','documents','crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
 const profileKeys=['name','address','phone','email','registration','taxId','footer'];
 let billingFixture={revision:0,fields:Object.fromEntries(profileKeys.map(k=>[k,''])),issuer:{name:'Synthetic company'}};
-let modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
+let modulePlan={revision:0,enabled:[...moduleDefaults],configured:false};
 let notificationTest=false;
 let sessionFixture=[
  {id:'a'.repeat(64),current:true,device:'Android',browser:'Chrome',createdAt:'2026-12-08T12:00:00Z'},
@@ -37,9 +38,14 @@ const server=createServer(async(req,res)=>{
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
    const patch=JSON.parse(Buffer.concat(chunks).toString());
    if(patch.revision!==modulePlan.revision)return send(409,{error:'MODULE_PLAN_CHANGED',plan:modulePlan});
-   if(patch.id==='pos'&&!patch.enabled&&modulePlan.enabled.includes('barcode'))return send(409,{error:'MODULE_REQUIRED',blockers:['barcode']});
    const before=modulePlan.enabled;
-   const enabled=patch.enabled?[...new Set([...before,patch.id,...(patch.id==='barcode'?['pos']:[])])]:before.filter(x=>x!==patch.id);
+   const requires=(id,dep)=>moduleCatalog[id]?.some(next=>next===dep||requires(next,dep));
+   const blockers=before.filter(id=>id!==patch.id&&requires(id,patch.id));
+   if(!patch.enabled&&blockers.length)return send(409,{error:'MODULE_REQUIRED',blockers});
+   const next=new Set(before);
+   const add=id=>{if(Object.hasOwn(moduleCatalog,id)&&!next.has(id)){next.add(id);moduleCatalog[id].forEach(add);}};
+   if(patch.enabled)add(patch.id);else next.delete(patch.id);
+   const enabled=Object.keys(moduleCatalog).filter(id=>next.has(id));
    modulePlan={revision:modulePlan.revision+1,enabled,configured:true};
    return send(200,{data:{plan:modulePlan,added:enabled.filter(x=>!before.includes(x))}});
   }
@@ -355,8 +361,28 @@ try{
  await wait(()=>evaluate(`document.querySelector('.lumo-module-settings [role=alert]')?.textContent.includes('Désactivez d’abord')`));
  await call('Page.reload');
  await wait(()=>evaluate(`${moduleButton('Lecteur de codes-barres')}?.getAttribute('aria-checked')==='true'`));
+ const financeProof=await evaluate(`(() => {
+  const family=document.querySelector('[aria-labelledby=module-family-finance]');
+  const switches=[...family.querySelectorAll('[role=switch]')].map(x=>x.getAttribute('aria-label'));
+  return {switches,treasuryNav:[...document.querySelectorAll('.lumo-sidebar [data-workspace-module]')].filter(x=>x.getAttribute('aria-label')==='Trésorerie').length};
+ })()`);
+ if(financeProof.switches.join('|')!=='Budgets et engagements|Approbations de dépenses|Comptabilité|Créances et échéances|Trésorerie'||financeProof.treasuryNav!==1)throw Error('Finance module grouping or duplicate Treasury label: '+JSON.stringify(financeProof));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Modules overflow the phone viewport');
+ await evaluate(`${moduleButton('Trésorerie')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Trésorerie')}?.getAttribute('aria-checked')==='false' && !document.querySelector('[data-workspace-module="/treasury"]')`));
+ await call('Page.navigate',{url:origin+'/treasury'});
+ await wait(()=>evaluate(`location.pathname==='/treasury' && document.querySelector('.lumo-disabled-module h1')?.textContent==='Module désactivé'`));
+ await evaluate(`document.querySelector('.lumo-disabled-module a').click()`);
+ await wait(()=>evaluate(`!!${moduleButton('Comptabilité')}`));
+ await evaluate(`${moduleButton('Comptabilité')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Comptabilité')}?.getAttribute('aria-checked')==='false'`));
+ await evaluate(`${moduleButton('Trésorerie')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Trésorerie')}?.getAttribute('aria-checked')==='true' && ${moduleButton('Comptabilité')}?.getAttribute('aria-checked')==='true'`));
+ await evaluate(`document.querySelector('[aria-labelledby=module-family-finance]').scrollIntoView({block:'center'})`);
+ const financeImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'settings-finance-modules.png'),Buffer.from(financeImage.data,'base64'));
  results.push({route:'/settings#modules',width:412,checks:'module visibility, automatic dependency, safe removal block and persistence'});
- modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
+ modulePlan={revision:0,enabled:[...moduleDefaults],configured:false};
  // Mobile-size checkout with a synthetic API. No production routes or real payments.
  role='caissier';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});

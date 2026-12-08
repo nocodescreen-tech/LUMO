@@ -24,3 +24,9 @@
 - Ouvrir deux sessions avec le même compte fictif. Dans **Paramètres → Sécurité** (ou **Mon profil** pour un collaborateur), vérifier les deux appareils. Depuis la session actuelle, fermer l’autre et vérifier que celle-ci doit se reconnecter. Le navigateur actuel reste connecté.
 - Utiliser **Notifications → Tester la boîte**. Vérifier qu’un seul message interne arrive par compte et par jour. Le test ne déclenche aucun e-mail ni SMS. Après archivage, un second appui ne recrée pas le message.
 - Pour valider les alertes métier, tester un seuil de stock, une créance échue et une demande de dépense avec un propriétaire et un collaborateur autorisé. Les catégories disponibles dépendent des droits ; un test interne n’atteste pas du bon fonctionnement d’un canal externe.
+
+## Catalogue Commerce, Finance et RH
+
+Les écrans sont rangés par famille et activables depuis **Paramètres → Modules et intégrations**. La Caisse est réservée aux opérations de vente au comptoir ; Trésorerie désigne les comptes et rapprochements. La Trésorerie active son écran de Comptabilité ; les affectations, les congés et la paie s’appuient sur Ressources humaines. Un prérequis ne peut pas être caché tant qu’un module dépendant reste actif. La disponibilité d’un écran ne modifie ni les autorisations ni les écritures et aucune configuration ne supprime les données. Les plans plus anciens conservent les écrans qu’ils affichaient avant ce catalogue.
+
+Nouveaux espaces : les modules optionnels sont désactivés lors de la création du compte. Les produits, les clients et l’historique des ventes restent au socle. Un lien direct vers un module désactivé affiche l’état et indique comment l’activer, sans ouvrir l’écran métier. Les espaces déjà configurés gardent leurs réglages.

@@ -130,6 +130,12 @@ suite('Commercial PostgreSQL integration',()=>{
   const staff=await actor('staff','caissier',owner.row.id),url='/workspace/module-settings';
   const read=(path,auth)=>request(app).get(path).set('Authorization',auth);
   const change=(auth,id,enabled,revision)=>request(app).put(url).set('Authorization',auth).send({id,enabled,revision});
+  const fresh=await actor('fresh','admin');
+  await sequelize.transaction(transaction=>require('../utils/workspaceModules').initialize(fresh.row.id,transaction));
+  expect((await read('/auth/profile',fresh.auth)).body.user.workspaceModules).toEqual([]);
+  const freshModules=await read(url,fresh.auth);
+  expect(freshModules.body.data.plan).toMatchObject({revision:1,enabled:[],configured:true});
+  expect(freshModules.body.data.core).toEqual(['products','sales','clients']);
   expect((await read(url,owner.auth)).body.data.plan.revision).toBe(0);
   expect((await change(staff.auth,'pos',false,0)).status).toBe(403);
   expect((await change(owner.auth,'pos',false,0)).body.data.plan.enabled).not.toContain('pos');
@@ -139,6 +145,13 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await change(owner.auth,'barcode',false,1)).body.error).toBe('MODULE_PLAN_CHANGED');
   expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(active.body.data.plan.enabled);
   expect((await read('/auth/profile',other.auth)).body.user.workspaceModules).toBeNull();
+  expect((await change(owner.auth,'accounting',false,2)).body.blockers).toContain('treasury');
+  const financeOff=await change(owner.auth,'treasury',false,2);expect(financeOff.status).toBe(200);
+  const accountOff=await change(owner.auth,'accounting',false,3);expect(accountOff.status).toBe(200);
+  const financeOn=await change(owner.auth,'treasury',true,4);expect(financeOn.body.data.added).toEqual(['accounting','treasury']);
+  expect((await change(owner.auth,'hr',false,5)).body.blockers).toEqual(['staffAssignments','leave','payroll']);
+  expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(financeOn.body.data.plan.enabled);
+
  });
  test('workspace trial, concurrent quota and tenant isolation',async()=>{
  const get=(url,token=ta)=>request(app).get(url).set('Authorization','Bearer '+token);
@@ -245,7 +258,7 @@ suite('Commercial PostgreSQL integration',()=>{
  try{
  const {GlobalSetting}=require('../models');
  const settingRows=[
-  {key:'workspace_modules_v1:'+a.id,value:JSON.stringify({revision:1,enabled:['documents']})},
+  {key:'workspace_modules_v1:'+a.id,value:JSON.stringify({revision:1,catalogVersion:2,enabled:['documents']})},
   {key:'document_issuer_v1:'+a.id,value:JSON.stringify({revision:1,fields:{name:'Émetteur de recette',footer:'Note de recette'}})},
   {key:'document_issuer_v1:'+b.id,value:JSON.stringify({revision:1,fields:{name:'Autre entreprise de recette'}})},
   {key:'backup_fixture_platform_excluded',value:'Donnée fictive de plateforme'},
