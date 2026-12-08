@@ -98,3 +98,11 @@ Le propriétaire peut régler le délai **7, 14 ou 30 jours** dans **Notificatio
 Sur le pilote fictif, ouvrir **Produits → Importer Excel** et choisir la feuille « Produits ». Exemple : deux lignes « HP Pavilion 7 » avec les codes texte `00123` et `00124`, puis une troisième qui répète le premier code. L’aperçu distingue les deux références, signale le doublon, et affiche prix, devise et stock initial. Rien n’est créé si l’on ferme l’aperçu. Décocher une ligne valide et confirmer : seule la ligne sélectionnée doit être créée. Réimporter le même fichier : le code déjà importé reste inchangé.
 
 Les codes-barres sont à saisir en **texte** pour préserver les premiers zéros. Les références existantes sont ignorées, jamais remplacées. Sans code-barres, un nom déjà utilisé est traité comme ambigu/existant. L’import Excel crée les lignes sélectionnées dans une seule transaction ; si la confirmation est refusée ou qu’un code est indisponible, aucune de ces créations n’est conservée. En cas de réponse incertaine, rouvrir l’aperçu avant de réessayer. L’import par texte rapide est un autre parcours.
+
+### Exporter la page ou toute la période de ventes
+
+Dans **Ventes → Excel**, choisir **Page affichée uniquement** pour les lignes de la page courante, ou **Toute la période filtrée** pour interroger le serveur. Les deux modes reprennent la recherche et les filtres date, statut, mode de règlement et devise. Un seul début correspond à une journée ; renseigner une fin pour une période inclusive, dans le fuseau de Kinshasa. Les horodatages dans le fichier sont en UTC, et la feuille **Périmètre** consigne les filtres, le nombre de lignes et la couverture.
+
+Avec plus de 200 lignes fictives, comparer les deux fichiers et vérifier qu’une vente hors des lignes chargées apparaît uniquement dans la période complète. Tester une vente juste avant et juste après minuit (Kinshasa), un collaborateur affecté, puis une vente ancienne sans taux. Les opérations remboursées restent identifiées par statut ; ce fichier n’est pas le chiffre d’affaires net. Au-delà de 5 000 résultats, réduire la période : aucun fichier tronqué n’est créé.
+
+LUMO enregistre les règlements des clients en caisse sans les encaisser via un partenaire. Tout paiement en ligne éventuel concerne uniquement l’abonnement à LUMO.

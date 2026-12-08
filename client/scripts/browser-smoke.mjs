@@ -121,6 +121,10 @@ const server=createServer(async(req,res)=>{
    return send(200,{data:{rows,total:rows.length,unread:rows.length}});
   }
   if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
+  if(endpoint==='sales/export'&&role==='admin'&&req.method==='GET'){
+   const rows=[historicalRefundSale,{id:7702,devise:'USD',montantTotal:42,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T11:00:00Z'},{id:7600,devise:'CDF',montantTotal:250,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T02:00:00Z'}];
+   return send(200,{data:{rows:rows.map(r=>({id:r.id,devise:r.devise,montantTotal:r.montantTotal,methodePaiement:r.methodePaiement,statut:r.statut,createdAt:r.createdAt,tauxChange:r.tauxChange,lineCount:r.articles?.length??null})),complete:true,total:3,timeZone:'Africa/Kinshasa'}});
+  }
   if(endpoint==='sales'&&role==='admin'&&req.method==='GET')return send(200,{success:true,data:{data:[historicalRefundSale,{id:7702,devise:'USD',montantTotal:42,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T11:00:00Z',articles:[]}]}});
   if(endpoint==='sales/7701/refund'&&role==='admin'&&req.method==='POST'){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -713,7 +717,7 @@ try{
  await wait(()=>evaluate(`!!document.querySelector('[data-sale-actions="7701"]')`));
  await wait(()=>evaluate(`document.querySelector('[data-sales-fx-warning]')?.textContent.includes('1 vente') && document.querySelector('[data-sale-actions="7702"]')?.closest('tr')?.querySelector('[data-sale-fx-missing]')?.textContent==='Conversion indisponible'`));
  if(!await evaluate(`document.querySelector('[data-sale-actions="7701"]').closest('tr').innerText.includes('25,000 CDF') && document.querySelector('[data-sale-actions="7702"]').closest('tr').innerText.includes('42 USD')`))throw Error('Historical sale lost its native amount or original rate');
- const salesXlsx=await evaluate(`(async()=>{
+ const captureSalesXlsx=async mode=>evaluate(`(async()=>{
   let blob;const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
   URL.createObjectURL=function(value){blob=value;return create.call(URL,value);};
   HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
@@ -721,10 +725,13 @@ try{
    const button=[...document.querySelectorAll('.service-sales button')].find(b=>b.textContent.trim()==='Excel');
    if(!button)return '';
    button.click();
-   for(let i=0;i<40&&!blob;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   for(let i=0;i<40&&!document.querySelector('[data-sales-export-'+${JSON.stringify(mode)}+']');i++)await new Promise(resolve=>setTimeout(resolve,50));
+   document.querySelector('[data-sales-export-'+${JSON.stringify(mode)}+']')?.click();
+   for(let i=0;i<50&&!blob;i++)await new Promise(resolve=>setTimeout(resolve,100));
    return blob?btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))):'';
   }finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
  })()`);
+ const salesXlsx=await captureSalesXlsx('all');
  if(!salesXlsx)throw Error('Sales workbook not produced');
  const XLSX=await import('xlsx');
  const salesBook=XLSX.read(Buffer.from(salesXlsx,'base64'),{type:'buffer'});
@@ -733,7 +740,12 @@ try{
  if(normal?.[5]!==10||normal[6]!=='USD'||normal[7]!==25000||normal[8]!=='CDF'||normal[9]!==2500||
     legacy?.[5]!==42||legacy[6]!=='USD'||legacy[7]!==null||legacy[8]!==null||legacy[9]!==null)
    throw Error('Workbook did not preserve numeric original amounts and blank legacy conversions');
- results.push({route:'/sales',width:412,checks:'original FX retained; missing historical conversion excluded from CDF totals and blank in exported Excel',synthetic:true});
+ if(!salesRows.some(r=>r[0]===7600))throw Error('Complete spreadsheet omitted a sale not present in the list');
+ await wait(()=>evaluate(`!document.querySelector('[data-sales-export-all]')`));
+ const pageXlsx=await captureSalesXlsx('page');
+ const pageRows=XLSX.utils.sheet_to_json(XLSX.read(Buffer.from(pageXlsx,'base64'),{type:'buffer'}).Sheets.Ventes,{header:1}).slice(5);
+ if(pageRows.length!==2||pageRows.some(r=>r[0]===7600))throw Error('Visible-page export included an off-page sale');
+ results.push({route:'/sales',width:412,checks:'full period includes off-page data; current page stays limited; original FX and missing conversions preserved in XLSX',synthetic:true});
 
 
  await evaluate(`document.querySelector('[data-sale-actions="7701"]').click()`);

@@ -23,6 +23,8 @@ suite('Commercial PostgreSQL integration',()=>{
  app.post('/auth/refresh',require('../middleware/sessionOrigin').protectRefresh,require('../controllers/authController').refreshAccessToken);
  app.get('/test-failure',(_req,_res,next)=>next(new Error('SECRET_TEST_VALUE')));
  app.post('/sales',protect,checkPermission('pos'),sale.createSale);
+ app.get('/sales',protect,checkPermission('sales'),sale.getSales);
+ app.get('/sales/export',protect,checkPermission('sales'),sale.exportSales);
  app.post('/sales/:id/refund',protect,checkPermission('sales.refund'),sale.refundSale);
  app.post('/purchases',protect,checkPermission('purchases.add'),purchase.createPurchase);
  app.put('/purchases/:id',protect,checkPermission('purchases.edit'),purchase.updatePurchase);
@@ -1227,6 +1229,46 @@ suite('Commercial PostgreSQL integration',()=>{
  const product=await get('/search?q=Own');expect(product.status).toBe(200);expect(product.body.products.every(v=>v.stock===undefined)).toBe(true);
  expect(product.body.products.some(v=>v.id===pa.id)).toBe(true);
  if(assignment?.warehouseId){const assigned=await post('/workspace/staff-assignments',{staffId:reader.id,warehouseId:assignment.warehouseId,expectedAssignmentId:null,reason:'Read scope test',operationId:'audit-reader-assignment'});expect(assigned.status).toBe(201);const scoped=await get('/clients/'+ca.id+'/sales');expect(scoped.status).toBe(200);expect(scoped.body.data.every(v=>v.warehouseId===assignment.warehouseId&&v.profitNet===undefined)).toBe(true);}
+ });
+ test('Excel export includes off-page sales, preserves Kinshasa boundaries and staff scope and never truncates',async()=>{
+  const owner=await User.create({nom:'Export Owner',email:'sales-export-owner@example.invalid',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'export-session'}]});
+  const reader=await User.create({nom:'Export Reader',email:'sales-export-reader@example.invalid',motDePasse:'TestOnlyPassword123!',role:'vendeur',parentId:owner.id,isVerified:true,isAdminValidated:true,permissions:['sales'],activeSessions:[{sessionId:'export-session'}]});
+  const {Organization,Branch,Warehouse}=require('../models');
+  const org=await Organization.create({ownerId:owner.id,name:'Export fixtures',currency:'CDF'});
+  const branch=await Branch.create({organizationId:org.id,name:'Export branch',code:'EXP'});
+  const warehouseScoped=(await Warehouse.create({organizationId:org.id,branchId:branch.id,name:'Export warehouse',code:'EXP-WH'})).id;
+  const requestAs=(path,query={},actor=owner)=>request(app).get(path).set('Authorization','Bearer '+generateToken(actor.id,'export-session').accessToken).query(query);
+  const row=(at,extra={})=>({userId:owner.id,warehouseId:null,montantTotal:10,devise:'USD',tauxChange:2500,
+    methodePaiement:' cash ',statut:'Complétée',clientInfo:{nom:'Alpha %_',email:'omit@example.invalid'},articles:[{prixAchat:4}],
+    createdAt:new Date(at),...extra});
+  const base=Array.from({length:204},()=>row('2026-12-08T00:00:00Z'));
+  const extras=[row('2026-12-07T23:00:00Z'),row('2026-12-08T22:59:59.999Z',{warehouseId:warehouseScoped}),row('2026-12-07T22:59:59.999Z'),row('2026-12-08T23:00:00Z'),
+    row('2026-12-08T00:00:00Z',{devise:'CDF'}),row('2026-12-08T00:00:00Z',{methodePaiement:'Crédit'}),
+    row('2026-12-08T00:00:00Z',{clientInfo:{nom:'Alpha XX'}}),row('2026-12-08T00:00:00Z',{statut:'Remboursée'}),
+    row('2026-12-08T00:00:00Z',{userId:b.id}),row('2026-12-08T00:00:00Z',{deletedAt:new Date('2026-12-08T12:00:00Z')})];
+  await Sale.bulkCreate([...base,...extras],{hooks:false});
+  const query={from:'2026-12-08',to:'2026-12-08',search:'alpha %_',payment:'Espèces',status:'Complétée',currency:'USD'};
+  expect((await requestAs('/sales',{limit:200})).body.data.data).toHaveLength(200);
+  const full=await requestAs('/sales/export',query);
+  expect(full.status).toBe(200);expect(full.headers['cache-control']).toBe('no-store');
+  expect(full.body.data).toMatchObject({total:206,complete:true,timeZone:'Africa/Kinshasa'});
+  const rows=full.body.data.rows;
+  expect(rows.at(-1).createdAt).toBe('2026-12-07T23:00:00.000Z');
+  expect(rows[0].createdAt).toBe('2026-12-08T22:59:59.999Z');
+  expect(rows[0]).toMatchObject({lineCount:1,customerName:'Alpha %_',tauxChange:'2500.00000000'});
+  expect(rows[0]).not.toHaveProperty('articles');expect(rows[0]).not.toHaveProperty('clientInfo');expect(rows[0]).not.toHaveProperty('profitNet');
+  const assignedLimit=await requestAs('/sales/export',{...query,warehouseId:warehouseScoped,userId:b.id},reader);
+  expect(assignedLimit.body.data.total).toBe(205);
+  await require('../models').StaffAssignment.create({staffId:reader.id,userId:owner.id,actorId:owner.id,warehouseId:warehouseScoped,branchId:branch.id,reason:'Export fixture scope'});
+  const branchOnly=await requestAs('/sales/export',query,reader);
+  expect(branchOnly.status).toBe(200);expect(branchOnly.body.data.total).toBe(1);
+  expect(branchOnly.body.data.rows[0].id).toBe(rows[0].id);
+  expect((await requestAs('/sales/export',{from:'2026-02-30'})).status).toBe(400);
+  expect((await requestAs('/sales/export',{from:'2026-12-09',to:'2026-12-08'})).status).toBe(400);
+  for(let i=0;i<5001;i+=250)await Sale.bulkCreate(Array.from({length:Math.min(250,5001-i)},()=>row('2026-12-10T12:00:00Z')),{hooks:false});
+  const oversized=await requestAs('/sales/export',{from:'2026-12-10'});
+  expect(oversized.status).toBe(422);
+  expect(oversized.body).not.toHaveProperty('data');
  });
  test('public form rejects invalid payloads and limits analytics collection',async()=>{
  expect((await request(app).post('/contact').send({nom:'Test',email:'invalid',message:'Hello'})).status).toBe(400);

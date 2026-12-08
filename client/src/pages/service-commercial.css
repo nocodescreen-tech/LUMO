@@ -125,3 +125,10 @@
 .lumo-expiry-notice-setting{display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-main)}
 .lumo-expiry-notice-setting small{color:var(--text-muted);line-height:1.45}
 .lumo-expiry-notice-setting select{min-height:44px}
+
+.service-sales-export{padding:0 1rem 1rem;display:grid;gap:.65rem}
+.service-sales-export p{margin:0 0 .3rem;color:var(--text-muted)}
+.service-sales-export [role=alert]{color:var(--danger);font-weight:650}
+.service-sales-export button{min-height:44px}
+.service-sales-date-end{flex:1;display:grid;gap:8px;min-width:0;font-size:.75rem;font-weight:700;color:var(--text-muted)}
+.service-sales-date-end input{width:100%;min-height:46px;padding:.6rem;border:1.5px solid var(--border);border-radius:12px;background:var(--bg-main);color:var(--text-main)}

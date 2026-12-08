@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getSales, createSale, deleteSale, deleteAllSales, updateSale, refundSale } = require('../controllers/SaleController');
+const { getSales, exportSales, createSale, deleteSale, deleteAllSales, updateSale, refundSale } = require('../controllers/SaleController');
 const { protect, authorize, checkPermission } = require('../middleware/authMiddleware');
 
 /**
@@ -27,6 +27,7 @@ const { protect, authorize, checkPermission } = require('../middleware/authMiddl
  *               items: { $ref: '#/components/schemas/Sale' }
  */
 router.get('/', protect, checkPermission('sales'), getSales);
+router.get('/export', protect, checkPermission('sales'), exportSales);
  
 /**
  * @swagger

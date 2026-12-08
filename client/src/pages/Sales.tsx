@@ -65,6 +65,10 @@ interface Sale {
     statut?: string;
 }
 
+type SaleExportRow=Pick<Sale,'id'|'createdAt'|'montantTotal'|'devise'|'tauxChange'|'methodePaiement'|'statut'> & {customerName?:string;lineCount?:number|null};
+const dayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kinshasa',year:'numeric',month:'2-digit',day:'2-digit'});
+const cashAliases=['espèces','especes','cash'],creditAliases=['crédit','credit','dette'];
+
 const Sales = () => {
     const navigate = useNavigate();
     const { t } = useTranslation();
@@ -82,6 +86,9 @@ const Sales = () => {
     const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
     const [showFilters, setShowFilters] = useState(false);
     const [filterDate, setFilterDate] = useState('');
+    const [filterDateTo,setFilterDateTo]=useState('');
+    const [showExport,setShowExport]=useState(false),[exportBusy,setExportBusy]=useState(false),[exportError,setExportError]=useState('');
+    const exportLock=React.useRef(false);
     const [saleStatus,setSaleStatus]=useState(''),[saleCurrencyFilter,setSaleCurrencyFilter]=useState('');
     const [filterMethod, setFilterMethod] = useState('');
     const [showReportModal, setShowReportModal] = useState(false);
@@ -178,35 +185,60 @@ const Sales = () => {
         && (user?.role==='admin'||user?.permissions?.includes('sales.refund'));
     const handleRefund = (sale:Sale) => { if(canRefund(sale))setRefundSale(sale); };
 
-    const handleExportExcel = async () => {
-        if (filteredSales.length === 0) return toast.error(t('noDataToExport'));
-
-        const fr=user?.preferences?.language!=='en';
-        const headers=[t('salesExcelReference'),t('salesExcelCustomer'),t('date'),t('salesExcelPaymentMethod'),t('salesExcelItems'),
-          fr?'Montant d’origine':'Original amount',fr?'Devise d’origine':'Original currency',fr?'Montant indicatif':'Indicative amount',
-          fr?'Devise d’affichage':'Display currency',t('salesExcelRate'),fr?'Statut':'Status'];
-        const rows=filteredSales.map(s=>{const fx=saleAmounts(s,currency);return [
-          s.id,s.clientInfo?.nom||t('walkInCustomer'),new Date(s.createdAt),s.methodePaiement,s.articles?.length||0,
-          reportNumber(s.montantTotal),fx.saleCurrency,reportNumber(fx.displayCurrencyAmount),fx.displayCurrencyAmount===null?null:currency,reportNumber(fx.rate),s.statut||'—',
-        ];});
+    const badDate=!!filterDateTo&&(!filterDate||filterDateTo<filterDate);
+    const handleExportExcel = async (scope:'page'|'all') => {
+        if(exportLock.current || badDate) return;
+        exportLock.current=true;setExportBusy(true);setExportError('');
         try{
+          let selected:SaleExportRow[];
+          if(scope==='all'){
+            const {data}=await api.get('/sales/export',{params:{
+              from:filterDate||undefined,to:filterDateTo||undefined,
+              search:searchTerm.trim().slice(0,120)||undefined,payment:filterMethod||undefined,
+              status:saleStatus||undefined,currency:saleCurrencyFilter||undefined,
+            }});
+            const r=data?.data;
+            if(r?.complete!==true||!Array.isArray(r.rows)||r.total!==r.rows.length||r.timeZone!=='Africa/Kinshasa')
+              throw new Error('Incomplete export');
+            selected=r.rows;
+          }else selected=currentItems.map(s=>({...s,customerName:s.clientInfo?.nom,lineCount:s.articles?.length??null}));
+          if(!selected.length){setExportError(fr?'Aucune vente ne correspond à ces filtres.':'No sales match these filters.');return;}
+          const headers=[t('salesExcelReference'),t('salesExcelCustomer'),t('date'),t('salesExcelPaymentMethod'),t('salesExcelItems'),
+            fr?'Montant d’origine':'Original amount',fr?'Devise d’origine':'Original currency',fr?'Montant indicatif':'Indicative amount',
+            fr?'Devise d’affichage':'Display currency',t('salesExcelRate'),fr?'Statut':'Status'];
+          const rows=selected.map(s=>{const fx=saleAmounts(s,currency);return [
+            s.id,s.customerName||t('walkInCustomer'),new Date(s.createdAt),s.methodePaiement,s.lineCount??null,
+            reportNumber(s.montantTotal),fx.saleCurrency,reportNumber(fx.displayCurrencyAmount),fx.displayCurrencyAmount===null?null:currency,reportNumber(fx.rate),s.statut||'—',
+          ];});
+          const period=filterDate?filterDate+(filterDateTo&&filterDateTo!==filterDate?' → '+filterDateTo:''):(fr?'Toutes les dates':'All dates');
+          const coverage=scope==='all'?(fr?'Toutes les ventes filtrées':'All matching sales'):(fr?`Page affichée : ${currentPage}`:`Visible page: ${currentPage}`);
           await exportStyledWorkbook([
             {name:fr?'Ventes':'Sales',title:fr?'Rapport des ventes':'Sales report',headers,rows,
-              scope:[filterDate||(fr?'Dates chargées':'Loaded dates'),saleStatus||(fr?'Tous statuts':'All statuses'),fr?'Historique filtré':'Filtered history'].join(' · ')},
+              scope:`${coverage} · ${period} · ${rows.length} ${fr?'ventes':'sales'}`},
             {name:fr?'Périmètre':'Scope',headers:[fr?'Repère':'Field',fr?'Valeur':'Value'],rows:[
-              [fr?'Périmètre':'Coverage',fr?'Ventes filtrées parmi les lignes chargées.':'Filtered sales within the loaded rows.'],
+              [fr?'Périmètre':'Coverage',coverage],[fr?'Période':'Period',period],[fr?'Lignes':'Rows',rows.length],
+              [fr?'Recherche':'Search',searchTerm.trim()||'—'],[fr?'Règlement':'Payment',filterMethod||'—'],
+              [fr?'Statut':'Status',saleStatus||'—'],[fr?'Devise d’origine':'Original currency',saleCurrencyFilter||'—'],
               [fr?'Conversion':'Conversion',fr?'Taux enregistré uniquement. Les conversions impossibles restent vides.':'Recorded rate only. Unavailable conversions are blank.'],
-              [fr?'Fuseau du filtre':'Date filter timezone','Africa/Kinshasa'],[fr?'Statut':'Status',saleStatus||'—'],
+              [fr?'Fuseau du filtre':'Filter time zone','Africa/Kinshasa'],[fr?'Dates du fichier':'Workbook timestamps','UTC'],
             ]}
-          ],'LUMO-ventes-'+new Date().toISOString().slice(0,10));toast.success(t('excelExportSuccess'));
-        }catch{toast.error(fr?'Export Excel indisponible':'Excel export unavailable');}
+          ],`LUMO-ventes-${scope==='all'?'periode':'page'}-`+new Date().toISOString().slice(0,10));
+          setShowExport(false);toast.success(t('excelExportSuccess'));
+        }catch(error:any){
+          setExportError(error.response?.status===422
+            ?(fr?'Plus de 5 000 ventes correspondent. Réduisez la période. Aucun fichier partiel n’a été créé.':'Over 5,000 matching sales. Narrow the dates. No partial file was created.')
+            :(fr?'Export indisponible. Aucun fichier partiel n’a été créé.':'Export unavailable. No partial file was created.'));
+        }finally{exportLock.current=false;setExportBusy(false);}
     };
 
     const filteredSales = sales.filter(s => {
-        const matchesSearch = s.id?.toString().includes(searchTerm) ||
-            s.clientInfo?.nom?.toLowerCase().includes(searchTerm.toLowerCase());
-        const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kinshasa',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(s.createdAt));const day=['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-');const matchesDate=!filterDate||day===filterDate;
-        const matchesMethod = filterMethod ? s.methodePaiement === filterMethod : true;
+        const q=searchTerm.trim().toLowerCase();
+        const matchesSearch = !q || String(s.id).includes(q) || s.clientInfo?.nom?.toLowerCase().includes(q);
+        const parts=dayFormatter.formatToParts(new Date(s.createdAt));
+        const day=['year','month','day'].map(k=>parts.find(p=>p.type===k)?.value).join('-');
+        const matchesDate=!badDate&&(!filterDate||(day>=filterDate&&day<=(filterDateTo||filterDate)));
+        const method=String(s.methodePaiement||'').trim().toLowerCase();
+        const matchesMethod=!filterMethod||(filterMethod==='Espèces'?cashAliases:creditAliases).includes(method);
 
         return matchesSearch && matchesDate && matchesMethod&&(!saleStatus||s.statut===saleStatus)&&(!saleCurrencyFilter||s.devise===saleCurrencyFilter);
     });
@@ -220,7 +252,7 @@ const Sales = () => {
 
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchTerm, filterDate, filterMethod,saleStatus,saleCurrencyFilter]);
+    }, [searchTerm, filterDate,filterDateTo, filterMethod,saleStatus,saleCurrencyFilter]);
 
     // Report Calculations
     const reportStats = sumHistoricalSales(filteredSales,currency);
@@ -240,13 +272,13 @@ const Sales = () => {
                 </motion.div>
                 <div className="responsive-flex" style={{ display: 'flex', gap: '14px' }}>
                     <button onClick={() => setShowReportModal(true)} className="btn-premium secondary"><BarChart2 size={18} /> {t('reports')}</button>
-                    <button onClick={handleExportExcel} className="btn-premium secondary"><Download size={18} /> {t('excel')}</button>
+                    <button onClick={()=>{setExportError('');setShowExport(true);}} className="btn-premium secondary"><Download size={18} /> {t('excel')}</button>
 
                     <button onClick={() => navigate('/pos')} className="btn-premium primary"><Zap size={18} /> {t('newSale')}</button>
                 </div>
             </div>
 
-            <div className="service-disclosure">Historique chargé : {sales.length} vente(s), maximum demandé 200. Les conversions utilisent le taux de chaque vente. Les opérations remboursées peuvent figurer selon les filtres ; le résultat net est dans Comptabilité. {reportStats.excluded>0&&<strong data-sales-fx-warning>{excludedLabel}</strong>}</div><div className="service-filter"><label>Statut<select value={saleStatus} onChange={e=>setSaleStatus(e.target.value)}><option value="">Tous</option>{Array.from(new Set(sales.map(s=>s.statut).filter(Boolean))).map(k=><option key={k} value={k}>{k}</option>)}</select></label><label>Devise d’origine<select value={saleCurrencyFilter} onChange={e=>setSaleCurrencyFilter(e.target.value)}><option value="">Toutes</option><option>USD</option><option>CDF</option></select></label></div>
+            <div className="service-disclosure">Historique et indicateurs ci-dessous : {sales.length} vente(s) chargée(s), maximum 200. Pour inclure les ventes plus anciennes, utilisez Excel → Toute la période. Les conversions utilisent le taux de chaque vente. Les opérations remboursées peuvent figurer selon les filtres ; le résultat net est dans Comptabilité. {reportStats.excluded>0&&<strong data-sales-fx-warning>{excludedLabel}</strong>}</div><div className="service-filter"><label>Statut<select value={saleStatus} onChange={e=>setSaleStatus(e.target.value)}><option value="">Tous</option>{Array.from(new Set(['Complétée','Dette','Remboursée',...sales.map(s=>s.statut).filter(Boolean)])).map(k=><option key={k} value={k}>{k}</option>)}</select></label><label>Devise d’origine<select value={saleCurrencyFilter} onChange={e=>setSaleCurrencyFilter(e.target.value)}><option value="">Toutes</option><option>USD</option><option>CDF</option></select></label></div>
             {/* Stats Cards Section */}
             <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '24px' }}>
                 <div className="premium-card" style={{ padding: '20px', background: 'linear-gradient(135deg, rgba(21,94,88,0.1) 0%, rgba(168,85,247,0.05) 100%)', border: '1px solid rgba(21,94,88,0.2)', position: 'relative', overflow: 'hidden' }}>
@@ -296,7 +328,8 @@ const Sales = () => {
                         <input
                             type="text"
                             placeholder={t('searchSale')}
-                            value={searchTerm}
+                            maxLength={120}
+                                    value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                             style={{ width: '100%', padding: '18px 20px 18px 60px', borderRadius: '20px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontWeight: '600', fontSize: '0.95rem' }}
                         />
@@ -336,11 +369,16 @@ const Sales = () => {
                                 <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>{t('date')}</label>
                                 <input
                                     type="date"
+                                    aria-label={fr?'Date de début':'Start date'}
                                     value={filterDate}
                                     onChange={(e) => setFilterDate(e.target.value)}
                                     style={{ width: '100%', padding: '14px', borderRadius: '12px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 700 }}
                                 />
                             </div>
+                            <label className="service-sales-date-end">{fr?'Date de fin (facultative)':'End date (optional)'}
+                                <input type="date" min={filterDate||undefined} value={filterDateTo}
+                                  onChange={e=>setFilterDateTo(e.target.value)}/>
+                            </label>
                             <div style={{ flex: 1 }}>
                                 <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', display: 'block', marginBottom: '8px' }}>{t('method')}</label>
                                 <select
@@ -355,7 +393,7 @@ const Sales = () => {
                             </div>
                             <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                                 <button
-                                    onClick={() => { setFilterDate(''); setFilterMethod(''); }}
+                                    onClick={() => { setFilterDate('');setFilterDateTo(''); setFilterMethod(''); }}
                                     style={{ padding: '14px 24px', borderRadius: '12px', background: 'rgba(214, 69, 69, 0.1)', color: 'var(--danger)', border: 'none', fontWeight: 800, cursor: 'pointer' }}
                                 >
                                     {t('reset')}
@@ -613,12 +651,28 @@ const Sales = () => {
                 )}
             </Modal>
 
+            <Modal isOpen={showExport} onClose={()=>{if(!exportBusy)setShowExport(false);}}
+              title={fr?'Exporter les ventes en Excel':'Export sales to Excel'} icon={Download}
+              subtitle={fr?'Les filtres actifs sont conservés.':'Your current filters are kept.'}>
+              <div className="service-sales-export" aria-busy={exportBusy}>
+                <p>{fr?'La période complète est récupérée depuis le serveur, même pour les ventes absentes de l’écran.':'Fetch the full period from the server, including sales not loaded on screen.'}</p>
+                {badDate&&<p role="alert">{fr?'Choisis une date de début et une date de fin égale ou ultérieure.':'Choose a start date and an end date on or after it.'}</p>}
+                {exportError&&<p role="alert">{exportError}</p>}
+                <button data-sales-export-all type="button" className="btn-premium primary" disabled={exportBusy||badDate} onClick={()=>void handleExportExcel('all')}>
+                  {exportBusy?(fr?'Export en cours…':'Exporting…'):(fr?'Toute la période filtrée':'Full filtered period')}
+                </button>
+                <button data-sales-export-page type="button" className="btn-premium secondary" disabled={exportBusy||badDate||!currentItems.length} onClick={()=>void handleExportExcel('page')}>
+                  {fr?'Page affichée uniquement':'Current page only'}
+                </button>
+              </div>
+            </Modal>
+
             {/* Financial Report Modal */}
             <Modal
                 isOpen={showReportModal}
                 onClose={() => setShowReportModal(false)}
                 title={t('financialReportTitle')}
-                subtitle={t('analysisBasedOnFiltered')}
+                subtitle={fr?'Analyse des ventes chargées à l’écran ; export complet disponible via Excel.':'Analysis of sales loaded on screen; use Excel for the complete period.'}
                 icon={PieChart}
                 maxWidth="600px"
             >

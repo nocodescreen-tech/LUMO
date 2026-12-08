@@ -1,3 +1,4 @@
+const {sendResponse}=require('../utils/response');
 const {saleVariantSelection} = require('../utils/saleVariantSelection');
 const { Sale, Product, Client, Notification } = require('../models');
 const { validateSale } = require('../middleware/validators');
@@ -37,14 +38,37 @@ const safeParseArticles = (articles) => {
 };
 
 
+const salesExport=require('../utils/salesExportFilter');
+async function salesReadScope(user,transaction) {
+  const scope={userId:user.tenantId};
+  if(user.parentId)scope.warehouseId=(await require('../utils/staffScope').location(user,transaction))?.id??null;
+  return scope;
+}
+exports.exportSales=async(req,res,next)=>{
+  try {
+    const filters=salesExport.salesExportFilters(req.query);
+    const rows=await sequelize.transaction({isolationLevel:'REPEATABLE READ',readOnly:true},async transaction=>{
+      const scope=await salesReadScope(req.user,transaction);
+      return Sale.findAll({
+        where:{...scope,...filters},
+        attributes:['id','createdAt','methodePaiement','montantTotal','devise','tauxChange','statut',
+          [sequelize.literal(`"clientInfo"->>'nom'`),'customerName'],
+          [sequelize.literal(`CASE WHEN jsonb_typeof("articles")='array' THEN jsonb_array_length("articles") ELSE NULL END`),'lineCount']],
+        order:[['createdAt','DESC'],['id','DESC']],limit:salesExport.LIMIT+1,raw:true,transaction,
+      });
+    });
+    if(rows.length>salesExport.LIMIT)throw fail('Plus de 5 000 ventes correspondent. Réduisez la période : aucun fichier partiel n’a été créé.',422);
+    res.set('Cache-Control','no-store');
+    sendResponse(res,200,{rows,complete:true,total:rows.length,timeZone:'Africa/Kinshasa'},'Période filtrée complète');
+  }catch(error){next(error);}
+};
+
 exports.getSales = async (req, res, next) => {
   try {
-    const userId = req.user.tenantId;
     const { page, limit, startDate, endDate, clientId, minMontant, maxMontant } = req.query;
     const { limit: l, offset } = getPagination(page, limit);
 
-    const where = { userId };
-    if(req.user.parentId)where.warehouseId=(await require('../utils/staffScope').location(req.user))?.id??null;
+    const where = await salesReadScope(req.user);
 
     if (startDate && endDate) {
       where.createdAt = { [Op.between]: [new Date(startDate), new Date(endDate)] };
