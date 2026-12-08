@@ -1,0 +1,77 @@
+# LUMO · Checklist de recette commerciale
+
+Version applicative de référence : [`863c654`](https://github.com/nocodescreen-tech/LUMO/commit/863c6541d1a5145bae1e919ec96f056b09b5a1e4), active le **8 décembre 2026** sur le [pilote Render](https://lumo-pilot-demo.onrender.com). Données fictives uniquement. Cette recette ne constitue ni une validation de la production ni une autorisation d’y déployer.
+
+**Statuts** : **Test local** = critère vérifié sur PostgreSQL isolé, navigateur avec API simulée ou fichiers produits par l’application. **Pilote** = vérifié sur le service Render. **À valider** = preuve insuffisante ou contrôle réel restant. Une suite locale verte ne valide pas les fournisseurs externes, la disponibilité en production ou la conformité des documents.
+
+## Résultats vérifiés sur cette version
+
+- Client : vérification des types, compilation et **96 tests Vitest réussis**.
+- Serveur : **104 tests réussis** sur PostgreSQL isolé et dans les contrôles de démarrage/protection du pilote.
+- Navigateur : **47 scénarios Chromium, 0 exception** (API simulée, pas d’appareil réel).
+- Audit des dépendances de production à partir des fichiers de verrouillage : **0 alerte élevée ou critique** ; le rapport recense **8 entrées modérées côté serveur**, aucune côté client. Une entrée peut être héritée d’une même dépendance ; ce n’est pas un audit applicatif. Évaluer ces mises à jour avant la sortie commerciale, sans imposer une mise à niveau forcée.
+
+## 1. Accès, mise en route et modules
+
+| État | Fonction | Critère à constater / preuve |
+| --- | --- | --- |
+| Pilote | Version et accès privé | `/pilot-health` indique le SHA attendu et `pilot-fictif`. Sans connexion : caisse redirigée, API produits refusée, page d’accès disponible. |
+| Test local | Landing, connexion et inscription | Centrage du logo et du titre, choix et navigation mobile, erreur de connexion lisible. Captures et scénarios Chromium. |
+| Test local | Onboarding | Nouveau commerce sans activation automatique ; guide masquable et restaurable ; première vente met à jour sa progression. |
+| Test local | Catalogue des modules | Modules optionnels masqués par défaut ; activation explicite et dépendance obligatoire ; blocage de la désactivation si un module en dépend. Droits du propriétaire et isolation contrôlés côté API. |
+| Test local | Permissions et sessions | Un employé ne peut pas augmenter ses droits ; la révocation d’une autre session ne ferme pas la session courante. PostgreSQL et parcours Chromium ciblés. |
+| À valider | Connexion externe | En préproduction isolée : inscription, codes réellement reçus, mot de passe oublié, second facteur puis révocation depuis Android et un navigateur de bureau. Séparer les fonctions testées localement et celles dépendantes du fournisseur. |
+| À valider | Cohérence sur toutes les pages | Vérifier FR/EN et clair/sombre ; champs, modales d’ajout et d’édition, confirmations, icônes, textes et transitions. Les tests existants ne couvrent qu’un échantillon ; aucun feu vert global pour les chaînes du scanner ou toutes les pages. |
+
+## 2. Produits, stock et caisse
+
+| État | Fonction | Critère à constater / preuve |
+| --- | --- | --- |
+| Test local | Cartes et recherche POS | Nom du produit lisible de 320 à 1 280 px, recherche RAM/CPU/GPU et code exact, aucun ajout d’un produit inconnu ou en rupture. |
+| Test local | Variantes et références | Choix complet obligatoire ; modification du panier sans perdre la quantité ; famille commune, SKU/prix/stock distincts. Une valeur obsolète ne modifie pas le stock. |
+| Test local | Entrepôts et affectation | Catalogue et caisse limités à l’affectation ; un chargement incohérent ne permet pas d’encaisser. Un transfert conserve le stock global. |
+| Test local | Achats, inventaire, séries et lots | Une réception met à jour le stock une seule fois ; comptage et séries validés ; lots expirés exclus du stock vendable selon la règle applicative. |
+| Test local | Encaissement CDF/USD | Monnaie affichée puis imprimée ; montant insuffisant bloqué ; montant saisi oublié après la vente. PostgreSQL vérifie encaissement net et absence de sortie de stock refusée. Règlement dans la devise du panier. |
+| Test local | Coupure réseau | Aucune vente hors connexion. Après réponse perdue : vérification en lecture seule, une seule sortie de stock et pas de seconde vente automatique. |
+| Test local | Remboursement et clôture | Achat → vente CDF/USD → remboursement → clôture → journal. Montants et stocks rapprochés sur base fictive ; une seconde demande ne rembourse pas deux fois. |
+| Test local | Péremption | Délais 7/14/30, étiquette distincte pour aujourd’hui, et liens vers le filtre exact. Déclenchement manuel possible sur le pilote ; automatisation non vérifiée sur un hébergement réel. |
+| À valider | Android, scanner et imprimante | Utiliser [la recette POS](POS-REHEARSAL.md). Tester caméra, lecteur USB, zéro initial et tickets 58/80 mm sur matériel réel. Inspecter débords et contraste. Ne pas encaisser pour le seul test matériel. |
+| À valider | Vente complète sur le pilote | Avec deux boutiques fictives, contrôler la séparation des accès et jouer le circuit complet jusqu’à la clôture. Joindre preuves avant/après puis vérifier l’absence de double opération. |
+
+## 3. Commerce, finance et équipe
+
+| État | Fonction | Critère à constater / preuve |
+| --- | --- | --- |
+| Test local | Clients, CRM et support | Affectations et dossiers limités à la boutique, historique et actions tracés. Vérifier ensuite les rôles dans les écrans réels. |
+| Test local | Créances et échéances | Vente à crédit, acompte et règlement partiel : solde exact, comptabilisation unique et devise enregistrée. |
+| Test local | Budgets et approbations | Seuils mensuels/annuels, séparation demandeur–approbateur, paiement unique. |
+| Test local | Comptabilité, trésorerie et direction | Journal rapproché, périodes verrouillées respectées, virements sans revenu fictif, consolidation limitée à la boutique. |
+| Test local | RH, absences et paie | Corrections tracées, congés isolés par entreprise, avance et paie sans double décaissement. La justesse légale des règles de paie n’est pas certifiée. |
+| Test local | Devis, factures, vente et Excel historique | Le document garde les caractéristiques et le taux de la vente. Une conversion historique inconnue reste vide dans Excel ; aucun taux improvisé. |
+| Test local | Statistiques et exports ciblés | Mobile à 320/360/412 et bureau ; PDF de statistiques avec identité une seule fois et Excel lisible. Conversion fictive 8 125 CDF → 3,25 USD. |
+| À valider | Bibliothèque complète de modèles | Vérifier, pour chaque rapport, PDF/Excel, en-tête sans doublon, dates, totaux, devise et impression multi-page. Validation des mentions et numéros par le responsable avant facturation réelle. |
+| À valider | Import produit et données historiques | Vérifier modèle, aperçu et rejets sur un fichier fictif, puis vérifier que les produits existants demeurent intacts. Pas d’import sur la base commerciale sans procédure approuvée. |
+| À valider | Abonnement réel | Le règlement manuel et les limites sont couverts localement ; aucun paiement en ligne ou renouvellement réel n’est validé. |
+
+## 4. Assistant et sauvegardes
+
+| État | Fonction | Critère à constater / preuve |
+| --- | --- | --- |
+| Test local | Assistant contextuel | Bulle visible même si le module est éteint, activation explicite ; requêtes autorisées par boutique et au périmètre du rôle. Aucun accès à une autre boutique. |
+| Test local | Confirmation d’action sensible | Aperçu sans écriture et action ciblée avec vérification testés côté serveur. Ne pas extrapoler ce résultat à toutes les modifications ou suppressions. |
+| À valider | Assistant avec fournisseur réel | Sur données fictives, vérifier la fraîcheur d’un chiffre après une vente et le refus sur une action non autorisée. Pas de secrets ni de données réelles dans l’essai. |
+| Test local | Sauvegardes et restauration isolée | Archive vérifiée par empreinte, séparation des entreprises et tests de reprise. Planification et référence vérifiables en local ; ne pas confondre archive de boutique et sauvegarde complète de la base. |
+| À valider | Reprise R2 + Firebase | Déposer une sauvegarde fictive dans deux stockages privés distincts en préproduction ; relire chaque copie indépendamment, vérifier empreinte et restaurer sur base isolée. Fonction désactivée sur le pilote Render. |
+
+## 5. Conditions de passage à une mise en service
+
+- [ ] **Qualification du commit exact.** Aucun run GitHub Actions n’était attaché au SHA du pilote lors de la vérification. Joindre les contrôles du candidat commercial (dont dépendances et restauration) ; « aucun résultat » n’est pas « succès ».
+- [ ] **Matériel et circuit réel.** Joindre résultats Android, lecteur, rouleaux 58/80, parcours de la section 2 et preuve de séparation entre entreprises fictives.
+- [ ] **Intégrations et récupération.** Joindre preuves externes authentification, sauvegarde indépendante + restauration et performances de préproduction. Confirmer les limites de la démo gratuite ; ne pas promettre de délai de réponse.
+- [ ] **Approbation et retour arrière.** Valider mentions, décision de déploiement et procédure de rollback pour la version exacte. Ne pas toucher à la production ni aux données réelles pour la recette.
+
+### Journal minimal des preuves
+
+Pour chaque validation : **date · SHA · environnement · rôle · appareil · scénario · attendu · obtenu · lien ou capture**. N’inscrire aucun identifiant de connexion, archive client, code ou clé. Réexécuter les contrôles touchés après une modification applicative ; une correction de documentation ne change pas la version du pilote.
+
+Voir aussi [la procédure générale de qualification](RELEASE_CANDIDATE.md) et [la répétition matérielle et financière](POS-REHEARSAL.md).

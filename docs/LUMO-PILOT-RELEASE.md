@@ -1,5 +1,7 @@
 # LUMO — Candidat pilote commercial
 
+Pour les preuves du pilote actuellement sur Render, voir la [checklist de recette commerciale](RECETTE-COMMERCIALE-LUMO.md). Les notes ci-dessous décrivent le candidat historique et les règles de qualification.
+
 Ce candidat regroupe les correctifs de livraison/sécurité et de TLS de la PR #22 et la vérification de vente après coupure de la PR #25. Il ne modifie pas la branche principale et ne constitue pas un déploiement. La PR #24 corrige séparément l'ancienne branche principale ; ne pas remplacer les fichiers V2 par leurs variantes anciennes.
 
 ## Qualification du même commit
