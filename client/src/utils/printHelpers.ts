@@ -135,9 +135,8 @@ export const writeAndPrint = (printWindow: Window, html: string) => {
   }
 };
 
-export const generateInvoice = (data: any, user: any = null) => {
-  const lang = getPrintLanguage(user);
-  try {
+export const buildInvoiceHtml = (data: any, user: any = null) => {
+    const lang = getPrintLanguage(user);
     const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
     const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
     const rate = Number(data?.tauxChange || getEffectiveRate());
@@ -167,13 +166,6 @@ export const generateInvoice = (data: any, user: any = null) => {
     const altCurrency = invoiceData.currency === 'CDF' ? 'USD' : 'CDF';
     const getAltAmount = (amount: number) => normalizeAmount(amount, invoiceData.currency, altCurrency, rate);
 
-    const printWindow = openPrintWindow(
-      lang,
-      "Le navigateur a bloqué l'ouverture de la facture. Veuillez autoriser les pop-ups pour ce site.",
-      'The browser blocked invoice opening. Please allow pop-ups for this site.',
-    );
-    if (!printWindow) return;
-
     const companyName = esc(invoiceData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(invoiceData.entreprise?.adresse || t(lang, 'Adresse de l\'entreprise', 'Company address'));
     const companyPhone = esc(invoiceData.entreprise?.telephone || t(lang, 'Téléphone non défini', 'Phone not set'));
@@ -183,9 +175,10 @@ export const generateInvoice = (data: any, user: any = null) => {
     const total = Number(invoiceData.montantTotal || invoiceData.total || 0);
     const refunded = isRefundedSale(invoiceData);
 
-    const html = `
-      <html>
+    return `<!doctype html>
+      <html lang="${lang}">
         <head>
+          <meta charset="utf-8">
           <title>${t(lang, 'Facture', 'Invoice')} #${invoiceNumber}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
@@ -210,8 +203,8 @@ export const generateInvoice = (data: any, user: any = null) => {
           <div class="invoice-box">
             <div class="header">
               <div>
-                 ${invoiceData.entreprise?.logo ? `<img src="${esc(invoiceData.entreprise.logo)}" alt="Logo" style="height: 60px; object-fit: contain; margin-bottom: 12px; display: block;">` : `<div class="logo">${companyName}</div>`}
-                 <div style="font-weight: 800; font-size: 16px;">${companyName}</div>
+                 ${invoiceData.entreprise?.logo ? `<img src="${esc(invoiceData.entreprise.logo)}" alt="Logo" style="height: 60px; object-fit: contain; margin-bottom: 12px; display: block;">` : ''}
+                 <div class="logo">${companyName}</div>
                  <p style="color: #64748b; margin-top: 4px;">${companyAddress}</p>
                  <p style="color: #64748b;">${companyPhone}</p>
               </div>
@@ -303,10 +296,16 @@ export const generateInvoice = (data: any, user: any = null) => {
       </html>
     `;
 
-    writeAndPrint(printWindow, html);
-  } catch (error) {
-    console.error('Invoice generation error:', error);
-    alert(t(lang, 'Une erreur est survenue lors de la génération de la facture.', 'An error occurred while generating the invoice.'));
+};
+export const generateInvoice = (data: any, user: any = null) => {
+  const lang=getPrintLanguage(user);
+  try {
+    const html=buildInvoiceHtml(data,user);
+    const target=openPrintWindow(lang,'Le navigateur ne peut pas ouvrir la facture.','The browser cannot open the invoice.');
+    if(target)writeAndPrint(target,html);
+  } catch(error) {
+    console.error('Invoice generation error:',error);
+    alert(t(lang,'Impossible de préparer la facture.','Unable to prepare the invoice.'));
   }
 };
 
@@ -393,8 +392,8 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
         </head>
         <body>
           <div class="header text-center">
-            ${ticketData.entreprise?.logo ? `<img src="${esc(ticketData.entreprise.logo)}" alt="Logo" style="height: 40px; object-fit: contain; margin-bottom: 4mm;">` : `<div class="logo">${companyName}</div>`}
-            ${ticketData.entreprise?.logo ? `<div style="font-weight: bold; font-size: 14px;">${companyName}</div>` : ''}
+            ${ticketData.entreprise?.logo ? `<img src="${esc(ticketData.entreprise.logo)}" alt="Logo" style="height: 40px; object-fit: contain; margin-bottom: 4mm;">` : ''}
+            <div class="logo">${companyName}</div>
             <div>${companyAddress}</div>
             <div>${companyPhone ? `${t(lang, 'Tel', 'Tel')}: ${companyPhone}` : ''}</div>
             <div class="separator"></div>
@@ -448,7 +447,7 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
 
           <div class="footer text-center">
             <p>${t(lang, 'Merci de votre visite !', 'Thank you for your visit!')}</p>
-            <p>${t(lang, 'A bientôt', 'See you soon')}</p>
+            <p>${t(lang, 'À bientôt', 'See you soon')}</p>
             <div style="margin-top: 5mm;">${t(lang, 'Logiciel LUMO Pro', 'LUMO Pro Software')}</div>
           </div>
 

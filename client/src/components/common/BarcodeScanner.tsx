@@ -18,13 +18,13 @@ interface BarcodeScannerProps {
 
 const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) => {
     const { t } = useTranslation();
+    const headingId=React.useId(),manualId=React.useId();
     const videoRef = useRef<HTMLVideoElement>(null);
     const readerRef = useRef<BrowserMultiFormatReader | null>(null);
     const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
     const [selectedCamera, setSelectedCamera] = useState<string>('');
     const [status, setStatus] = useState<'idle' | 'loading' | 'scanning' | 'error' | 'success'>('loading');
     const [errorMsg, setErrorMsg] = useState('');
-    const [lastCode, setLastCode] = useState('');
     const [manualCode, setManualCode] = useState('');
     const [tab, setTab] = useState<'camera' | 'usb' | 'manual'>('camera');
     const [usbBuffer, setUsbBuffer] = useState('');
@@ -34,6 +34,11 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
     const initCamera = useCallback(async () => {
         setStatus('loading');
         setErrorMsg('');
+        if (!navigator.mediaDevices?.getUserMedia || !navigator.mediaDevices.enumerateDevices) {
+            setStatus('error');
+            setErrorMsg(t('scannerCameraUnavailable'));
+            return;
+        }
 
         try {
             // Nettoyage préalable
@@ -84,7 +89,6 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                     if (result && !cooldownRef.current) {
                         const code = result.getText();
                         cooldownRef.current = true;
-                        setLastCode(code);
                         setStatus('success');
 
                         // Petit délai visuel avant de fermer
@@ -113,8 +117,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                 setErrorMsg(t('cameraPermissionDenied'));
             } else if (err.name === 'NotReadableError') {
                 setErrorMsg(t('cameraInUse'));
+            } else if (err.name === 'NotFoundError') {
+                setErrorMsg(t('noCameraFound'));
             } else {
-                setErrorMsg(t('scannerSystemError').replace('{message}', err.message || t('scannerStartError')));
+                setErrorMsg(t('scannerStartError'));
             }
         }
     }, [selectedCamera, onDetected, t]);
@@ -153,7 +159,6 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
             if (e.key === 'Enter') {
                 if (buffer.length >= 3) {
                     const finalCode = buffer.trim();
-                    setLastCode(finalCode);
                     setStatus('success');
                     setTimeout(() => onDetected(finalCode), 600);
                 }
@@ -190,17 +195,21 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                 position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, 
                 background: 'rgba(0,0,0,0.95)', backdropFilter: 'blur(20px)', 
                 display: 'flex', alignItems: 'center', justifyContent: 'center', 
-                zIndex: 9999, padding: '20px' 
+                zIndex: 9999, padding: '12px', overflowY: 'auto'
             }}
             onClick={(e) => e.target === e.currentTarget && onClose()}
         >
             <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={headingId}
+                onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();onClose()}}}
                 initial={{ scale: 0.9, opacity: 0, y: 20 }}
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={{ scale: 0.9, opacity: 0 }}
                 style={{ 
                     background: 'var(--bg-card)', border: '1px solid var(--border)', 
-                    borderRadius: '32px', padding: '32px', width: '100%', 
+                    borderRadius: '24px', padding: 'clamp(14px, 4vw, 28px)', width: '100%', maxHeight:'calc(100dvh - 24px)', overflowY:'auto', boxSizing:'border-box',
                     maxWidth: '480px', position: 'relative', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)'
                 }}
             >
@@ -211,11 +220,11 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                             <Zap size={24} fill="var(--primary)" />
                         </div>
                         <div>
-                            <h2 style={{ fontWeight: 900, fontSize: '1.3rem', margin: 0 }}>{t('productScan')}</h2>
+                            <h2 id={headingId} style={{ fontWeight: 900, fontSize: '1.3rem', margin: 0 }}>{t('productScan')}</h2>
                             <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>{t('realCameraUsb')}</p>
                         </div>
                     </div>
-                    <button onClick={onClose} style={{ background: 'var(--bg-main)', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '10px', borderRadius: '12px' }}>
+                    <button type="button" aria-label={t('close')} onClick={onClose} style={{ background: 'var(--bg-main)', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '10px', borderRadius: '12px' }}>
                         <X size={20} />
                     </button>
                 </div>
@@ -228,17 +237,19 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                         { id: 'manual', label: t('manualMode'), icon: Keyboard }
                     ].map((m) => (
                         <button 
-                            key={m.id} 
+                            key={m.id}
+                            type="button"
+                            aria-pressed={tab===m.id}
                             onClick={() => setTab(m.id as any)} 
                             style={{ 
-                                flex: 1, padding: '12px', borderRadius: '12px', border: 'none', cursor: 'pointer',
+                                flex: 1, minWidth: 0, minHeight: 44, padding: '8px 4px', borderRadius: '12px', border: 'none', cursor: 'pointer',
                                 fontWeight: 800, fontSize: '0.85rem', transition: 'all 0.2s',
                                 background: tab === m.id ? 'var(--primary)' : 'transparent',
                                 color: tab === m.id ? 'white' : 'var(--text-muted)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px'
+                                display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap:'wrap', gap: '4px'
                             }}
                         >
-                            <m.icon size={16} />
+                            <m.icon size={16} aria-hidden="true" />
                             {m.label}
                         </button>
                     ))}
@@ -277,12 +288,12 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                             <div style={{ marginTop: '16px', padding: '16px', borderRadius: '16px', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)', textAlign: 'center' }}>
                                 <AlertCircle size={32} color="#ef4444" style={{ margin: '0 auto 12px' }} />
                                 <p style={{ color: 'var(--danger)', fontSize: '0.85rem', fontWeight: 700, margin: 0 }}>{errorMsg}</p>
-                                <button onClick={initCamera} style={{ marginTop: '12px', padding: '8px 20px', borderRadius: '10px', border: 'none', background: 'var(--danger)', color: 'white', fontWeight: 800, cursor: 'pointer' }}>{t('retry')}</button>
+                                <button onClick={initCamera} style={{ marginTop: '12px', padding: '8px 20px', borderRadius: '10px', border: 'none', background: 'var(--danger)', color: 'white', fontWeight: 800, cursor: 'pointer' }}>{t('retryScanner')}</button>
                             </div>
                         )}
 
                         {cameras.length > 1 && status !== 'error' && (
-                            <button onClick={switchCamera} style={{ position: 'absolute', bottom: '16px', right: '16px', padding: '12px', borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.2)', color: 'white', backdropFilter: 'blur(10px)', cursor: 'pointer' }}>
+                            <button type="button" aria-label={t('switchScannerCamera')} onClick={switchCamera} style={{ position: 'absolute', bottom: '16px', right: '16px', padding: '12px', borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.2)', color: 'white', backdropFilter: 'blur(10px)', cursor: 'pointer' }}>
                                 <SwitchCamera size={20} />
                             </button>
                         )}
@@ -298,7 +309,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                         <h3 style={{ fontWeight: 800, margin: '0 0 12px' }}>{t('usbScannerReady')}</h3>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '24px' }}>{t('usbScannerInstruction')}</p>
                         
-                        <input id="usb-trap" autoFocus readOnly value={usbBuffer} style={{ width: '100%', padding: '16px', borderRadius: '16px', border: '2px dashed var(--border)', background: 'var(--bg-main)', color: 'var(--primary)', fontSize: '1.2rem', fontWeight: 900, textAlign: 'center', outline: 'none' }} placeholder={t('waitingForScan')} />
+                        <input id="usb-trap" aria-label={t('waitingForScan')} autoFocus readOnly value={usbBuffer} style={{ width: '100%', padding: '16px', borderRadius: '16px', border: '2px dashed var(--border)', background: 'var(--bg-main)', color: 'var(--primary)', fontSize: '1.2rem', fontWeight: 900, textAlign: 'center', outline: 'none' }} placeholder={t('waitingForScan')} />
                     </div>
                 )}
 
@@ -306,8 +317,9 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                 {tab === 'manual' && (
                     <form onSubmit={handleManualSubmit} style={{ padding: '10px 0' }}>
                         <div style={{ marginBottom: '24px' }}>
-                            <label style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', display: 'block', marginBottom: '8px', textTransform: 'uppercase' }}>{t('barcodeSKU')}</label>
+                            <label htmlFor={manualId} style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', display: 'block', marginBottom: '8px', textTransform: 'uppercase' }}>{t('barcodeSKU')}</label>
                             <input 
+                                id={manualId}
                                 autoFocus
                                 type="text" 
                                 value={manualCode} 
@@ -316,7 +328,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                                 style={{ width: '100%', padding: '16px', borderRadius: '16px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.1rem', fontWeight: 700, outline: 'none' }}
                             />
                         </div>
-                        <button type="submit" disabled={manualCode.length < 3} style={{ width: '100%', padding: '16px', borderRadius: '16px', border: 'none', background: 'var(--primary)', color: 'white', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', opacity: manualCode.length < 3 ? 0.5 : 1 }}>
+                        <button type="submit" disabled={manualCode.trim().length < 3} style={{ width: '100%', padding: '16px', borderRadius: '16px', border: 'none', background: 'var(--primary)', color: 'white', fontWeight: 900, fontSize: '1rem', cursor: 'pointer', opacity: manualCode.trim().length < 3 ? 0.5 : 1 }}>
                             {t('searchProductButton')}
                         </button>
                     </form>

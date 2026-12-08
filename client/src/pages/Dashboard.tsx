@@ -9,7 +9,7 @@ import {PageSkeleton} from '../design-system/PageSkeleton';
 import {LoadFailure} from '../design-system/LoadFailure';
 import DashboardCharts from '../components/dashboard/DashboardCharts';
 import AISuggestions from '../components/dashboard/AISuggestions';
-import AIChat from '../components/dashboard/AIChat';
+import AssistantAccess from '../components/dashboard/AssistantAccess';
 import './dashboard-commercial.css';
 import {moduleEnabled,workspaceRoutes} from '../design-system/workspaceModulePreferences';
 const fmt=(v:any,c?:string)=>v===undefined||v===null||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('fr-FR',{maximumFractionDigits:c==='CDF'?0:2})+(c?' '+c:'');
@@ -44,6 +44,6 @@ export default function Dashboard(){
  <Panel title={tr('Produits — classement par CA','Products ranked by revenue')} sub={tr('Classement historique par CA converti · quantités affichées','Historical converted-revenue ranking · units displayed')} action={moduleEnabled(user?.workspaceModules,'analytics')?<Link to="/stats" className="dc-textlink">{tr('Analyses','Analytics')}<ArrowRight size={14}/></Link>:undefined}>{extraError?<LoadFailure onRetry={()=>setVersion(v=>v+1)}/>:top.length?<div className="dc-list">{top.map((v,i)=><div key={i}><span className="dc-icon">{i+1}</span><span><strong>{v.nom||tr('Produit','Product')}</strong></span><strong>{fmt(v.quantite)} {tr('unités','units')}</strong></div>)}</div>:<p className="dc-empty">{tr('Aucune donnée disponible.','No data available.')}</p>}</Panel></div>
  <div className="dc-grid"><Panel title={tr('Taux de change configuré','Configured exchange rate')} sub={tr('Conversion indicative, sans taux inventé.','Indicative conversion; no assumed rate.')} action={<Link className="dc-textlink" to="/settings"><Settings size={15}/>{tr('Paramètres','Settings')}</Link>}>{validRate?<div className="dc-converter"><strong>1 USD = {fmt(rate,'CDF')}</strong><label>{tr('Montant','Amount')}<input type="number" min={0} value={amount} onChange={e=>setAmount(e.target.value)}/></label><button className="dc-btn" onClick={()=>setDirection(d=>d==='CDF'?'USD':'CDF')}><ArrowLeftRight size={17}/>{direction} → {direction==='CDF'?'USD':'CDF'}</button><output>{amount!==''&&Number(amount)>=0?fmt(direction==='CDF'?Number(amount)/rate:Number(amount)*rate,direction==='CDF'?'USD':'CDF'):'—'}</output></div>:<p className="dc-empty">{tr('Configurez un taux de change valide.','Configure a valid exchange rate.')}</p>}</Panel><Panel title={tr('Chiffres opérationnels','Operational figures')}><div className="dc-mini">{[[tr('Produits','Products'),fmt(s?.totalProducts)],[tr('Ventes historiques','Historical sales'),fmt(s?.totalSales)],[tr('Panier moyen','Average order'),mon('averageOrderValue')],[tr('Ventes terminées','Completed sales'),mon('completedRevenue')]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div><div className="dc-panel-foot"><Link className="dc-textlink" to="/executive">{tr('Rapport comptable et export Excel','Journal report and Excel export')}<ArrowRight size={15}/></Link></div></Panel></div>
  </>}
- {enabledModules.includes('ai')&&<AISuggestions/>}{enabledModules.includes('ai')&&<AIChat/>}</>}
+ {enabledModules.includes('ai')&&import.meta.env.VITE_LUMO_PILOT!=='1'&&<AISuggestions/>}<AssistantAccess enabled={enabledModules.includes('ai')}/></>}
  </section>
 }

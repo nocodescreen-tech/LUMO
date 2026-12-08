@@ -12,7 +12,7 @@ import {toast} from 'sonner';
 import './superadmin.css';
 const base='/notifications';
 const priorities:Record<string,string>={INFO:'Information',SUCCESS:'Confirmation',WARNING:'Attention',ERROR:'Prioritaire'};
-const paths=new Set(['/inventory','/expense-approvals','/budgets','/receivables','/leave','/access-governance']);
+const paths=new Set(['/inventory','/inventory?tab=lots','/expense-approvals','/budgets','/receivables','/leave','/access-governance']);
 const error=(e:any)=>e.response?.data?.message||e.message||'Opération impossible';
 type Notice={id:number;titre:string;contenu:string;type:string;category?:string;targetPath?:string;lu:boolean;createdAt:string};
 export default function NotificationCenter(){

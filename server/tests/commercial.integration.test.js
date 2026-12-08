@@ -889,6 +889,32 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await request(app).delete('/notifications/'+row.id).set('Authorization','Bearer '+ta)).status).toBe(200);
   expect((await post('/notifications/test',{})).body.data).toEqual({created:false,available:false});
  });
+ test('automated expiry alerts identify dated lots still in stock, respect ownership and do not duplicate',async()=>{
+  const {InventoryLot,Notification}=require('../models'),service=require('../utils/notificationService');
+  const cron=require('../cron/notificationCron');
+  expect(cron.scheduleMode({NODE_ENV:'production'})).toBe('expiry');
+  expect(cron.scheduleMode({NODE_ENV:'production',LUMO_ALERT_CRON:'false'})).toBeNull();
+  expect(cron.scheduleMode({NODE_ENV:'production',LUMO_ALERT_CRON:'true'})).toBe('all');
+  const account=await User.create({nom:'Alert owner',email:'dated-lots-owner@example.com',motDePasse:'TestOnlyPassword123!',
+   role:'admin',isVerified:true,isAdminValidated:true,entreprise:{nom:'Alert test',devise:'CDF'},preferences:{exchangeRate:2500}});
+  const item=await Product.create({nom:'Jus de gingembre',prix:1000,prixAchat:500,devise:'CDF',stock:9,userId:account.id});
+  const date='2099-06-10';
+  await InventoryLot.bulkCreate([
+   ['JUS-EXPIRED','2099-06-09',3],['JUS-TODAY','2099-06-10',2],['JUS-NEAR','2099-06-16',1],
+   ['JUS-EMPTY','2099-06-09',0],['JUS-FAR','2099-07-16',1],['JUS-UNKNOWN',null,1],
+  ].map(([code,expiresOn,quantity])=>({code,expiresOn,quantity,userId:account.id,productId:item.id,locationKey:0})));
+  await InventoryLot.create({code:'OTHER-BUSINESS',expiresOn:'2099-06-09',quantity:1,userId:b.id,productId:pb.id,locationKey:0});
+  const first=await service.scanExpiry(account.id,{date});
+  expect(first).toEqual({created:3});expect(await service.scanExpiry(account.id,{date})).toEqual({created:0});
+  const notices=await Notification.findAll({where:{userId:account.id,category:'EXPIRY'}});
+  expect(notices).toHaveLength(3);
+  expect(notices.map(x=>x.contenu).join(' ')).toContain('Jus de gingembre');
+  expect(notices.map(x=>x.contenu).join(' ')).not.toMatch(/JUS-EMPTY|JUS-FAR|JUS-UNKNOWN|OTHER-BUSINESS/);
+  expect(notices.find(x=>x.contenu.includes('JUS-TODAY'))).toMatchObject({type:'ERROR',titre:'Lots qui expirent aujourd’hui',targetPath:'/inventory?tab=lots'});
+  expect(notices.find(x=>x.contenu.includes('JUS-NEAR'))?.type).toBe('WARNING');
+  await service.preferences(account.id,['EXPIRY']);
+  expect(await service.scanExpiry(account.id,{date:'2099-06-11'})).toEqual({created:0});
+ });
  test('CRM assignment, versioning and financial targets use tenant-scoped journal data',async()=>{
  const {Opportunity,OpportunityEvent,SalesTarget}=require('../models'),url='/workspace/crm';
  const make=async(email,sid)=>{const u=await User.create({nom:email,email,motDePasse:'TestOnlyPassword123!',role:'vendeur',parentId:a.id,isVerified:true,isAdminValidated:true,permissions:['crm.manage'],activeSessions:[{sessionId:sid}]});return {u,token:generateToken(u.id,sid).accessToken}};

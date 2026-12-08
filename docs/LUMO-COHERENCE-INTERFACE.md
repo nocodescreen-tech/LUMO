@@ -36,3 +36,18 @@ Nouveaux espaces : les modules optionnels sont désactivés lors de la création
 - La Vue d’ensemble du propriétaire guide les nouveaux espaces vers la devise, le catalogue et le point de vente. Le guide marque un catalogue existant après lecture réelle des chiffres. Il disparaît après une première vente comptée dans le rapport et peut être masqué ou réaffiché sur cet appareil. Un échec de chargement ne transforme pas des données inconnues en « zéro ».
 - Modules sans option active : aide au choix, sans activation automatique. Caisse et POS : information conditionnelle sur le fonds, l’emplacement et le stock. Documents : aide au premier devis, ou lien vers les ventes enregistrées. Inventaire : succursale avant entrepôt. Trésorerie : premier compte à solde nul. Budgets et RH : aide quand le registre n’a pas encore de centre ou de collaborateur.
 - Chaque action ouvre la page ou le formulaire déjà utilisé par le métier. Aucun guide ne verse de fonds, ne crée une vente ou n’accorde de permission.
+
+## Scanner, impression et alertes de péremption
+
+- Les trois modes du scanner sont libellés en français et en anglais. La saisie conserve les zéros en tête du code. Tester caméra et lecteur physique séparément.
+- Le nom et les coordonnées de la boutique sont affichés dans l’en-tête, sans second bloc dans le pied des rapports PDF. Le logo reste affiché lorsqu’il est configuré.
+- Saisir la date au niveau du **lot** dans Inventaire. Le propriétaire reçoit les alertes internes pour les lots avec stock restant : périmés, expirant aujourd’hui, ou à échéance dans les 30 jours. Les notifications nomment les lots et ouvrent l’onglet Lots. La répétition d’un contrôle ne recrée pas le même avis du jour.
+- En production, le serveur en fonctionnement planifie les alertes de péremption par défaut. `LUMO_ALERT_CRON=true` planifie aussi les autres alertes, `false` coupe cette planification. Le pilote Render garde le contrôle à l’ouverture de l’application et ne promet pas d’alerte en arrière-plan quand il dort. Aucun e-mail, SMS ou push externe.
+- La bulle de l’assistant est visible sur la Vue d’ensemble du propriétaire. En mode démo elle explique la restriction et n’appelle pas de fournisseur. Hors démo, si le module est désactivé, elle renvoie vers son réglage.
+- L’assistant permet de remettre une ancienne question dans le brouillon sans modifier la conversation passée. L’effacement de l’historique LUMO demande une confirmation dans une modale dédiée. Cela n’efface pas les données éventuellement conservées par un fournisseur externe. Les versements déjà enregistrés restent dans leur historique ; LUMO n’affiche pas de fausse action de suppression.
+
+### Règles des modales de gestion
+
+- Addition et modification ouvrent un formulaire lorsque la ressource les accepte. Afficher uniquement les actions autorisées et demander confirmation pour toute suppression réelle.
+- Les confirmations partagées restent ouvertes pendant une écriture, bloquent une seconde soumission et laissent la possibilité de réessayer si l’action échoue.
+- Les journaux, rapports, écritures et versements ne sont pas des registres à supprimer. Utiliser les procédures prévues (annulation tracée, remboursement, rapprochement ou archivage) et conserver les historiques.

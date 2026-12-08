@@ -99,7 +99,7 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
-  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
   if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
   if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
@@ -501,6 +501,32 @@ try{
  await evaluate(`document.querySelector('[data-setup=pos-cash-unavailable] button').click()`);
  await wait(()=>evaluate(`!document.querySelector('[data-setup=pos-cash-unavailable]')&&document.body.innerText.includes('Caisse ouverte')`));
  results.push({route:'/pos',width:412,checks:'failed cash lookup remains unknown; retry restores open state'});
+ modulePlan={...modulePlan,enabled:[...new Set([...modulePlan.enabled,'barcode','pos'])]};
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`!!document.querySelector('button[title="Scanner un code-barres"]') && !!document.querySelector('.lumo-pos-product')`));
+ await evaluate(`document.querySelector('button[title="Scanner un code-barres"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('[role=dialog] h2')?.textContent==='Scanner un produit'`));
+ if(!await clickText('Lecteur USB'))throw Error('USB mode label missing');
+ await wait(()=>evaluate(`!!document.querySelector('#usb-trap')`));
+ if(!await clickText('Saisie'))throw Error('Manual mode label missing');
+ await wait(()=>evaluate(`!!document.querySelector('[role=dialog] input[type=text]')`));
+ if(await evaluate(`/productScan|realCameraUsb|cameraMode|usbMode|manualMode|scannerTip/.test(document.querySelector('[role=dialog]').innerText)||document.documentElement.scrollWidth>innerWidth+2`))throw Error('Untranslated scanner labels or mobile overflow');
+ await evaluate(`(() => {
+  const input=document.querySelector('[role=dialog] input[type=text]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'00123');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ if(!await clickText('Rechercher le produit'))throw Error('Manual code submission missing');
+ await wait(()=>evaluate(`!document.querySelector('[role=dialog]')&&document.querySelector('#lumo-pos-cart')?.innerText.includes('Article de recette')`));
+ results.push({route:'/pos',width:412,checks:'French scanner labels in USB and manual modes; leading-zero code matched without camera'});
+ role='admin';
+ modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`!!document.querySelector('button[aria-label="Assistant LUMO"]')`));
+ await evaluate(`document.querySelector('button[aria-label="Assistant LUMO"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ai-access-copy')?.textContent.includes('module Assistant IA est désactivé') &&
+   document.querySelector('.lumo-ai-access-copy a')?.getAttribute('href')==='/settings#modules'`));
+ results.push({route:'/',width:412,checks:'assistant bubble is visible with module disabled and links to activation; no provider call'});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{

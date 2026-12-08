@@ -1,3 +1,4 @@
+import {useSearchParams} from 'react-router-dom';
 import SetupGuide from '../components/setup/SetupGuide';
 import './inventory-commercial.css';
 import React,{useEffect,useState} from 'react';
@@ -17,14 +18,16 @@ type Product={id:number;nom:string;stock:number;unallocated:number;balances:{war
 const error=(e:any)=>e.response?.data?.message||e.message||'Opération impossible';
 const emptyTransfer={from:'',to:'',quantity:'1',reason:''};
 export default function InventoryEnterprise(){
- const [tab,setTab]=useState<'stock'|'locations'|'history'|'counts'|'lots'|'serials'>('stock'),[data,setData]=useState<any>(null),[context,setContext]=useState<any>(null),[branches,setBranches]=useState<Location[]>([]),[warehouses,setWarehouses]=useState<Location[]>([]),[page,setPage]=useState(1),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[version,setVersion]=useState(0),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[busy,setBusy]=useState(false);
+ const [params,setParams]=useSearchParams(),lotsLink=params.get('tab')==='lots';
+ const [tab,setTab]=useState<'stock'|'locations'|'history'|'counts'|'lots'|'serials'>(lotsLink?'lots':'stock'),[data,setData]=useState<any>(null),[context,setContext]=useState<any>(null),[branches,setBranches]=useState<Location[]>([]),[warehouses,setWarehouses]=useState<Location[]>([]),[page,setPage]=useState(1),[query,setQuery]=useState(''),[search,setSearch]=useState(''),[version,setVersion]=useState(0),[loading,setLoading]=useState(true),[failed,setFailed]=useState(false),[busy,setBusy]=useState(false);
  const [selected,setSelected]=useState<Product|null>(null),[transfer,setTransfer]=useState(emptyTransfer),[create,setCreate]=useState<'branch'|'warehouse'|null>(null),[draft,setDraft]=useState({name:'',code:'',branchId:''});
  const refresh=()=>setVersion(v=>v+1);
+ useEffect(()=>{if(lotsLink){setTab('lots');setPage(1);setQuery('');setSearch('')}},[lotsLink]);
  useEffect(()=>{const id=setTimeout(()=>{setSearch(query);setPage(1)},300);return()=>clearTimeout(id)},[query]);
  useEffect(()=>{const ctl=new AbortController();setLoading(true);setFailed(false);
  (async()=>{try{const ctx=await api.get('/workspace/context',{signal:ctl.signal});const [br,wh,rows]=await Promise.all([api.get('/workspace/branches',{signal:ctl.signal}),api.get('/workspace/warehouses',{signal:ctl.signal}),['locations','counts','lots','serials'].includes(tab)?Promise.resolve(null):api.get('/inventory/'+(tab==='stock'?'balances':'transfers'),{params:{page,limit:20,q:search},signal:ctl.signal})]);if(!ctl.signal.aborted){setContext(ctx.data.data);setBranches(br.data.data);setWarehouses(wh.data.data);setData(rows?.data.data||null)}}catch(e){if(!ctl.signal.aborted)setFailed(true)}finally{if(!ctl.signal.aborted)setLoading(false)}})();return()=>ctl.abort()},[tab,page,search,version]);
  const place=(id:number|null)=>id==null?'Non affecté':warehouses.find(w=>w.id===id)?.name||'#'+id;
- const choose=(t:typeof tab)=>{if(t===tab)return;setTab(t);setData(null);setPage(1);setQuery('');setSearch('')};
+ const choose=(t:typeof tab)=>{if(t===tab)return;if(lotsLink&&t!=='lots')setParams({}, {replace:true});setTab(t);setData(null);setPage(1);setQuery('');setSearch('')};
  const openTransfer=(p:Product)=>{setSelected(p);setTransfer(emptyTransfer)};
  const quantity=selected?(transfer.from===''?selected.unallocated:selected.balances.find(b=>b.warehouseId===Number(transfer.from))?.quantity||0):0;
  const move=async(e:React.FormEvent)=>{e.preventDefault();if(busy||!selected)return;setBusy(true);try{await postFinancial('/inventory/transfers',{productId:selected.id,fromWarehouseId:transfer.from?Number(transfer.from):null,toWarehouseId:transfer.to?Number(transfer.to):null,quantity:Number(transfer.quantity),reason:transfer.reason},'inventory.transfer');toast.success('Transfert enregistré');setSelected(null);refresh()}catch(e){toast.error(error(e))}finally{setBusy(false)}};
