@@ -50,4 +50,4 @@ const uploadBackup = async (filePath, fileName, ownerId) => {
     }
 };
 
-module.exports = { uploadBackup };
+module.exports = { uploadBackup, storageReady: () => !!bucket };

@@ -39,7 +39,7 @@ function readConfig(env) {
   const secrets = [env.JWT_SECRET, env.LUMO_PILOT_GATE_PASSWORD, env.LUMO_PILOT_ACCOUNT_PASSWORD];
   if (secrets.some(v => typeof v !== 'string' || Buffer.byteLength(v) < 32 || Buffer.byteLength(v) > 72)
       || new Set(secrets).size !== 3) invalid('PILOT_CONFIG_SECRETS');
-  const forbidden = /^(?:FIREBASE_|CLOUDINARY_|SMTP_|TWILIO_|RESEND_API_KEY$|OPENAI_API_KEY$|DEEPSEEK_API_KEY$|NVIDIA_API_KEY$|SENTRY_DSN$|REDIS_URL$)/;
+  const forbidden = /^(?:FIREBASE_|LUMO_R2_|LUMO_BACKUP_|CLOUDINARY_|SMTP_|TWILIO_|RESEND_API_KEY$|OPENAI_API_KEY$|DEEPSEEK_API_KEY$|NVIDIA_API_KEY$|SENTRY_DSN$|REDIS_URL$)/;
   if (Object.keys(env).some(k => forbidden.test(k) && !!env[k])) invalid('PILOT_CONFIG_PROVIDER');
   return { origin: host.origin, databaseUrl: db.toString(), jwt: secrets[0], gate: secrets[1], password: secrets[2] };
 }
@@ -48,7 +48,8 @@ const digest = value => crypto.createHash('sha256').update(value).digest();
 const same = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
 const signature = (jwt, timestamp) => crypto.createHmac('sha256', jwt).update('lumo-render-pilot:' + timestamp).digest('base64url');
 
-function webPilot(cfg, { api, build, ready }) {
+function webPilot(cfg, { api, build, ready, revision }) {
+  const commit=typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision)?revision:null;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -61,7 +62,7 @@ function webPilot(cfg, { api, build, ready }) {
     next();
   });
   app.get('/pilot-health', async (_req, res) => {
-    try { await ready(); res.json({ ok: true, environment: 'pilot-fictif' }); }
+    try { await ready(); res.json({ ok: true, environment: 'pilot-fictif',...(commit?{commit}:{}) }); }
     catch { res.status(503).json({ ok: false }); }
   });
   const formSign = payload => crypto.createHmac('sha256', cfg.jwt).update('lumo-pilot-form:' + payload).digest('base64url');
@@ -185,7 +186,7 @@ async function start() {
   await initialize(cfg, {sequelize, models, bootstrap});
   // Importing the API does not run the ordinary entrypoint or start cron jobs.
   const api = require('../server');
-  webPilot(cfg, {api, build, ready:()=>sequelize.query('SELECT 1')}).listen(process.env.PORT || 10000, '0.0.0.0', () => {
+  webPilot(cfg, {api, build, ready:()=>sequelize.query('SELECT 1'),revision:process.env.RENDER_GIT_COMMIT}).listen(process.env.PORT || 10000, '0.0.0.0', () => {
     console.log('Pilote LUMO prêt : compte et catalogue fictifs, TLS PostgreSQL vérifié.');
   });
 }

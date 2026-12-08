@@ -153,3 +153,12 @@ test('migrates only the synthetic owner and keeps the original password and iden
   await expect(ensureDemoIdentity(sequelize,User,'synthetic')).rejects.toThrow('pas reconnue');
   expect(owner.update).not.toHaveBeenCalled();
 });
+
+test('health returns a safe deployment revision only; R2 and backup keys remain forbidden',async()=>{
+  const get=revision=>request(webPilot(cfg,{api,build:root,revision,ready:async()=>{}})).get('/pilot-health');
+  const commit='a'.repeat(40);
+  expect((await get(commit)).body).toEqual({ok:true,environment:'pilot-fictif',commit});
+  expect((await get('secret-fixture')).body).toEqual({ok:true,environment:'pilot-fictif'});
+  expect(()=>readConfig({...env,LUMO_R2_SECRET_ACCESS_KEY:'fixture'})).toThrow();
+  expect(()=>readConfig({...env,LUMO_BACKUP_KEY_HEX:'fixture'})).toThrow();
+});
