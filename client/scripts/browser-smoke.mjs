@@ -121,6 +121,15 @@ const server=createServer(async(req,res)=>{
    return send(200,{data:{rows,total:rows.length,unread:rows.length}});
   }
   if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
+  if(role==='admin'&&endpoint==='finance/accounting/accounts')return send(200,{data:{accounts:[{code:'CASH',label:'Caisse'}]}});
+  if(role==='admin'&&endpoint==='finance/accounting/balance')return send(200,{data:{rows:[]}});
+  if(role==='admin'&&endpoint==='finance/journal'){
+   const params=new URL(req.url,'http://127.0.0.1').searchParams,all=params.get('scope')==='all';
+   const item=(id,reference)=>({id,reference,event:'VENTE',createdAt:'2026-12-08T03:00:00Z',debitAccount:'CASH',creditAccount:'REVENUE',amount:25,currency:'CDF'});
+   if(params.get('currency')!=='CDF'&&all)return send(400,{message:'Missing currency filter'});
+   const rows=all?[item(10,'PAGE-COURANTE'),item(5,'HORS-PAGE')]:[item(10,'PAGE-COURANTE')];
+   return send(200,{data:{rows,timezone:'UTC',total:2,...(all?{allRows:true}:{})}});
+  }
   if(endpoint==='sales/export'&&role==='admin'&&req.method==='GET'){
    const rows=[historicalRefundSale,{id:7702,devise:'USD',montantTotal:42,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T11:00:00Z'},{id:7600,devise:'CDF',montantTotal:250,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T02:00:00Z'}];
    return send(200,{data:{rows:rows.map(r=>({id:r.id,devise:r.devise,montantTotal:r.montantTotal,methodePaiement:r.methodePaiement,statut:r.statut,createdAt:r.createdAt,tauxChange:r.tauxChange,lineCount:r.articles?.length??null})),complete:true,total:3,timeZone:'Africa/Kinshasa'}});
@@ -785,6 +794,37 @@ try{
  await evaluate(`document.querySelector('[data-setup=treasury] button').click()`);
  await wait(()=>evaluate(`document.querySelector('.lumo-modal h2')?.textContent==='Nouveau compte financier'`));
  results.push({route:'/#setup',width:412,checks:'new workspace, no auto-enable, hide and restore, first sale removes guide, contextual treasury form'});
+ await call('Page.navigate',{url:origin+'/accounting'});
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Journal')`));
+ if(!await clickText('Journal'))throw Error('Accounting journal missing');
+ await wait(()=>evaluate(`document.body.innerText.includes('PAGE-COURANTE')`));
+ await evaluate(`(()=>{const el=[...document.querySelectorAll('.sa-toolbar select')].find(s=>[...s.options].some(o=>o.value==='CDF'));el.value='CDF';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('[data-accounting-export]')&&!document.querySelector('[data-accounting-export]').disabled&&document.body.innerText.includes('PAGE-COURANTE')`));
+ const pickAccounting=async selector=>{
+  await evaluate(`document.querySelector('[data-accounting-export]').click()`);
+  await wait(()=>evaluate(`!!document.querySelector('${selector}')`));
+ };
+ const bookAccounting=async selector=>{
+  await pickAccounting(selector);
+  const x=await evaluate(`(async()=>{
+   const prev=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;let blob;
+   URL.createObjectURL=function(v){blob=v;return prev.call(URL,v);};
+   HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
+   try {document.querySelector('${selector}').click();for(let i=0;i<50&&!blob;i++)await new Promise(r=>setTimeout(r,100));return blob?btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))):'';}
+   finally{URL.createObjectURL=prev;HTMLAnchorElement.prototype.click=click;}
+  })()`);
+  if(!x)throw Error('Accounting workbook missing');
+  await wait(()=>evaluate(`!document.querySelector('[data-accounting-full-xlsx]')`));
+  const workbook=XLSX.read(Buffer.from(x,'base64'),{type:'buffer'});
+  return XLSX.utils.sheet_to_json(workbook.Sheets.Journal,{header:1,defval:null});
+ };
+ const accountPage=await bookAccounting('[data-accounting-page-xlsx]'),accountFull=await bookAccounting('[data-accounting-full-xlsx]');
+ if(accountPage.some(r=>r.includes('HORS-PAGE'))||!accountFull.some(r=>r.includes('HORS-PAGE')&&r.includes(25)))throw Error('Accounting workbook scope or amount incorrect');
+ await pickAccounting('[data-accounting-full-pdf]');
+ const printed=await evaluate(`(async()=>{document.querySelectorAll('iframe[title=print]').forEach(e=>e.remove());document.querySelector('[data-accounting-full-pdf]').click();for(let i=0;i<40;i++){const frame=document.querySelector('iframe[title=print]');if(frame?.contentDocument?.body?.textContent){const text=frame.contentDocument.body.textContent;frame.remove();return text;}await new Promise(r=>setTimeout(r,50));}return '';})()`);
+ if(!printed.includes('HORS-PAGE')||!printed.includes('Toutes les lignes filtrées')||printed.split('Synthetic company').length!==2)throw Error('Full accounting PDF missing data, scope or unique company header');
+ results.push({route:'/accounting',width:412,checks:'journal full Excel and print include off-page rows with filter intact; page workbook stays scoped',synthetic:true});
+
  role='caissier';
  cashCheckFixtureFailed=true;
  await call('Page.navigate',{url:origin+'/pos'});

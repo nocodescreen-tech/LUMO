@@ -618,6 +618,42 @@ suite('Commercial PostgreSQL integration',()=>{
  const lock=await AccountingLock.findOne({where:{userId:a.id}});await expect(lock.destroy()).rejects.toThrow();
  await expect(JournalEntry.create({userId:a.id,actorId:a.id,event:'TEST_BACKDATE',reference:'blocked',debitAccount:'CASH',creditAccount:'REVENUE',amount:1,currency:'CDF',createdAt:new Date(old+'T12:00:00Z')})).rejects.toThrow();
  });
+ test('accounting exports include the full scoped register without certifying the accounts or truncating',async()=>{
+  const actor=await User.create({nom:'Accounting export',email:'account-export@example.invalid',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'account-export'}]});
+  const auth=generateToken(actor.id,'account-export').accessToken;
+  const get=(path,query,as=auth)=>request(app).get('/finance/'+path).set('Authorization','Bearer '+as).query(query||{});
+  const entry=(i,extra={})=>({userId:actor.id,actorId:actor.id,event:'EXPORT_RECETTE',reference:String(i),debitAccount:'CASH',creditAccount:'REVENUE',amount:2,currency:'CDF',createdAt:new Date('2026-12-08T03:00:00Z'),...extra});
+  await JournalEntry.bulkCreate([
+    entry('previous',{amount:100,createdAt:new Date('2026-12-07T23:59:59.999Z')}),
+    ...Array.from({length:31},(_,i)=>entry(i)),
+    entry('usd',{currency:'USD'}),
+    entry('next',{createdAt:new Date('2026-12-09T00:00:00Z')}),
+  ]);
+  const period={from:'2026-12-08',to:'2026-12-08',currency:'CDF'};
+  const pg=await get('journal',{...period,event:'EXPORT_RECETTE',limit:25});
+  const exp=await get('journal',{...period,event:'EXPORT_RECETTE',scope:'all',page:66,limit:1});
+  expect((await get('journal',{...period,currency:'EUR',scope:'all'})).status).toBe(400);
+  expect(pg.body.data.rows).toHaveLength(25);expect(pg.body.data.allRows).toBeUndefined();
+  expect(exp.status).toBe(200);expect(exp.headers['cache-control']).toBe('no-store');
+  expect(exp.body.data).toMatchObject({allRows:true,total:31,timezone:'UTC',coverage:'commercial-v2-postings-only'});
+  expect(exp.body.data.rows.at(-1).reference).toBe('0');
+  expect((await get('journal',{...period,scope:'all',reference:'30'})).body.data.total).toBe(1);
+  expect((await get('journal',{...period,event:'EXPORT_RECETTE',scope:'all'},ta)).body.data.total).toBe(0);
+  const ledger=await get('accounting/ledger',{...period,scope:'all',account:'CASH'});
+  expect(ledger.status).toBe(200);expect(ledger.body.data).toMatchObject({allRows:true,total:31,complete:false,statutory:false});
+  expect(Number(ledger.body.data.opening)).toBe(100);
+  expect(Number(ledger.body.data.rows.at(-1).balance)).toBe(162);
+  await CashSession.bulkCreate(Array.from({length:27},()=>({userId:actor.id,currency:'CDF',status:'CLOSED',openingBalance:10,expectedBalance:10,closingBalance:10})));
+  for(let i=0;i<5001;i+=250){
+   await JournalEntry.bulkCreate(Array.from({length:Math.min(250,5001-i)},(_,j)=>entry('big-'+(i+j),{createdAt:new Date('2026-12-10T03:00:00Z')})));
+  }
+  const big=await get('journal',{from:'2026-12-10',to:'2026-12-10',scope:'all'});
+  expect(big.status).toBe(422);expect(big.body.data).toBeUndefined();
+  const {AccountingLock}=require('../models');
+  await AccountingLock.bulkCreate(Array.from({length:27},(_,i)=>({userId:actor.id,actorId:actor.id,through:'2026-11-'+String(i+1).padStart(2,'0'),note:'Recette'})));
+  expect((await get('accounting/cash-reconciliation',{scope:'all'})).body.data).toMatchObject({allRows:true,total:27,statutory:false});
+  expect((await get('accounting/locks',{scope:'all'})).body.data).toMatchObject({allRows:true,total:27,statutory:false});
+ });
  test('treasury transfers are neutral to income, reconcile cash and isolate accounts',async()=>{
  const {TreasuryAccount,TreasuryTransfer,TreasuryReconciliation}=require('../models'),base='/finance/treasury/';
  const create=(name,kind,key)=>post(base+'accounts',{name,kind,confirmZero:true,operationId:key});

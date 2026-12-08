@@ -106,3 +106,9 @@ Dans **Ventes → Excel**, choisir **Page affichée uniquement** pour les lignes
 Avec plus de 200 lignes fictives, comparer les deux fichiers et vérifier qu’une vente hors des lignes chargées apparaît uniquement dans la période complète. Tester une vente juste avant et juste après minuit (Kinshasa), un collaborateur affecté, puis une vente ancienne sans taux. Les opérations remboursées restent identifiées par statut ; ce fichier n’est pas le chiffre d’affaires net. Au-delà de 5 000 résultats, réduire la période : aucun fichier tronqué n’est créé.
 
 LUMO enregistre les règlements des clients en caisse sans les encaisser via un partenaire. Tout paiement en ligne éventuel concerne uniquement l’abonnement à LUMO.
+
+### Exporter un registre comptable complet
+
+Dans **Comptabilité**, l’action **Exporter** du journal, du grand livre, du rapprochement de caisse et du verrouillage propose Excel et PDF, pour la **page courante** ou **toutes les lignes filtrées**. Les dates restent en UTC pour ces registres et les montants restent dans leur devise d’origine. En grand livre, le périmètre de l’export indique le solde d’ouverture et les lignes conservent le solde progressif. Au-delà de 5 000 lignes, LUMO refuse l’export complet plutôt que de le tronquer : réduire la période quand elle est filtrable ou exporter page par page.
+
+Pour la recette, saisir plus de 25 écritures fictives et un solde d’ouverture ; comparer page et export complet. En journal, vérifier qu’un filtre de devise, événement ou référence reste actif. Relire le PDF avant impression et confirmer que les relevés d’une deuxième boutique ne figurent pas dans l’export. « Toutes les lignes filtrées » ne veut pas dire que les comptes sont certifiés ni que les écritures historiques manquantes ont été reconstituées.

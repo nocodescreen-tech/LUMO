@@ -3,15 +3,23 @@ const {protect,authorize}=require('../middleware/authMiddleware');
 const {JournalEntry,OperationReceipt}=require('../models');
 const {sequelize}=require('../config/database');
 const {sendResponse}=require('../utils/response');
+const {reportPaging,reportCoverage}=require('../utils/accountingExport');
 router.get('/journal',protect,authorize('admin','superadmin'),async(req,res,next)=>{
- try{const page=Math.max(1,Math.min(100000,parseInt(req.query.page)||1)),limit=Math.max(1,Math.min(100,parseInt(req.query.limit)||50));
+ try{const pager=reportPaging(req.query,50),{page,limit,offset}=pager;
+ if(pager.all){
+   if(req.query.currency!=null&&!['','USD','CDF'].includes(req.query.currency))throw fail('Devise invalide.');
+   if(['event','reference'].some(key=>req.query[key]!=null&&(typeof req.query[key]!=='string'||req.query[key].length>100)))throw fail('Filtre du journal invalide.');
+ }
  const where={userId:req.user.tenantId};
  if(req.query.from||req.query.to){const {start,end}=period(req.query);where.createdAt={[Op.gte]:start,[Op.lt]:end};}
  if(['USD','CDF'].includes(req.query.currency))where.currency=req.query.currency;
  if(typeof req.query.event==='string'&&req.query.event.trim())where.event=req.query.event.trim().slice(0,100);
  if(typeof req.query.reference==='string'&&req.query.reference.trim())where.reference=req.query.reference.trim().slice(0,100);
- const result=await JournalEntry.findAndCountAll({where,order:[['createdAt','DESC'],['id','DESC']],limit,offset:(page-1)*limit});
- return sendResponse(res,200,{rows:result.rows,total:result.count,page,limit,from:req.query.from||null,to:req.query.to||null,timezone:'UTC',coverage:'commercial-v2-postings-only'},'Journal financier');
+ const options={where,order:[['createdAt','DESC'],['id','DESC']],limit,offset};
+ const result=pager.all?{rows:await JournalEntry.findAll(options)}:await JournalEntry.findAndCountAll(options);
+ const exported=reportCoverage(result.rows,pager);
+ if(pager.all)res.set('Cache-Control','no-store');
+ return sendResponse(res,200,{rows:result.rows,total:result.count,page,limit,from:req.query.from||null,to:req.query.to||null,timezone:'UTC',coverage:'commercial-v2-postings-only',...exported},'Journal financier');
  }catch(e){next(e);}
 });
 router.get('/operations/:operation/:key',protect,async(req,res,next)=>{try{const row=await OperationReceipt.findOne({where:{userId:req.user.tenantId,actorId:req.user.id,operation:req.params.operation,key:req.params.key}});return sendResponse(res,200,{committed:!!row,resourceId:row?.resourceId??null},'État de transaction');}catch(e){next(e);}});
