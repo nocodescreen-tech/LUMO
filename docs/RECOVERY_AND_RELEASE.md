@@ -37,3 +37,20 @@ node scripts/verify-archive-copies.cjs \
 Le résultat `BOTH_ARCHIVES_VERIFIED` exige l'empreinte correcte pour chaque fichier, le déchiffrement authentifié pour la bonne entreprise et deux fichiers distincts. Le JSON indique la référence, la date d'export et les compteurs, jamais les données ni les clés. Le fichier de même origine copié deux fois n'est pas une preuve de disponibilité des deux fournisseurs : vérifier séparément les emplacements et les accès. Avec `HASH_MISMATCH`, `AUTHENTICATION_FAILED` ou une copie manquante, ne pas remplacer un état de sauvegarde vérifié ; conserver les fichiers d'origine et identifier la destination en cause.
 
 Cette commande ne restaure aucune donnée. La recette automatisée crée une archive à partir d'une entreprise fictive PostgreSQL puis simule les deux destinations. La **reprise complète** reste le test de restauration du dump PostgreSQL dans une base isolée. Le pilote Render fictif ne doit recevoir aucun identifiant de stockage externe.
+
+### Vérifier directement les objets dans R2 et Firebase
+
+Ce contrôle manuel est réservé au **poste de reprise autorisé**, hors Render et hors serveur applicatif. Utiliser deux identités dédiées en **lecture seule**, limitées aux buckets privés de l’environnement de recette. Pour Firebase, injecter des identifiants Application Default Credentials (ADC) du compte de lecture via `GOOGLE_APPLICATION_CREDENTIALS`. Injecter la configuration R2 (`LUMO_R2_ENDPOINT`, `LUMO_R2_BUCKET`, `LUMO_R2_ACCESS_KEY_ID`, `LUMO_R2_SECRET_ACCESS_KEY`), le nom `FIREBASE_STORAGE_BUCKET` et la clé de déchiffrement via le gestionnaire de secrets. Ne jamais partager les valeurs en clair. Ne pas réutiliser les identités de sauvegarde disposant de droits d’écriture pour cette recette.
+
+Relever **l’identifiant de l’entreprise, l’identifiant unique de l’archive et le SHA-256** dans le registre sécurisé de l’exécution, sans les déduire des fichiers. L’outil ne liste pas les buckets : il relit précisément `backups/<entreprise>/lumo-<UUID>.json` sur chaque service, puis compare l’empreinte et authentifie le chiffrement localement. Il ne crée ni lien public, ni fichier local, ni connexion PostgreSQL.
+
+```sh
+cd server
+LUMO_VERIFY_REMOTE_ARCHIVE=true node scripts/verify-remote-archive.cjs \
+  --owner-id ID_ENTREPRISE --archive-id UUID_ENREGISTRE --sha256 EMPREINTE_ENREGISTREE
+```
+
+- `BOTH_REMOTE_ARCHIVES_VERIFIED` : les deux objets ont été relus et authentifiés.
+- `ONE_REMOTE_ARCHIVE_VERIFIED` : une copie est exploitable, mais la redondance a échoué ; traiter la destination en défaut. Le code de sortie est non nul.
+- `NO_REMOTE_ARCHIVE_VERIFIED` : aucune copie n’a passé le contrôle ; ne pas déclarer la reprise validée.
+- Le résultat est toujours `databaseRestored: false`. Ce contrôle **ne restaure pas PostgreSQL** et ne remplace pas le test de restauration sur une base isolée. Conserver le rapport dans le registre sécurisé de la recette.

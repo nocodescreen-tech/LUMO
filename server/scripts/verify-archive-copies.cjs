@@ -6,6 +6,21 @@ const {parseArgs}=require('node:util');
 const archive=require('../utils/backupArchive');
 const LIMIT=8*1024*1024;
 
+function verifyArchiveBytes(bytes,ownerId,expectedSha256,archiveId){
+ if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>LIMIT)return {result:{status:'FILE_INVALID'}};
+ const actual=crypto.createHash('sha256').update(bytes).digest();
+ if(!crypto.timingSafeEqual(actual,expectedSha256))return {result:{status:'HASH_MISMATCH'}};
+ let payload;
+ try{payload=archive.open(JSON.parse(bytes.toString('utf8')),ownerId);}
+ catch{return {result:{status:'AUTHENTICATION_FAILED'}};}
+ if(archiveId!==undefined&&payload.archiveId!==archiveId)return {result:{status:'ARCHIVE_ID_MISMATCH'}};
+ if(Array.isArray(payload.data)||!Number.isFinite(Date.parse(payload.exportedAt))||Object.values(payload.data).some(rows=>!Array.isArray(rows)))return {result:{status:'ARCHIVE_DATA_INVALID'}};
+ return {
+  result:{status:'VERIFIED',bytes:bytes.length},
+  summary:{archiveId:payload.archiveId,exportedAt:payload.exportedAt,counts:Object.fromEntries(Object.entries(payload.data).map(([name,rows])=>[name,rows.length]))},
+ };
+}
+
 async function verifyCopy(path,ownerId,expectedSha256){
  let file;
  try {
@@ -20,18 +35,8 @@ async function verifyCopy(path,ownerId,expectedSha256){
    offset+=bytesRead;
   }
   if(offset!==Number(stat.size))return {result:{status:'FILE_CHANGED'}};
-  const raw=bytes.subarray(0,offset);
-  const actual=crypto.createHash('sha256').update(raw).digest();
-  if(!crypto.timingSafeEqual(actual,expectedSha256))return {result:{status:'HASH_MISMATCH'}};
-  let payload;
-  try{payload=archive.open(JSON.parse(raw.toString('utf8')),ownerId);}
-  catch{return {result:{status:'AUTHENTICATION_FAILED'}};}
-  if(Array.isArray(payload.data)||!Number.isFinite(Date.parse(payload.exportedAt))||Object.values(payload.data).some(rows=>!Array.isArray(rows)))return {result:{status:'ARCHIVE_DATA_INVALID'}};
-  return {
-   identity:stat.dev+':'+stat.ino,
-   result:{status:'VERIFIED',bytes:offset},
-   summary:{archiveId:payload.archiveId,exportedAt:payload.exportedAt,counts:Object.fromEntries(Object.entries(payload.data).map(([name,rows])=>[name,rows.length]))},
-  };
+  const proof=verifyArchiveBytes(bytes.subarray(0,offset),ownerId,expectedSha256);
+  return proof.result.status==='VERIFIED'?{identity:stat.dev+':'+stat.ino,...proof}:proof;
  } catch {return {result:{status:'FILE_UNREADABLE'}};}
  finally {if(file)await file.close().catch(()=>{});}
 }
@@ -64,4 +69,4 @@ async function main(){
  process.exitCode=result.ok?0:2;
 }
 if(require.main===module){void main().catch(()=>{console.log(JSON.stringify({ok:false,code:'VERIFICATION_FAILED',databaseRestored:false}));process.exitCode=2;});}
-module.exports={verifyArchiveCopies};
+module.exports={verifyArchiveCopies,verifyArchiveBytes,LIMIT};

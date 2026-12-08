@@ -1,6 +1,5 @@
 const fs=require('node:fs/promises');
 const crypto=require('node:crypto');
-const firebase=require('./firebaseService');
 const MAX=8*1024*1024;
 const filePattern=/^lumo-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.json$/i;
 function r2Options(env){
@@ -33,12 +32,12 @@ async function save(file,filename,ownerId,digest,settings={}){
  const f=await fs.stat(file);
  if(!f.isFile()||f.size<1||f.size>MAX)return failed('BACKUP_INVALID');
  const buffer=await fs.readFile(file);if(buffer.length!==f.size||hash(buffer)!==digest)return failed('BACKUP_INVALID');
- const fb=settings.uploadFirebase||firebase.uploadBackup;
+ const fb=settings.uploadFirebase||((...args)=>require('./firebaseService').uploadBackup(...args));
  const attempt=async f=>{try{return await f()===true;}catch{return false;}};
  if(mode==='firebase')return (await attempt(()=>fb(file,filename,ownerId)))?{status:'STORED',failure:null}:failed('FIREBASE_UNAVAILABLE');
  const opts=r2Options(settings.env||process.env);
  // Opt-in dual is strict: a malformed setup should not copy data to only one destination silently.
- if(!opts||!(settings.firebaseReady||firebase.storageReady)())return failed('BACKUP_STORAGE_CONFIG');
+ if(!opts||!(settings.firebaseReady||(()=>require('./firebaseService').storageReady()))())return failed('BACKUP_STORAGE_CONFIG');
  const [r2,copy]=await Promise.all([
    attempt(()=>(settings.uploadR2||uploadR2)(opts,'backups/'+ownerId+'/'+filename,buffer,digest)),
    attempt(()=>fb(file,filename,ownerId))
