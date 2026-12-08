@@ -2,7 +2,7 @@ import {render,screen,fireEvent} from '@testing-library/react';
 import {MemoryRouter} from 'react-router-dom';
 import {beforeEach,expect,test,vi} from 'vitest';
 import AssistantAccess from '../components/dashboard/AssistantAccess';
-vi.mock('../api/axios',()=>({default:{get:vi.fn(),delete:vi.fn()}}));
+vi.mock('../api/axios',()=>({default:{get:vi.fn(),delete:vi.fn(),post:vi.fn()}}));
 import api from '../api/axios';
 beforeEach(()=>vi.resetAllMocks());
 
@@ -48,4 +48,26 @@ test('register navigation selects an explicit source and does not auto-query rec
  expect((screen.getByRole('button',{name:'Consulter maintenant'}) as HTMLButtonElement).disabled).toBe(true);
  fireEvent.change(screen.getByRole('combobox',{name:'Registre'}),{target:{value:'produits'}});
  expect((screen.getByRole('button',{name:'Consulter maintenant'}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test('stock threshold requires a separate preview and identity form',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:[]});
+ vi.mocked(api.post).mockResolvedValueOnce({data:{review:'test-review',product:{id:14,name:'Cahier'},before:3,after:8,authentication:'password+totp'}})
+  .mockResolvedValueOnce({data:{productId:14,threshold:8}});
+ render(<MemoryRouter><AssistantAccess enabled pilot/></MemoryRouter>);
+ fireEvent.click(screen.getByRole('button',{name:'Assistant LUMO'}));
+ fireEvent.click(screen.getByRole('button',{name:'Seuil d’alerte'}));
+ fireEvent.change(screen.getByLabelText('Identifiant du produit'),{target:{value:'14'}});
+ fireEvent.change(screen.getByLabelText('Nouveau seuil'),{target:{value:'8'}});
+ fireEvent.click(screen.getByRole('button',{name:'Vérifier la modification'}));
+ expect(await screen.findByText('Cahier · #14')).toBeTruthy();
+ expect(api.post).toHaveBeenCalledTimes(1);
+ expect(api.post).toHaveBeenCalledWith('/ai/actions/product-threshold/preview',{productId:14,threshold:8});
+ const pwd=screen.getByLabelText('Mot de passe LUMO') as HTMLInputElement;
+ fireEvent.change(pwd,{target:{value:'synthetic-password'}});
+ fireEvent.change(screen.getByLabelText('Code de l’application d’authentification'),{target:{value:'123456'}});
+ fireEvent.click(screen.getByRole('button',{name:'Confirmer et enregistrer'}));
+ expect(await screen.findByText('Seuil enregistré. La quantité en stock n’a pas changé.')).toBeTruthy();
+ expect(api.post).toHaveBeenLastCalledWith('/ai/actions/product-threshold/confirm',{review:'test-review',password:'synthetic-password',code:'123456'});
+ expect(pwd.value).toBe('');
 });

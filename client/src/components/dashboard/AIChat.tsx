@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, Loader2, Sparkles, X, MessageSquare, Maximize2, Minimize2, Trash2, Database } from 'lucide-react';
+import { Send, Bot, Loader2, Sparkles, X, MessageSquare, Maximize2, Minimize2, Trash2, Database, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../api/axios';
 import Modal from '../common/Modal';
+import ProductThresholdDialog from './ProductThresholdDialog';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../hooks/useTranslation';
 
@@ -16,6 +17,7 @@ const AIChat = ({registerOnly=false}:{registerOnly?:boolean}) => {
     const [isOpen, setIsOpen] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [confirmClear,setConfirmClear]=useState(false),[clearing,setClearing]=useState(false),[historyFeedback,setHistoryFeedback]=useState<'success'|'error'|null>(null);
+    const [showThreshold,setShowThreshold]=useState(false);
     const [registerOpen,setRegisterOpen]=useState(false),[registers,setRegisters]=useState<Register[]>([]);
     const [registerId,setRegisterId]=useState(''),[filter,setFilter]=useState(''),[registerError,setRegisterError]=useState(false);
     useEffect(()=>{
@@ -263,6 +265,7 @@ const AIChat = ({registerOnly=false}:{registerOnly?:boolean}) => {
                         {!registerOnly&&<div style={{padding:'8px 16px',fontSize:'.72rem',color:'var(--text-muted)'}}>{fr?'Votre question et les agrégats de gestion peuvent être transmis au fournisseur IA configuré. Ne saisissez pas de données sensibles. Aucun ordre n’est exécuté.':'Your question and aggregate business data may be sent to the configured AI provider. Do not enter sensitive data. No actions are executed.'}</div>}
                         <div style={{padding:'4px 16px'}}>
                             <button type="button" className="lumo-ai-draft" aria-expanded={registerOpen} onClick={()=>setRegisterOpen(v=>!v)}><Database size={14} aria-hidden="true"/> {fr?'Registres en direct':'Live registers'}</button>
+                            <button type="button" className="lumo-ai-draft" onClick={()=>setShowThreshold(true)} disabled={loading||clearing}><ShieldCheck size={14} aria-hidden="true"/> {fr?'Seuil d’alerte':'Alert threshold'}</button>
                         </div>
                         {registerOpen&&<form style={{padding:'6px 16px',display:'grid',gap:6}} onSubmit={e=>{
                             e.preventDefault();
@@ -329,6 +332,7 @@ const AIChat = ({registerOnly=false}:{registerOnly?:boolean}) => {
                 )}
                 {isOpen ? <X size={28} /> : <MessageSquare size={28} />}
             </motion.button>
+            {showThreshold&&<ProductThresholdDialog close={()=>setShowThreshold(false)} fr={fr}/>}
             <Modal isOpen={confirmClear} onClose={()=>{if(!clearing)setConfirmClear(false)}} title={fr?'Effacer l’historique du chat ?':'Clear chat history?'} icon={Trash2} maxWidth="440px">
               <div className="lumo-ai-access-copy">
                 <p>{fr?'Les questions et réponses enregistrées dans LUMO seront effacées. Les ventes, le stock et les autres données ne seront pas modifiés.':'Questions and replies stored in LUMO will be removed. Sales, stock and other records will not change.'}</p>

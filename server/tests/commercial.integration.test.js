@@ -1027,6 +1027,44 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await own.reload()).stock).toBe(23);
   expect((await User.findByPk(a.id,{attributes:['chatHistory']})).chatHistory).toEqual(historyBefore);
  });
+ test('assistant threshold preview is read-only, verified, tenant-bound, stale-safe and audited once',async()=>{
+  const {Activite,OperationReceipt}=require('../models'),workspace=require('../utils/workspaceModules');
+  const createOwner=async(suffix,extra={})=>{
+   const u=await User.create({nom:'Recette assistant',email:'threshold-'+suffix+'@example.test',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'threshold-session'},{sessionId:'other-session'}],entreprise:{nom:'Démo',devise:'USD'},...extra});
+   await workspace.initialize(u.id);await workspace.change(u.id,{id:'ai',enabled:true,revision:1});
+   return {u,token:generateToken(u.id,'threshold-session').accessToken};
+  };
+  const {u,token}=await createOwner('owner'), other=await createOwner('other');
+  const item=await Product.create({nom:'Cahier fictif',prix:'4.55',stock:18,stockAlerte:3,devise:'USD',userId:u.id});
+  const call=(kind,body,t=token)=>request(app).post('/ai/actions/product-threshold/'+kind).set('Authorization','Bearer '+t).send(body);
+  expect((await call('preview',{productId:item.id,threshold:8},other.token)).status).toBe(404);
+  expect((await call('preview',{productId:item.id,threshold:8,stock:0})).status).toBe(400);
+  const p=await call('preview',{productId:item.id,threshold:8});
+  expect(p.status).toBe(200);expect(p.headers['cache-control']).toBe('no-store');
+  expect(p.body).toMatchObject({product:{id:item.id},before:3,after:8,authentication:'password'});
+  expect((await item.reload()).stockAlerte).toBe(3);
+  const password='TestOnlyPassword123!';
+  expect((await call('confirm',{review:p.body.review,password:'wrong'})).status).toBe(403);
+  expect((await call('confirm',{review:p.body.review,password},generateToken(u.id,'other-session').accessToken)).status).toBe(409);
+  await item.update({stockAlerte:4});
+  expect((await call('confirm',{review:p.body.review,password})).status).toBe(409);
+  expect((await item.reload()).stockAlerte).toBe(4);
+  const second=(await call('preview',{productId:item.id,threshold:8})).body;
+  const verified=await call('confirm',{review:second.review,password});
+  expect(verified.body).toMatchObject({threshold:8,alreadyApplied:false});
+  expect((await call('confirm',{review:second.review,password})).body.alreadyApplied).toBe(true);
+  const stored=await item.reload();expect(stored.stock).toBe(18);expect(stored.stockAlerte).toBe(8);expect(stored.prix).toBe('4.55');
+  expect(await Activite.count({where:{shopId:u.id,type:'SEUIL_STOCK_ASSISTANT'}})).toBe(1);
+  expect(await OperationReceipt.count({where:{userId:u.id,operation:'assistant.product.threshold'}})).toBe(1);
+  const {authenticator}=require('otplib'), secret=authenticator.generateSecret();
+  const mfa=await createOwner('mfa',{twoFactorEnabled:true,twoFactorSecret:secret});
+  const secured=await Product.create({nom:'Seuil TOTP fictif',prix:4,stock:2,devise:'USD',userId:mfa.u.id});
+  const step=(await call('preview',{productId:secured.id,threshold:0},mfa.token)).body;
+  expect(step.authentication).toBe('password+totp');
+  expect((await call('confirm',{review:step.review,password},mfa.token)).status).toBe(403);
+  expect((await call('confirm',{review:step.review,password,code:authenticator.generate(secret)},mfa.token)).status).toBe(200);
+  expect((await secured.reload()).stockAlerte).toBe(0);
+ });
  test('plan policies control new CRM records and serialize AI attempts without locking existing data',async()=>{
  const {PlanEntitlement,Subscription,Organization}=require('../models'),rights=require('../utils/planEntitlements');
  const owner=await User.findOne({where:{email:'saas-test@example.com'}}),ct=generateToken(owner.id,'saas-customer-session').accessToken,p=await User.findOne({where:{email:'platform@example.com'}}),pt=generateToken(p.id,'test-session').accessToken;
