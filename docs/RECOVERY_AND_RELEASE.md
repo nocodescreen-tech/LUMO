@@ -6,3 +6,9 @@ The commercial backend workflow creates a PostgreSQL 16 dump from its isolated s
 For production: use the managed PostgreSQL provider's backup/PITR or authorized pg_dump; encrypt and store independently of the application, record checksum, recovery point and migration version; test restore in an isolated restricted database with external emails/cron disabled. Validate foreign keys, journals, stock, cash, debt balances, sequence values, permissions and all migrations. Reconcile existing historical transactions; have a second authorized reviewer approve cutover. Never restore directly over the running production database. Establish measured RPO/RTO before commercial launch.
 ## Release gate
 The backend workflow emits a validation manifest with commit SHA, workflow run, package version and migration hashes after tests and recovery drill. It is evidence of backend validation only, not proof of frontend or deployment readiness. Require the separate commercial UI checks, visual acceptance, staging migration and backup verification before merging. Production deployment/rollback remains a separate authorized operation; no automatic deployment enabled.
+
+### Périmètre de l’archive chiffrée
+
+Les nouveaux exports incluent la configuration des modules et le profil de facturation de l’entreprise lorsque ces réglages existent. L’archive ne copie pas les réglages globaux de la plateforme, les autres entreprises, les identifiants de session ou les clés de chiffrement. Les archives V2 antérieures restent vérifiables : elles n’acquièrent pas rétroactivement ces champs. Le dernier succès visible dans Paramètres indique la génération ou la remise d’une archive au service configuré, pas sa présence actuelle ni la réussite d’une restauration.
+
+Consigner séparément la **dernière restauration réellement vérifiée** : référence du backup hébergé, point de récupération, durée mesurée et rapprochements validés. L’interface ne propose pas d’écraser une base.

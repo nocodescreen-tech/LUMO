@@ -39,9 +39,9 @@ function decode(row){
  if(!Number.isSafeInteger(plan?.revision)||plan.revision<1||!Array.isArray(plan.enabled))throw Error('Configuration des modules illisible.');
  return {revision:plan.revision,enabled:closeDependencies(plan.enabled),configured:true};
 }
-async function configured(ownerId) {
+async function configured(ownerId,transaction) {
  if(!Number.isSafeInteger(ownerId)||ownerId<=0)return null;
- return decode(await GlobalSetting.findOne({where:{key:keyFor(ownerId)},attributes:['value']}));
+ return decode(await GlobalSetting.findOne({where:{key:keyFor(ownerId)},attributes:['value'],transaction}));
 }
 async function read(owner) { return await configured(owner.id)||legacy(owner.preferences); }
 async function change(ownerId,payload) {

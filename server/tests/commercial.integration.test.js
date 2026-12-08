@@ -243,9 +243,25 @@ suite('Commercial PostgreSQL integration',()=>{
  test('encrypted backup is authenticated, tenant bound and includes ledger without credentials',async()=>{
  const previous=process.env.LUMO_BACKUP_KEY_HEX;process.env.LUMO_BACKUP_KEY_HEX=require('crypto').randomBytes(32).toString('hex');
  try{
+ const {GlobalSetting}=require('../models');
+ const settingRows=[
+  {key:'workspace_modules_v1:'+a.id,value:JSON.stringify({revision:1,enabled:['documents']})},
+  {key:'document_issuer_v1:'+a.id,value:JSON.stringify({revision:1,fields:{name:'Émetteur de recette',footer:'Note de recette'}})},
+  {key:'document_issuer_v1:'+b.id,value:JSON.stringify({revision:1,fields:{name:'Autre entreprise de recette'}})},
+  {key:'backup_fixture_platform_excluded',value:'Donnée fictive de plateforme'},
+ ];
+ await GlobalSetting.bulkCreate(settingRows);
  const r=await request(app).get('/backup/export').set('Authorization','Bearer '+ta);expect(r.status).toBe(200);
  const envelope=r.body;expect(envelope.format).toBe('LUMO-ARCHIVE-2');expect(envelope.ciphertext).toBeTruthy();
  const payload=require('../utils/backupArchive').open(envelope,a.id);expect(payload.data.products.every(x=>x.userId===a.id)).toBe(true);expect(payload.data.journal.length).toBeGreaterThan(0);
+ expect(payload.data.workspaceModulePlan).toEqual([{revision:1,enabled:['documents']}]);
+ expect(payload.data.billingProfile).toEqual([{revision:1,fields:expect.objectContaining({name:'Émetteur de recette',footer:'Note de recette'})}]);
+ expect(JSON.stringify(payload.data)).not.toMatch(/Autre entreprise de recette|Donnée fictive de plateforme/);
+ const h=await request(app).get('/backup/history?page=2&limit=1').set('Authorization','Bearer '+ta);
+ expect(h.status).toBe(200);expect(h.headers['cache-control']).toBe('no-store');
+ expect(h.body.data.lastSuccess).toEqual({mode:'DOWNLOAD',status:'GENERATED',finishedAt:expect.any(String)});
+ const preview=await post('/backup/preview',envelope);
+ expect(preview.body.counts).toMatchObject({workspaceModulePlan:1,billingProfile:1});
  expect(JSON.stringify(payload.data.subUsers)).not.toContain('motDePasse');expect(payload.owner).not.toHaveProperty('activeSessions');
  expect((await post('/backup/preview',envelope)).status).toBe(200);
  const tampered={...envelope,tag:Buffer.alloc(16).toString('base64')};expect((await post('/backup/preview',tampered)).status).toBe(400);
@@ -254,7 +270,10 @@ suite('Commercial PostgreSQL integration',()=>{
  const platform=await User.findOne({where:{role:'superadmin'}}),token=generateToken(platform.id,'test-session').accessToken;
  expect((await request(app).get('/superadmin/backups').set('Authorization','Bearer '+ta)).status).toBe(403);
  const meta=await request(app).get('/superadmin/backups').set('Authorization','Bearer '+token);expect(meta.status).toBe(200);expect(meta.body.data.rows.some(x=>x.status==='GENERATED')).toBe(true);expect(JSON.stringify(meta.body)).not.toContain(envelope.ciphertext);
- }finally{if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
+ }finally{
+  const {GlobalSetting}=require('../models');
+  await GlobalSetting.destroy({where:{key:['workspace_modules_v1:'+a.id,'document_issuer_v1:'+a.id,'document_issuer_v1:'+b.id,'backup_fixture_platform_excluded']}});
+  if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
  });
  test('warehouse transfers preserve global stock and restrict legacy sales',async()=>{
  const {Warehouse,Organization,WarehouseBalance}=require('../models');

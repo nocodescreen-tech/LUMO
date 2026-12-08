@@ -56,7 +56,7 @@ const server=createServer(async(req,res)=>{
    if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
    if(backupScenario==='denied')return send(403,{message:'No access'});
    if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
-   return send(200,{data:{ready:true,rows:[],total:0}});
+   return send(200,{data:{ready:true,rows:[],total:0,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
   }
   if(endpoint==='auth/sessions'&&role==='admin')return send(200,{data:{sessions:sessionFixture}});
   if(endpoint==='auth/sessions/'+'b'.repeat(64)&&req.method==='DELETE'&&role==='admin'){
@@ -329,6 +329,8 @@ try{
  backupScenario='ready';
  await evaluate(`document.querySelector('.lumo-error-compact button').click()`);
  await wait(()=>evaluate(`document.querySelector('.settings-backup-content .sa-empty')?.textContent.includes('Aucune opération')`));
+ await wait(()=>evaluate(`!!document.querySelector('.settings-backup-content time') &&
+   document.querySelector('.settings-backup-content').textContent.includes('restauration non vérifiées')`));
  await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
  const consistent=await evaluate(`(() => {
   const a=document.querySelector('.settings-sections button strong');

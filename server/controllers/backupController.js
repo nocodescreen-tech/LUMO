@@ -1,4 +1,5 @@
 const {BackupRun}=require('../models');
+const {Op}=require('sequelize');
 const archive=require('../utils/backupArchive');
 const {sendEmail}=require('../utils/emailService');
 const {fail}=require('../utils/transactionSafety');
@@ -21,4 +22,14 @@ exports.exportEmailBackup=async(req,res,next)=>{try{
 }catch(e){next(e)}};
 exports.previewBackup=async(req,res,next)=>{try{const payload=archive.open(req.body,req.user.id);return res.json({version:2,archiveId:payload.archiveId,exportedAt:payload.exportedAt,counts:Object.fromEntries(Object.entries(payload.data).map(([k,v])=>[k,v.length])),authenticated:true,restoreAvailable:false});}catch(e){next(e)}};
 exports.importBackup=async(req,res)=>res.status(409).json({message:'Restauration de production non disponible. Vérifiez l’archive et contactez le support pour une procédure isolée.'});
-exports.history=async(req,res,next)=>{try{const page=Math.max(1,Math.min(100000,parseInt(req.query.page)||1)),limit=Math.max(1,Math.min(50,parseInt(req.query.limit)||20));const result=await BackupRun.findAndCountAll({where:{ownerId:req.user.id},order:[['id','DESC']],limit,offset:(page-1)*limit});return sendResponse(res,200,{ready:archive.ready(),rows:result.rows,total:result.count,page,limit},'Historique des sauvegardes');}catch(e){next(e)}};
+exports.history=async(req,res,next)=>{
+ try{
+  const ownerId=req.user.id,page=Math.max(1,Math.min(100000,parseInt(req.query.page)||1)),limit=Math.max(1,Math.min(50,parseInt(req.query.limit)||20));
+  const [result,lastSuccess]=await Promise.all([
+   BackupRun.findAndCountAll({where:{ownerId},order:[['id','DESC']],limit,offset:(page-1)*limit}),
+   BackupRun.findOne({where:{ownerId,status:{[Op.in]:['GENERATED','DELIVERED','STORED']},finishedAt:{[Op.ne]:null}},order:[['finishedAt','DESC'],['id','DESC']],attributes:['mode','status','finishedAt']}),
+  ]);
+  res.set('Cache-Control','no-store');
+  return sendResponse(res,200,{ready:archive.ready(),rows:result.rows,total:result.count,page,limit,lastSuccess},'Historique des sauvegardes');
+ }catch(e){next(e)}
+};

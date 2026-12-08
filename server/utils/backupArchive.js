@@ -3,6 +3,8 @@ const {Transaction,Op}=require('sequelize');
 const models=require('../models');
 const {sequelize}=require('../config/database');
 const {fail}=require('./transactionSafety');
+const workspaceModules=require('./workspaceModules');
+const billingProfile=require('./billingProfile');
 const MAX_BYTES=5*1024*1024,MAX_ROWS=20000;
 const format='LUMO-ARCHIVE-2';
 const keyIdPattern=/^[a-zA-Z0-9_-]{1,40}$/;
@@ -69,6 +71,19 @@ async function snapshot(ownerId){
  for(const [key,model] of Object.entries(tenantModels))await take(key,models[model],{userId:ownerId});
  await take('activities',models.Activite,{shopId:ownerId,type:{[Op.notLike]:'PLATFORM_%'}});
  await take('subUsers',models.User,{parentId:ownerId},safeUser);
+ // Copy only canonical settings belonging to this owner, never platform settings or session data.
+ const installed=await workspaceModules.configured(ownerId,transaction);
+ const billing=await billingProfile.profile(owner,transaction);
+ for(const [key,rows] of Object.entries({
+  workspaceModulePlan:installed?[{revision:installed.revision,enabled:installed.enabled}]:[],
+  billingProfile:billing.revision>0?[{revision:billing.revision,fields:billing.fields}]:[],
+ })){
+  for(const row of rows){
+   total++;bytes+=Buffer.byteLength(JSON.stringify(row),'utf8')+1;
+   if(total>MAX_ROWS||bytes>MAX_BYTES)throw fail('Archive trop volumineuse : export administrateur requis',413);
+  }
+  data[key]=rows;
+ }
  await take('notificationSettings',models.NotificationSetting,{userId:ownerId},['userId','muted','lastScanAt'],'userId');
  for(const [key,model] of Object.entries({saasInvoices:'SaasInvoice',saasPayments:'SaasPayment',saasInvoiceEvents:'SaasInvoiceEvent'}))await take(key,models[model],{ownerId});
  const orgs=await take('organizations',models.Organization,{ownerId});const orgIds=orgs.map(x=>x.id);
