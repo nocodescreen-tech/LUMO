@@ -1,3 +1,4 @@
+const {saleVariantSelection} = require('../utils/saleVariantSelection');
 const { Sale, Product, Client, Notification } = require('../models');
 const { validateSale } = require('../middleware/validators');
 const { sequelize } = require('../config/database');
@@ -131,6 +132,8 @@ exports.createSale = async (req, res, next) => {
     const lotAllocations=[];
     const serialAllocations=[];
     const serialLines=new Map();
+    const variantSnapshots=new Map();
+    for (const item of items) variantSnapshots.set(item, saleVariantSelection(productMap[item.id], item, Boolean(quote)));
 
     // Déduction du stock et notifications
     for (const item of items) {
@@ -171,6 +174,7 @@ exports.createSale = async (req, res, next) => {
       ? items.map((item) => {
           const quantite = item.quantite || 1;
           const productRef = productMap[item.id];
+          const variantSnapshot = variantSnapshots.get(item);
           const prixUnitaire = Number(item.prixUnitaire ?? item.prix ?? 0);            // déjà en devise shop (CDF)
           const prixUnitaireCDF = convertCurrency(prixUnitaire,saleCurrency,'CDF',finalRate);
           const productDevise = normalizeCurrency(productRef?.devise);
@@ -181,7 +185,7 @@ exports.createSale = async (req, res, next) => {
           return {
                       id: item.id,
                       nom: productRef.nom,
-                      nomAffiche: item.nomAffiche || item.nom,
+                      nomAffiche: variantSnapshot ? variantSnapshot.name : item.nomAffiche || item.nom,
                       prixUnitaire,
                       quantite,
                       prixAchat: rawPrixAchat,
@@ -191,7 +195,7 @@ exports.createSale = async (req, res, next) => {
                       totalLigneCDF: Math.round((prixUnitaireCDF * quantite) * 100) / 100,
                       totalLigneUSD: Math.round(((prixUnitaireCDF * quantite) / finalRate) * 100) / 100,
                       deviseProduit: productDevise,
-                      metadata: item.metadata || null,
+                      metadata: variantSnapshot ? variantSnapshot.metadata : item.metadata || null,
                       serialUnits:serialLines.get(item)||[],
                     };
         })

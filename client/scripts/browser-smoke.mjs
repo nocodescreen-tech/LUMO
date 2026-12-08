@@ -100,7 +100,7 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
-  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,metadata:{posVariantMode:'options'},variantes:[{nom:'Format',valeur:'Petit, Familial'},{nom:'Mouture',valeur:'Fine, Grosse'}]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
   if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
   if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
@@ -435,6 +435,19 @@ try{
   if(error) throw Error(error);
  }
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await evaluate(`document.querySelectorAll('.lumo-pos-product')[1].click()`);
+ await wait(()=>evaluate(`!!document.querySelector('.pos-variant-picker')`));
+ if(!await evaluate(`document.querySelector('.pos-variant-footer button').disabled`))throw Error('Incomplete variant can be added');
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Familial"]').click()`);
+ if(!await evaluate(`document.querySelector('.pos-variant-footer button').disabled`))throw Error('Partial variant can be added');
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Fine"]').click()`);
+ await wait(()=>evaluate(`!document.querySelector('.pos-variant-footer button').disabled`));
+ if(!await evaluate(`document.querySelector('.pos-variant-picker').getBoundingClientRect().right <= innerWidth`))throw Error('Variant picker overflows on mobile');
+ await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.pc-cart').innerText.includes('Familial') && document.querySelector('.pc-cart').innerText.includes('Fine')`));
+ results.push({route:'/pos',width:412,scenario:'complete variant selection, no overflow, selection retained in cart',synthetic:true});
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
  await evaluate(`document.querySelector('.lumo-pos-product').click()`);
  if(!await clickText('Finaliser la vente'))throw Error('No checkout button');
  await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));

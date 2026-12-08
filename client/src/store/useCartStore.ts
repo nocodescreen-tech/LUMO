@@ -1,3 +1,4 @@
+import { variantCartKey, variantMode, type VariantMode } from '../utils/productVariants';
 import { create } from 'zustand';
 import { normalizeAmount } from '../utils/currencyHelpers';
 
@@ -12,6 +13,7 @@ interface CartItem {
   prixAchat?: number;
   serialTracked?: boolean;
   serialInput?: string;
+  variantMode?: VariantMode;
   selectedVariantes?: { nom: string; valeur: string }[];
   cartId: string; // composite key: id + variant values string
 }
@@ -47,9 +49,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     const productDevise = product.devise || globalCurrency;
     const normalizedPrice = normalize(rawPrice, productDevise, globalCurrency, exchangeRate);
 
-    // Create a unique cartId based on product id and selected variants
-    const variantString = selectedVariantes.map(v => `${v.nom}:${v.valeur}`).join('|');
-    const cartId = `${product.id}-${variantString}`;
+    const cartId = variantCartKey(product.id, selectedVariantes);
 
     const existing = cart.find(item => item.cartId === cartId);
     if (existing) {
@@ -68,6 +68,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         prixAchat: product.prixAchat || 0,
         serialTracked:product.serialTracked===true,serialInput:'',
         selectedVariantes,
+        variantMode: variantMode(product),
         cartId
       }] });
     }

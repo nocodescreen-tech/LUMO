@@ -28,6 +28,8 @@ const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'
 import api from '../api/axios';
 import { hasPendingSale, postFinancial } from '../api/financialOperation';
 import TicketPreview from '../components/common/TicketPreview';
+import ProductVariantPicker from '../components/common/ProductVariantPicker';
+import { variantRows } from '../utils/productVariants';
 import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -101,7 +103,6 @@ const POS = () => {
     const [openingBalance, setOpeningBalance] = useState('0');
     // Variant state
     const [selectedProductForVariants, setSelectedProductForVariants] = useState<any>(null);
-    const [tempSelectedVariants, setTempSelectedVariants] = useState<any[]>([]);
     const [showCameraModal, setShowCameraModal] = useState(false);
     const [openingCash, setOpeningCash] = useState(false);
     const [cashCheckFailed,setCashCheckFailed]=useState(false);
@@ -122,7 +123,7 @@ const POS = () => {
         init();
     }, []);
 
-    useEffect(()=>{clearCart();setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
+    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
     useEffect(()=>{void fetchProducts(warehouseId);return()=>{catalogRequest.current++}},[warehouseId,user?.id]);
     const [showClientModal, setShowClientModal] = useState(false);
     const [allClients, setAllClients] = useState<any[]>([]);
@@ -274,7 +275,7 @@ const POS = () => {
                 list.push(...rows);pages=Number(data.data.pagination?.pages||1);page++;
                 if(pages>200)throw new Error('Catalogue trop volumineux pour ce POS');
             }while(page<=pages);
-            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
+            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
         }catch(e){if(run===catalogRequest.current){setProducts([]);setCatalogError(true);toast.error(t('errorLoadingProducts'));}}
         finally{if(run===catalogRequest.current)setLoading(false)}
     };
@@ -286,30 +287,8 @@ const POS = () => {
 
     const handleProductClick = (product: any) => {
             if(Number(product.stock)<=cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)){toast.error(language==='fr'?'Stock disponible insuffisant':'Insufficient available stock');return;}
-            if (product.variantes && product.variantes.length > 0) {
-                // Modèle configurations : chaque ligne = UNE configuration complète (Y7, Y9...), on garde la liste telle quelle
-                setSelectedProductForVariants({ ...product, variantes: product.variantes });
-                setTempSelectedVariants([{ nom: product.variantes[0].nom, valeur: product.variantes[0].valeur }]);
-            } else {
-                addToCart(product, currency, liveRate);
-            }
-        };
-
-        // Modèle configurations : chaque ligne = UNE configuration complète (ex: "MODEL 1", "Y7"...), on garde la liste telle quelle
-        // (plus besoin de formatVariantSummary : le nomAffiche utilise le nom de la config et les specs vont dans metadata)
-
-        // Regroupe les variantes par nom et fusionne les valeurs uniques (évite les doublons type RAM x2, SSD x2)
-        const normalizeVariantes = (variantes: any[] = []): { nom: string; valeur: string }[] => {
-            const map: Record<string, string[]> = {};
-            (Array.isArray(variantes) ? variantes : []).forEach((v: any) => {
-                if (!v || !v.nom) return;
-                const nom = String(v.nom).trim();
-                if (!nom) return;
-                const valeurs = String(v.valeur || '').split(',').map((s: string) => s.trim()).filter(Boolean);
-                if (!map[nom]) map[nom] = [];
-                valeurs.forEach((val: string) => { if (!map[nom].includes(val)) map[nom].push(val); });
-            });
-            return Object.entries(map).map(([nom, valeurs]) => ({ nom, valeur: valeurs.join(', ') }));
+            if (variantRows(product).length) setSelectedProductForVariants(product);
+            else addToCart(product, currency, liveRate);
         };
 
         // Dédoublonne les variantes sélectionnées (par nom) pour l'affichage panier / payload
@@ -322,14 +301,6 @@ const POS = () => {
                 if (!seen.has(key)) { seen.add(key); out.push({ nom: v.nom, valeur: v.valeur }); }
             });
             return out;
-        };
-
-        const confirmVariantSelection = () => {
-            if (selectedProductForVariants) {
-                addToCart(selectedProductForVariants, currency, liveRate, tempSelectedVariants);
-                setSelectedProductForVariants(null);
-                setTempSelectedVariants([]);
-            }
         };
 
     const displayPrice = (product: any) => {
@@ -429,7 +400,7 @@ const POS = () => {
                         const itemSalePrice = getCartItemPriceInSaleCurrency(item);
                         const cleanVariantes = dedupeSelectedVariantes(item.selectedVariantes || []);
                         // nomAffiche court pour la facture : "hp probook - Y7" (specs complètes dans metadata)
-                        const configLabel = cleanVariantes.length > 0 ? cleanVariantes[0].nom : '';
+                        const configLabel = item.variantMode === 'configurations' ? cleanVariantes[0]?.nom : '';
                         const normalizedName = configLabel ? `${item.nom} - ${configLabel}` : item.nom;
                         return {
                             id: item.id,
@@ -442,10 +413,7 @@ const POS = () => {
                         quantite: item.quantite,
                         serialNumbers:item.serialTracked?(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim()).filter(Boolean):[],
                         selectedVariantes: cleanVariantes,
-                        metadata: cleanVariantes.reduce((acc: Record<string, string>, v: { nom: string; valeur: string }) => {
-                            acc[v.nom] = v.valeur;
-                            return acc;
-                        }, {})
+                        metadata: Object.fromEntries(cleanVariantes.map(({ nom, valeur }) => [nom, valeur]))
                     };
                 }),
         montantTotal: saleTotal,
@@ -759,57 +727,18 @@ const POS = () => {
 
             </div>
 
-            {/* Modal Variantes */}
-            <AnimatePresence>
-                {selectedProductForVariants && (
-                    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1200 }}>
-                        <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="premium-card" style={{ width: '100%', maxWidth: '450px', padding: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-                                <div>
-                                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>{t('chooseVariant')}</h2>
-                                    <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '0.9rem' }}>{selectedProductForVariants.nom}</p>
-                                </div>
-                                <button onClick={() => setSelectedProductForVariants(null)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={24} /></button>
-                            </div>
-
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '32px' }}>
-                                {(selectedProductForVariants.variantes || []).map((v: any, idx: number) => {
-                                    const isActive = tempSelectedVariants.some(sv => sv.nom === v.nom && sv.valeur === v.valeur);
-                                    const specList = String(v.valeur || '').split(',').map((s: string) => s.trim()).filter(Boolean);
-                                    return (
-                                        <button
-                                            key={idx}
-                                            type="button"
-                                            onClick={() => setTempSelectedVariants([{ nom: v.nom, valeur: v.valeur }])}
-                                            style={{
-                                                display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px',
-                                                padding: '14px 16px', borderRadius: '14px', cursor: 'pointer', textAlign: 'left', width: '100%',
-                                                border: `2px solid ${isActive ? 'var(--primary)' : 'var(--border)'}`,
-                                                background: isActive ? 'var(--primary-glow)' : 'var(--bg-main)',
-                                                transition: 'all 0.2s'
-                                            }}
-                                        >
-                                            <span style={{ fontSize: '1rem', fontWeight: 800, color: isActive ? 'var(--primary)' : 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                {isActive && <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--primary)' }} />}
-                                                {v.nom || `${selectedProductForVariants.nom} ${idx + 1}`}
-                                            </span>
-                                            {specList.length > 0 && (
-                                                <span style={{ fontSize: '0.83rem', color: 'var(--text-muted)', fontWeight: 600, lineHeight: 1.5 }}>
-                                                    {specList.join(' • ')}
-                                                </span>
-                                            )}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            <button onClick={confirmVariantSelection} className="btn-premium primary" style={{ width: '100%', padding: '16px', borderRadius: '16px', fontSize: '1rem' }}>
-                                Ajouter au panier
-                            </button>
-                        </motion.div>
-                    </div>
-                )}
-            </AnimatePresence>
+            {selectedProductForVariants && <ProductVariantPicker
+                key={selectedProductForVariants.id}
+                product={selectedProductForVariants}
+                language={language}
+                price={displayPrice(selectedProductForVariants)}
+                remaining={Math.max(0, Number(selectedProductForVariants.stock) - cart.filter(item => item.id === selectedProductForVariants.id).reduce((n,item) => n + item.quantite,0))}
+                onClose={() => setSelectedProductForVariants(null)}
+                onAdd={choices => {
+                    addToCart(selectedProductForVariants, currency, liveRate, choices);
+                    setSelectedProductForVariants(null);
+                }}
+            />}
 
             {/* Modal Ouverture Caisse */}
             <AnimatePresence>

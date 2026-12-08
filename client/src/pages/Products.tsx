@@ -1,4 +1,5 @@
 import './inventory-commercial.css';
+import {variantMode} from '../utils/productVariants';
 import { PageSkeleton } from '../design-system/PageSkeleton';
 import { LoadFailure } from '../design-system/LoadFailure';
 import * as React from 'react';
@@ -438,7 +439,7 @@ const Products = () => {
     description: '',
     devise: currency as string,
     variantes: [] as any[],
-    metadata: {} as Record<string, any>
+    metadata: {posVariantMode: 'options'} as Record<string, any>
   });
 
   const [calc, setCalc] = useState({
@@ -546,8 +547,9 @@ const Products = () => {
 
   // Regroupe les variantes par nom et fusionne les valeurs uniques.
   // Ex: [RAM:6GB, SSD:1TR, SSD:1TR, RAM:6GB, RAM:8GB] -> [RAM: "6GB, 8GB", SSD: "1TR"]
-  const normalizeVariantesForSave = (variantes: any[] = []): { nom: string; valeur: string }[] => {
-    const map: Record<string, string[]> = {};
+  const normalizeVariantesForSave = (variantes: any[] = [], grouped = true): { nom: string; valeur: string }[] => {
+    if (!grouped) return variantes.flatMap(v => v?.nom?.trim() && v?.valeur?.trim() ? [{nom:v.nom.trim(), valeur:v.valeur.trim()}] : []);
+    const map: Record<string, string[]> = Object.create(null);
     (Array.isArray(variantes) ? variantes : []).forEach((v: any) => {
       if (!v || !v.nom) return;
       const nom = String(v.nom).trim();
@@ -578,7 +580,7 @@ const Products = () => {
     // Normaliser les variantes : regrouper par nom et fusionner les valeurs uniques
     const normalizedProduct = {
       ...newProduct,
-      variantes: normalizeVariantesForSave(newProduct.variantes)
+      variantes: normalizeVariantesForSave(newProduct.variantes, variantMode(newProduct) === 'options')
     };
     Object.entries(normalizedProduct).forEach(([key, value]) => {
       if (key === 'codeBarre' && !value) return;
@@ -591,7 +593,7 @@ const Products = () => {
       toast.success(t('productAddedNamed').replace('{name}', newProduct.nom));
       setShowAddModal(false);
       setNewProduct({
-        nom: '', codeBarre: '', categorie: 'Général', prixVente: 0, prixAchat: 0, stock: 0, stockAlerte: 5, description: '', devise: currency, variantes: [], metadata: {}
+        nom: '', codeBarre: '', categorie: 'Général', prixVente: 0, prixAchat: 0, stock: 0, stockAlerte: 5, description: '', devise: currency, variantes: [], metadata: {posVariantMode: 'options'}
       });
       setCalc({ packSize: 1, totalCost: 0, marginPct: 20, active: false });
       setSelectedImage(null);
@@ -608,7 +610,7 @@ const Products = () => {
     // Normaliser les variantes à l'édition aussi
     const normalizedProduct = {
       ...selectedProduct,
-      variantes: normalizeVariantesForSave(selectedProduct.variantes)
+      variantes: normalizeVariantesForSave(selectedProduct.variantes, variantMode(selectedProduct) === 'options')
     };
     Object.entries(normalizedProduct).forEach(([key, value]) => {
       // Don't skip codeBarre if it has a value
@@ -1191,7 +1193,16 @@ const Products = () => {
 
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px', display: 'block', marginLeft: '4px' }}>{t('variantsLabel')}</label>
-            <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('variantsHint')}</p>
+            <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{variantMode(newProduct) === 'options' ? t('variantsHint')
+                : (language === 'en' ? 'One row per saved configuration. Put all of its specifications in the second field.' : 'Une ligne par configuration réelle. Indique toutes ses caractéristiques dans le second champ.')}</p>
+            <label style={{display:'grid', gap:5, marginBottom:12, fontSize:'.85rem', fontWeight:700}}>
+              {language === 'en' ? 'Selection at checkout' : 'Sélection en caisse'}
+              <select style={{minHeight:44, padding:'8px', border:'1px solid var(--border)', background:'var(--bg-main)', color:'var(--text-main)', borderRadius:8}}
+                value={variantMode(newProduct)} onChange={e => setNewProduct({...newProduct, metadata:{...newProduct.metadata, posVariantMode:e.target.value}})}>
+                <option value="options">{language === 'en' ? 'Choose by attribute (RAM, CPU, GPU…)' : 'Choix par caractéristique (RAM, CPU, GPU…)'}</option>
+                <option value="configurations">{language === 'en' ? 'Choose a saved configuration' : 'Choix d’une configuration enregistrée'}</option>
+              </select>
+            </label>
             {/* En-têtes de colonnes */}
             <div style={{ display: 'flex', gap: '10px', marginBottom: '6px', padding: '0 4px' }}>
               <span style={{ flex: 1, fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{language === 'en' ? 'Characteristic' : 'Caractéristique'}</span>
@@ -1220,7 +1231,7 @@ const Products = () => {
             {newProduct.variantes.some(v => v.nom && v.valeur) && (
               <div style={{ marginTop: '14px', padding: '14px', borderRadius: '14px', background: 'rgba(21,94,88,0.05)', border: '1px solid rgba(21,94,88,0.15)' }}>
                 <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>{t('variantsPreviewTitle')}</div>
-                {normalizeVariantesForSave(newProduct.variantes).map((v: any, vi: number) => (
+                {normalizeVariantesForSave(newProduct.variantes, variantMode(newProduct) === 'options').map((v: any, vi: number) => (
                   <div key={vi} style={{ marginBottom: vi < newProduct.variantes.length - 1 ? '10px' : 0 }}>
                     <div style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>{v.nom}</div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
@@ -1418,7 +1429,16 @@ const Products = () => {
 
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px', display: 'block', marginLeft: '4px' }}>{t('variantsLabel')}</label>
-              <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{t('variantsHint')}</p>
+              <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{variantMode(selectedProduct) === 'options' ? t('variantsHint')
+                : (language === 'en' ? 'One row per saved configuration. Put all of its specifications in the second field.' : 'Une ligne par configuration réelle. Indique toutes ses caractéristiques dans le second champ.')}</p>
+            <label style={{display:'grid', gap:5, marginBottom:12, fontSize:'.85rem', fontWeight:700}}>
+              {language === 'en' ? 'Selection at checkout' : 'Sélection en caisse'}
+              <select style={{minHeight:44, padding:'8px', border:'1px solid var(--border)', background:'var(--bg-main)', color:'var(--text-main)', borderRadius:8}}
+                value={variantMode(selectedProduct)} onChange={e => setSelectedProduct({...selectedProduct, metadata:{...selectedProduct.metadata, posVariantMode:e.target.value}})}>
+                <option value="options">{language === 'en' ? 'Choose by attribute (RAM, CPU, GPU…)' : 'Choix par caractéristique (RAM, CPU, GPU…)'}</option>
+                <option value="configurations">{language === 'en' ? 'Choose a saved configuration' : 'Choix d’une configuration enregistrée'}</option>
+              </select>
+            </label>
               <div style={{ display: 'flex', gap: '10px', marginBottom: '6px', padding: '0 4px' }}>
                 <span style={{ flex: 1, fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{language === 'en' ? 'Characteristic' : 'Caractéristique'}</span>
                 <span style={{ flex: 1.4, fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{language === 'en' ? 'Options (comma separated)' : 'Choix possibles (séparés par virgule)'}</span>
@@ -1446,7 +1466,7 @@ const Products = () => {
               {(selectedProduct.variantes || []).some((v: any) => v.nom && v.valeur) && (
                 <div style={{ marginTop: '14px', padding: '14px', borderRadius: '14px', background: 'rgba(21,94,88,0.05)', border: '1px solid rgba(21,94,88,0.15)' }}>
                   <div style={{ fontSize: '0.7rem', fontWeight: 800, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>{t('variantsPreviewTitle')}</div>
-                  {normalizeVariantesForSave(selectedProduct.variantes).map((v: any, vi: number) => (
+                  {normalizeVariantesForSave(selectedProduct.variantes, variantMode(selectedProduct) === 'options').map((v: any, vi: number) => (
                     <div key={vi} style={{ marginBottom: vi < selectedProduct.variantes.length - 1 ? '10px' : 0 }}>
                       <div style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>{v.nom}</div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>

@@ -35,7 +35,7 @@ async function issueFromSale(req){const type=req.body.type;if(!['INVOICE','DELIV
  const prior=await CommercialDocument.findOne({where:{userId:uid,type,saleId:sale.id},transaction});if(prior)return prior;
  const quote=await CommercialDocument.findOne({where:{userId:uid,type:'QUOTE',saleId:sale.id},transaction});
  const client=sale.clientId?await Client.findOne({where:{id:sale.clientId,userId:uid},transaction,paranoid:false}):null;
- const lines=sale.articles.map(a=>({id:a.id,name:a.nom,quantity:a.quantite,unitPrice:Number(a.prixUnitaire),lineTotal:round(Number(a.prixUnitaire)*a.quantite,sale.devise),serialUnits:a.serialUnits||[]}));
+ const lines=sale.articles.map(a=>({id:a.id,name:a.nomAffiche||a.nom,metadata:a.metadata||null,quantity:a.quantite,unitPrice:Number(a.prixUnitaire),lineTotal:round(Number(a.prixUnitaire)*a.quantite,sale.devise),serialUnits:a.serialUnits||[]}));
  const doc=await CommercialDocument.create({userId:uid,actorId:req.user.id,type,number:await number(uid,type,transaction),status:'ISSUED',clientId:sale.clientId,saleId:sale.id,quoteId:quote?.id??null,warehouseId:sale.warehouseId,currency:sale.devise,rate:sale.tauxChange,total:sale.montantTotal,lines,customer:quote?.customer||(client?customer(client):{name:sale.clientInfo?.nom||'Client de passage',phone:sale.clientInfo?.telephone||'',email:sale.clientInfo?.email||''}),issuer:(await billing.profile(owner,transaction)).issuer,note:reason},{transaction});
  await append(req,doc,'ISSUED',reason,transaction);return doc;
  });

@@ -1336,6 +1336,23 @@ suite('Commercial PostgreSQL integration',()=>{
  process.env.LUMO_BACKUP_ACTIVE_KEY_ID='missing';expect(archive.ready()).toBe(false);expect(()=>archive.seal(payload)).toThrow();
  }finally{for(const n of names){if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}}
  });
+ test('POS variant selection persists a catalog-verified snapshot and rejects a stale choice without stock change',async()=>{
+  const owner=await User.create({nom:'Recette configuration',email:'variant-rehearsal@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'variant-flow'}],entreprise:{nom:'Recette configuration',devise:'CDF'},preferences:{exchangeRate:2500}});
+  const auth='Bearer '+generateToken(owner.id,'variant-flow').accessToken;
+  const send=(url,body)=>request(app).post(url).set('Authorization',auth).send(body);
+  const item=await Product.create({nom:'HP Pavilion 7',prix:10,prixAchat:4,devise:'USD',stock:3,userId:owner.id,metadata:{posVariantMode:'options'},variantes:[{nom:'RAM',valeur:'3 Go, 8 Go'},{nom:'CPU',valeur:'Core i5'},{nom:'GPU',valeur:'Intel UHD'}]});
+  expect((await send('/cash/open',{openingBalance:100000})).status).toBe(201);
+  const line={id:item.id,nom:item.nom,prix:10,quantite:1,metadata:{RAM:'16 Go'}};
+  const base=payload(item,1,10);
+  expect((await send('/sales',{...base,items:[{...line,selectedVariantes:[{nom:'RAM',valeur:'16 Go'},{nom:'CPU',valeur:'Core i5'},{nom:'GPU',valeur:'Intel UHD'}]}]})).status).toBe(409);
+  expect(Number((await item.reload()).stock)).toBe(3);
+  const response=await send('/sales',{...base,items:[{...line,selectedVariantes:[{nom:'RAM',valeur:'3 Go'},{nom:'CPU',valeur:'Core i5'},{nom:'GPU',valeur:'Intel UHD'}]}]});
+  expect(response.status).toBe(201);
+  const sale=await Sale.findByPk(response.body.data.id);
+  expect(sale.articles[0]).toMatchObject({nomAffiche:'HP Pavilion 7',metadata:{RAM:'3 Go',CPU:'Core i5',GPU:'Intel UHD'}});
+  expect(Number((await item.reload()).stock)).toBe(2);
+ });
+
  test('commercial retail rehearsal reconciles purchase, stock, CDF and USD sale, refund, reports and cash close',async()=>{
   const {StockMovement}=require('../models');
   const owner=await User.create({
