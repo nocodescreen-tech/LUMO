@@ -114,7 +114,7 @@ const server=createServer(async(req,res)=>{
    return send(200,{data:{rows,total:rows.length,unread:rows.length}});
   }
   if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
-  if(endpoint==='sales'&&role==='admin'&&req.method==='GET')return send(200,{success:true,data:{data:[historicalRefundSale]}});
+  if(endpoint==='sales'&&role==='admin'&&req.method==='GET')return send(200,{success:true,data:{data:[historicalRefundSale,{id:7702,devise:'USD',montantTotal:42,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T11:00:00Z',articles:[]}]}});
   if(endpoint==='sales/7701/refund'&&role==='admin'&&req.method==='POST'){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
    const body=JSON.parse(Buffer.concat(chunks).toString());refundWrites++;
@@ -673,6 +673,31 @@ try{
  role='admin';
  await call('Page.navigate',{url:origin+'/sales'});
  await wait(()=>evaluate(`!!document.querySelector('[data-sale-actions="7701"]')`));
+ await wait(()=>evaluate(`document.querySelector('[data-sales-fx-warning]')?.textContent.includes('1 vente') && document.querySelector('[data-sale-actions="7702"]')?.closest('tr')?.querySelector('[data-sale-fx-missing]')?.textContent==='Conversion indisponible'`));
+ if(!await evaluate(`document.querySelector('[data-sale-actions="7701"]').closest('tr').innerText.includes('25,000 CDF') && document.querySelector('[data-sale-actions="7702"]').closest('tr').innerText.includes('42 USD')`))throw Error('Historical sale lost its native amount or original rate');
+ const salesXlsx=await evaluate(`(async()=>{
+  let blob;const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+  URL.createObjectURL=function(value){blob=value;return create.call(URL,value);};
+  HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
+  try{
+   const button=[...document.querySelectorAll('.service-sales button')].find(b=>b.textContent.trim()==='Excel');
+   if(!button)return '';
+   button.click();
+   for(let i=0;i<40&&!blob;i++)await new Promise(resolve=>setTimeout(resolve,100));
+   return blob?btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))):'';
+  }finally{URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
+ })()`);
+ if(!salesXlsx)throw Error('Sales workbook not produced');
+ const XLSX=await import('xlsx');
+ const salesBook=XLSX.read(Buffer.from(salesXlsx,'base64'),{type:'buffer'});
+ const salesRows=XLSX.utils.sheet_to_json(salesBook.Sheets.Ventes,{header:1,defval:null}).slice(5);
+ const normal=salesRows.find(r=>r[0]===7701),legacy=salesRows.find(r=>r[0]===7702);
+ if(normal?.[5]!==10||normal[6]!=='USD'||normal[7]!==25000||normal[8]!=='CDF'||normal[9]!==2500||
+    legacy?.[5]!==42||legacy[6]!=='USD'||legacy[7]!==null||legacy[8]!==null||legacy[9]!==null)
+   throw Error('Workbook did not preserve numeric original amounts and blank legacy conversions');
+ results.push({route:'/sales',width:412,checks:'original FX retained; missing historical conversion excluded from CDF totals and blank in exported Excel',synthetic:true});
+
+
  await evaluate(`document.querySelector('[data-sale-actions="7701"]').click()`);
  await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Rembourser')`));
  if(!await clickText('Rembourser'))throw Error('Refund dialog was not reachable');

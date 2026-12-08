@@ -1,3 +1,4 @@
+import {historicalAmount,recordedMoney,saleAmounts} from './historicalSaleAmounts';
 import {saleLineDetails} from './saleLineDetails';
 import {reportTheme as theme} from './reportTheme';
 import {readTicketFormat, type TicketFormat} from './ticketFormat';
@@ -71,7 +72,7 @@ const formatPrintDate = (dateValue: any, lang: Lang) => {
 };
 
 const formatAmount = (amount: number, currency: string) =>
-  `${Number(amount || 0).toLocaleString()} ${currency}`;
+  `${Number(amount || 0).toLocaleString()}${currency ? ' '+currency : ''}`;
 
 const formatAltAmount = (amount: number, currency: string) =>
   `${Number(amount || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
@@ -139,12 +140,8 @@ export const writeAndPrint = (printWindow: Window, html: string) => {
 
 export const buildInvoiceHtml = (data: any, user: any = null) => {
     const lang = getPrintLanguage(user);
-    const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
-    const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
-    const rate = Number(data?.tauxChange || getEffectiveRate());
-    const storedTotal = Number(data?.montantTotal || data?.total || 0);
-    // storedTotal is already in saleCurrency (data.devise). No need to normalize it from shopCurrency!
-    const displayTotal = storedTotal;
+    const snapshot = saleAmounts(data ?? {});
+    const displayTotal = snapshot.originalAmount ?? 0;
 
     const invoiceData: InvoiceData = {
       ...data,
@@ -156,7 +153,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
         }
         return [];
       })(),
-      currency: saleCurrency,
+      currency: snapshot.saleCurrency ?? '',
       montantTotal: displayTotal,
       total: displayTotal,
       entreprise: {
@@ -165,15 +162,17 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
       },
     };
 
-    const altCurrency = invoiceData.currency === 'CDF' ? 'USD' : 'CDF';
-    const getAltAmount = (amount: number) => normalizeAmount(amount, invoiceData.currency, altCurrency, rate);
+    const equivalent = (amount: number) => {
+      const value=historicalAmount(amount,snapshot.saleCurrency,snapshot.altCurrency,snapshot.rate);
+      return value===null?'':formatAltAmount(value,snapshot.altCurrency!);
+    };
 
     const companyName = esc(invoiceData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(invoiceData.entreprise?.adresse || t(lang, 'Adresse de l\'entreprise', 'Company address'));
     const companyPhone = esc(invoiceData.entreprise?.telephone || t(lang, 'Téléphone non défini', 'Phone not set'));
     const clientName = esc(invoiceData.clientName || invoiceData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
     const invoiceNumber = esc(invoiceData.id?.toString().toUpperCase());
-    const paymentMethod = esc(invoiceData.methodePaiement || t(lang, 'Espèces', 'Cash'));
+    const paymentMethod = esc(invoiceData.methodePaiement || t(lang, 'Non renseigné', 'Not recorded'));
     const total = Number(invoiceData.montantTotal || invoiceData.total || 0);
     const refunded = isRefundedSale(invoiceData);
 
@@ -226,7 +225,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
               <div class="info-block" style="text-align: right; background: #f8fafc; padding: 20px; border-radius: 12px;">
                 <h4>${t(lang, 'Détails de facturation', 'Billing details')}</h4>
                 <p style="font-weight: 600; color: #0f172a; margin-top: 4px;">${t(lang, 'N° Facture', 'Invoice No.')}: <span style="color: ${theme.accent};">#${invoiceNumber}</span></p>
-                <p style="font-weight: 600; color: #0f172a;">${t(lang, 'Date', 'Date')}: ${formatPrintDate(invoiceData.date || invoiceData.createdAt || Date.now(), lang)}</p>
+                <p style="font-weight: 600; color: #0f172a;">${t(lang, 'Date', 'Date')}: ${invoiceData.date || invoiceData.createdAt ? formatPrintDate(invoiceData.date || invoiceData.createdAt, lang) : '—'}</p>
               </div>
             </div>
     
@@ -241,10 +240,11 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
               </thead>
               <tbody>
                 ${(invoiceData.items || []).map((item: any) => {
-                  const pu = Number(item.prixUnitaire || item.prix || 0);
+                  const pu = recordedMoney(item.prixUnitaire ?? item.prix) ?? 0;
                   const quantity = Number(item.quantite || item.quantity || 1);
-                  const total = pu * quantity;
+                  const total = recordedMoney(item.totalLigneOrigine) ?? pu * quantity;
                   const details = saleLineDetails(item,lang);
+                  const unitEquivalent=equivalent(pu), lineEquivalent=equivalent(total);
                   return `
                   <tr>
                     <td style="font-weight: 700; color: #0f172a;">
@@ -253,12 +253,10 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
                     </td>
                     <td style="text-align: center; color: #475569; font-weight: 600;">${quantity}</td>
                     <td style="text-align: right; color: #475569; font-weight: 600;">
-                      ${formatAmount(pu, invoiceData.currency)}<br/>
-                      <span style="font-size: 10px; color: #94a3b8;">≈ ${formatAltAmount(getAltAmount(pu), altCurrency)}</span>
+                      ${formatAmount(pu, invoiceData.currency)}${unitEquivalent?`<br/><span class="sale-fx-equivalent" style="font-size:10px;color:#64748b;">≈ ${unitEquivalent}</span>`:''}
                     </td>
                     <td style="text-align: right; font-weight: 800; color: #0f172a;">
-                      ${formatAmount(total, invoiceData.currency)}<br/>
-                      <span style="font-size: 11px; color: #94a3b8; font-weight: 600;">≈ ${formatAltAmount(getAltAmount(total), altCurrency)}</span>
+                      ${formatAmount(total, invoiceData.currency)}${lineEquivalent?`<br/><span class="sale-fx-equivalent" style="font-size:11px;color:#64748b;">≈ ${lineEquivalent}</span>`:''}
                     </td>
                   </tr>
                 `;
@@ -268,21 +266,18 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
     
             <div class="total-section">
               <div class="total-card" style="box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05); border: 1px solid #e2e8f0; border-radius: 16px;">
-                <div class="total-row" style="color: #64748b; font-weight: 600;">
-                  <span>${t(lang, 'Sous-total', 'Subtotal')}</span>
-                  <span>${formatAmount(total, invoiceData.currency)}</span>
-                </div>
                 <div class="total-row grand-total" style="background: ${theme.ink}; color: white; margin: 16px -24px -24px; padding: 20px 24px; border-radius: 0 0 16px 16px;">
                   <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
-                    <span style="font-size: 16px;">${t(lang, 'Net à Payer', 'Net to pay')}</span>
+                    <span style="font-size: 16px;">${t(lang, 'Total de la vente', 'Sale total')}</span>
                     <span style="color: #4ade80;">${formatAmount(total, invoiceData.currency)}</span>
                   </div>
-                  <div style="font-size: 13px; color: #94a3b8; font-weight: 600; text-align: right; width: 100%;">
-                    ${t(lang, 'Soit environ', 'Approximately')} ${formatAltAmount(getAltAmount(total), altCurrency)}
-                  </div>
+                  ${equivalent(total)?`<div class="sale-fx-equivalent" style="font-size:13px;color:#cbd5e1;text-align:right;width:100%;">
+                    ${t(lang,'Soit environ au taux de la vente','Approximately at the recorded sale rate')} ${equivalent(total)}
+                  </div>`:''}
                 </div>
               </div>
             </div>
+            ${!snapshot.saleCurrency ? `<p class="sale-fx-notice">${t(lang,'Devise d’origine non renseignée.','Original currency not recorded.')}</p>` : snapshot.rate===null ? `<p class="sale-fx-notice">${t(lang,'Taux de change non enregistré : montant d’origine uniquement.','No recorded exchange rate: original amount only.')}</p>` : ''}
             
             <div style="margin-top: 80px; text-align: center; color: #94a3b8; font-size: 14px; padding-top: 20px; border-top: 2px dashed #e2e8f0;">
               <p style="font-weight: 600; color: #64748b; margin-bottom: 4px;">${t(lang, 'Merci pour votre confiance !', 'Thank you for your trust!')}</p>
@@ -309,13 +304,8 @@ export const generateInvoice = (data: any, user: any = null) => {
 export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat = readTicketFormat()) => {
     const lang = getPrintLanguage(user);
     const widthMm = width === 58 ? 58 : 80;
-    const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
-    const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
-    const rate = Number(data?.tauxChange);
-    const hasRate = Number.isFinite(rate) && rate > 0;
-    const storedTotal = Number(data?.montantTotal || data?.total || 0);
-    // storedTotal is already in saleCurrency (data.devise). No need to normalize it from shopCurrency!
-    const displayTotal = storedTotal;
+    const snapshot = saleAmounts(data ?? {});
+    const displayTotal = snapshot.originalAmount ?? 0;
 
     const ticketData = {
       ...data,
@@ -327,14 +317,16 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
         }
         return [];
       })(),
-      currency: saleCurrency,
+      currency: snapshot.saleCurrency ?? '',
       montantTotal: displayTotal,
       total: displayTotal,
       entreprise: data?.entreprise || user?.entreprise,
     };
 
-    const altCurrency = ticketData.currency === 'CDF' ? 'USD' : 'CDF';
-    const getAltAmount = (amount: number) => normalizeAmount(amount, ticketData.currency, altCurrency, rate);
+    const equivalent = (amount:number) => {
+      const converted=historicalAmount(amount,snapshot.saleCurrency,snapshot.altCurrency,snapshot.rate);
+      return converted===null?'':formatAltAmount(converted,snapshot.altCurrency!);
+    };
 
     const companyName = esc(ticketData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(ticketData.entreprise?.adresse || '');
@@ -342,7 +334,7 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
     const ticketNumber = esc(ticketData.id?.toString().toUpperCase());
     const total = Number(ticketData.montantTotal || ticketData.total || 0);
     const clientName = esc(ticketData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
-    const paymentMethod = esc(ticketData.methodePaiement || t(lang, 'Espèces', 'Cash'));
+    const paymentMethod = esc(ticketData.methodePaiement || t(lang, 'Non renseigné', 'Not recorded'));
     const amountReceived = Number(ticketData.montantRecu ?? 0);
     const method = String(ticketData.methodePaiement ?? '').trim().toLowerCase();
     const isCash = ['espèces', 'especes', 'cash'].includes(method);
@@ -404,15 +396,16 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
 
           <div class="items">
             ${(ticketData.items || []).map((item: any) => {
-              const pu = Number(item.prixUnitaire || item.prix || 0);
+              const pu = recordedMoney(item.prixUnitaire ?? item.prix) ?? 0;
               const quantity = Number(item.quantite || item.quantity || 1);
-              const lineTotal = pu * quantity;
+              const lineTotal = recordedMoney(item.totalLigneOrigine) ?? pu * quantity;
+              const lineEquivalent = equivalent(lineTotal);
               const details = saleLineDetails(item,lang);
               return `
               <div class="item-row">
                               <div style="flex: 2;">${esc(item.nomAffiche || item.nom)}${details.length ? `<div class="sale-line-details" style="font-size:9px;">${details.map(detail=>`<div>${esc(detail)}</div>`).join('')}</div>` : ''}<span style="display:block;font-size:9px;">${formatAmount(pu, ticketData.currency)} x${quantity}</span></div>
                 <div style="flex: 1.5; text-align: right;">
-                  ${formatAmount(lineTotal, ticketData.currency)}${hasRate?`<br/><span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>`:''}
+                  ${formatAmount(lineTotal, ticketData.currency)}${lineEquivalent?`<br/><span class="sale-fx-equivalent" style="font-size:9px;">(≈${lineEquivalent})</span>`:''}
                 </div>
               </div>
               `;
@@ -425,7 +418,7 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
             <span>${t(lang, 'TOTAL', 'TOTAL')}</span>
             <div style="text-align: right;">
               <div>${formatAmount(total, ticketData.currency)}</div>
-              ${hasRate?`<div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>`: ''}
+              ${equivalent(total)?`<div class="sale-fx-equivalent" style="font-size:11px;font-weight:normal;margin-top:2px;">${t(lang, 'Soit ≈', 'Approx.')} ${equivalent(total)}</div>`:''}
             </div>
           </div>
           ${canShowTender ? `

@@ -30,7 +30,7 @@ import {
     RefreshCcw
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
-import { getEffectiveRate } from '../utils/currencyHelpers';
+import {recordedMoney,saleAmounts,sumHistoricalSales} from '../utils/historicalSaleAmounts';
 import { useTranslation } from '../hooks/useTranslation';
 import api from '../api/axios';
 import { toast } from 'sonner';
@@ -68,7 +68,10 @@ interface Sale {
 const Sales = () => {
     const navigate = useNavigate();
     const { t } = useTranslation();
-    const { currency, user, exchangeRate } = useAuthStore();
+    const { currency, user } = useAuthStore();
+    const fr=user?.preferences?.language!=='en';
+    const formatHistorical=(amount:number|null,code:string|null)=>amount===null?'—':amount.toLocaleString(undefined,{maximumFractionDigits:code==='CDF'?0:2});
+    const notConverted=fr?'Conversion indisponible':'Conversion unavailable';
     const [sales, setSales] = useState<Sale[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
@@ -92,34 +95,6 @@ const Sales = () => {
     useEffect(() => {
         fetchSales();
     }, []);
-
-    const shopCurrency = (user?.entreprise?.devise === 'FC' ? 'CDF' : user?.entreprise?.devise) || 'CDF';
-
-    const convertAmount = (amount: number, from: string, to: string, rate: number) => {
-        const safeAmount = Number(amount) || 0;
-        const safeRate = Number(rate);
-        if (from === to) return safeAmount;
-        if (!Number.isFinite(safeRate) || safeRate <= 0) return safeAmount;
-        if (from === 'USD' && to === 'CDF') return Math.round(safeAmount * safeRate);
-        if (from === 'CDF' && to === 'USD') return Math.round((safeAmount / safeRate) * 100) / 100;
-        return safeAmount;
-    };
-
-    const getSaleDisplayAmounts = (sale: any) => {
-        const storedAmount = Number(sale?.montantTotal || 0);
-        const saleCurrency = sale?.devise || shopCurrency;
-        const rate = Number(sale?.tauxChange || getEffectiveRate());
-        const altCurrency = saleCurrency === 'USD' ? 'CDF' : 'USD';
-
-        // The backend stores montantTotal directly in the saleCurrency. No need to reconstruct it from shopCurrency.
-        const originalAmount = storedAmount;
-        const convertedAmount = convertAmount(originalAmount, saleCurrency, altCurrency, rate);
-        const displayCurrencyAmount = convertAmount(originalAmount, saleCurrency, currency, rate);
-
-        return { saleCurrency, altCurrency, originalAmount, convertedAmount, displayCurrencyAmount };
-    };
-
-    const getNormalizedAmount = (sale: any) => getSaleDisplayAmounts(sale).displayCurrencyAmount;
 
     const fetchSales = async () => {
         setLoading(true);
@@ -210,17 +185,17 @@ const Sales = () => {
         const headers=[t('salesExcelReference'),t('salesExcelCustomer'),t('date'),t('salesExcelPaymentMethod'),t('salesExcelItems'),
           fr?'Montant d’origine':'Original amount',fr?'Devise d’origine':'Original currency',fr?'Montant indicatif':'Indicative amount',
           fr?'Devise d’affichage':'Display currency',t('salesExcelRate'),fr?'Statut':'Status'];
-        const rows=filteredSales.map(s=>[
+        const rows=filteredSales.map(s=>{const fx=saleAmounts(s,currency);return [
           s.id,s.clientInfo?.nom||t('walkInCustomer'),new Date(s.createdAt),s.methodePaiement,s.articles?.length||0,
-          reportNumber(s.montantTotal),s.devise||user?.entreprise?.devise||'CDF',reportNumber(getNormalizedAmount(s)),currency,reportNumber(s.tauxChange),s.statut||'—',
-        ]);
+          reportNumber(s.montantTotal),fx.saleCurrency,reportNumber(fx.displayCurrencyAmount),fx.displayCurrencyAmount===null?null:currency,reportNumber(fx.rate),s.statut||'—',
+        ];});
         try{
           await exportStyledWorkbook([
             {name:fr?'Ventes':'Sales',title:fr?'Rapport des ventes':'Sales report',headers,rows,
               scope:[filterDate||(fr?'Dates chargées':'Loaded dates'),saleStatus||(fr?'Tous statuts':'All statuses'),fr?'Historique filtré':'Filtered history'].join(' · ')},
             {name:fr?'Périmètre':'Scope',headers:[fr?'Repère':'Field',fr?'Valeur':'Value'],rows:[
               [fr?'Périmètre':'Coverage',fr?'Ventes filtrées parmi les lignes chargées.':'Filtered sales within the loaded rows.'],
-              [fr?'Conversion':'Conversion',fr?'Montants indicatifs au taux historique ou de repli.':'Indicative amounts at the historical or fallback rate.'],
+              [fr?'Conversion':'Conversion',fr?'Taux enregistré uniquement. Les conversions impossibles restent vides.':'Recorded rate only. Unavailable conversions are blank.'],
               [fr?'Fuseau du filtre':'Date filter timezone','Africa/Kinshasa'],[fr?'Statut':'Status',saleStatus||'—'],
             ]}
           ],'LUMO-ventes-'+new Date().toISOString().slice(0,10));toast.success(t('excelExportSuccess'));
@@ -248,16 +223,10 @@ const Sales = () => {
     }, [searchTerm, filterDate, filterMethod,saleStatus,saleCurrencyFilter]);
 
     // Report Calculations
-    const reportStats = {
-        totalRevenue: filteredSales.reduce((acc, s) => acc + getNormalizedAmount(s), 0),
-        count: filteredSales.length,
-        averageValue: filteredSales.length > 0 ? filteredSales.reduce((acc, s) => acc + getNormalizedAmount(s), 0) / filteredSales.length : 0,
-        methodSplit: filteredSales.reduce((acc: any, s) => {
-            const normalizedAmt = getNormalizedAmount(s);
-            acc[s.methodePaiement] = (acc[s.methodePaiement] || 0) + normalizedAmt;
-            return acc;
-        }, {})
-    };
+    const reportStats = sumHistoricalSales(filteredSales,currency);
+    const excludedLabel=fr
+      ? `${reportStats.excluded} vente(s) exclue(s) des totaux : montant, devise ou taux enregistré manquant.`
+      : `${reportStats.excluded} sale(s) excluded from totals: amount, currency, or recorded rate missing.`;
 
     if (!loading && loadError) return <LoadFailure onRetry={fetchSales} />;
     if (loading) return <PageSkeleton />;
@@ -277,7 +246,7 @@ const Sales = () => {
                 </div>
             </div>
 
-            <div className="service-disclosure">Historique chargé : {sales.length} vente(s), maximum demandé 200. Les montants convertis sont indicatifs, incluant les opérations remboursées si elles correspondent aux filtres. Consultez la comptabilité pour les résultats nets enregistrés.</div><div className="service-filter"><label>Statut<select value={saleStatus} onChange={e=>setSaleStatus(e.target.value)}><option value="">Tous</option>{Array.from(new Set(sales.map(s=>s.statut).filter(Boolean))).map(k=><option key={k} value={k}>{k}</option>)}</select></label><label>Devise d’origine<select value={saleCurrencyFilter} onChange={e=>setSaleCurrencyFilter(e.target.value)}><option value="">Toutes</option><option>USD</option><option>CDF</option></select></label></div>
+            <div className="service-disclosure">Historique chargé : {sales.length} vente(s), maximum demandé 200. Les conversions utilisent le taux de chaque vente. Les opérations remboursées peuvent figurer selon les filtres ; le résultat net est dans Comptabilité. {reportStats.excluded>0&&<strong data-sales-fx-warning>{excludedLabel}</strong>}</div><div className="service-filter"><label>Statut<select value={saleStatus} onChange={e=>setSaleStatus(e.target.value)}><option value="">Tous</option>{Array.from(new Set(sales.map(s=>s.statut).filter(Boolean))).map(k=><option key={k} value={k}>{k}</option>)}</select></label><label>Devise d’origine<select value={saleCurrencyFilter} onChange={e=>setSaleCurrencyFilter(e.target.value)}><option value="">Toutes</option><option>USD</option><option>CDF</option></select></label></div>
             {/* Stats Cards Section */}
             <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '24px' }}>
                 <div className="premium-card" style={{ padding: '20px', background: 'linear-gradient(135deg, rgba(21,94,88,0.1) 0%, rgba(168,85,247,0.05) 100%)', border: '1px solid rgba(21,94,88,0.2)', position: 'relative', overflow: 'hidden' }}>
@@ -289,7 +258,7 @@ const Sales = () => {
                         <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)', letterSpacing: '0.02em' }}>Total historique filtré</span>
                     </div>
                     <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: '1', letterSpacing: '-0.02em' }}>
-                        {reportStats.totalRevenue.toLocaleString()} <span style={{ fontSize: '1rem', color: 'var(--primary)', fontWeight: 700 }}>{currency}</span>
+                        {formatHistorical(reportStats.totalRevenue,currency)} <span style={{ fontSize: '1rem', color: 'var(--primary)', fontWeight: 700 }}>{currency}</span>
                     </div>
                 </div>
 
@@ -302,7 +271,7 @@ const Sales = () => {
                         <span style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--text-main)', letterSpacing: '0.02em' }}>{t('averageBasket')}</span>
                     </div>
                     <div style={{ fontSize: '2.4rem', fontWeight: 800, color: 'var(--text-main)', lineHeight: '1', letterSpacing: '-0.02em' }}>
-                        {Math.round(reportStats.averageValue).toLocaleString()} <span style={{ fontSize: '1rem', color: 'var(--success)', fontWeight: 700 }}>{currency}</span>
+                        {formatHistorical(reportStats.averageValue,currency)} <span style={{ fontSize: '1rem', color: 'var(--success)', fontWeight: 700 }}>{currency}</span>
                     </div>
                 </div>
 
@@ -410,7 +379,7 @@ const Sales = () => {
                         <tbody>
                             <AnimatePresence>
                                 {currentItems.map((sale, i) => {
-                                    const fx = getSaleDisplayAmounts(sale);
+                                    const fx = saleAmounts(sale,currency);
 
                                     return (
                                         <motion.tr
@@ -444,10 +413,10 @@ const Sales = () => {
                                             </td>
                                             <td style={{ padding: '24px', textAlign: 'right' }}>
                                                 <div style={{ fontWeight: 800, fontSize: '1.4rem', color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
-                                                    {fx.originalAmount?.toLocaleString()} <span style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 700 }}>{fx.saleCurrency}</span>
+                                                    {formatHistorical(fx.originalAmount,fx.saleCurrency)} <span style={{ fontSize: '0.85rem', color: 'var(--primary)', fontWeight: 700 }}>{fx.saleCurrency}</span>
                                                 </div>
                                                 <div style={{ fontSize: '0.95rem', color: 'var(--success)', fontWeight: 800, marginTop: '2px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '6px' }}>
-                                                    <RefreshCcw size={14} /> {fx.convertedAmount.toLocaleString()} {fx.altCurrency}
+                                                    {fx.convertedAmount===null?<span data-sale-fx-missing>{notConverted}</span>:<><RefreshCcw size={14} aria-hidden="true"/> {formatHistorical(fx.convertedAmount,fx.altCurrency)} {fx.altCurrency}</>}
                                                 </div>
                                                 <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '6px' }}>
                                                     {sale.articles?.length || 0} {t('articles')} · <span style={{ color: sale.statut === 'Remboursée' ? 'var(--danger)' : 'var(--success)' }}>{sale.statut || t('paid')}</span>
@@ -595,14 +564,14 @@ const Sales = () => {
                             <div style={{ textAlign: 'right' }}>
                                 <p style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{t('totalAmount')}</p>
                                 {(() => {
-                                    const fx = getSaleDisplayAmounts(selectedSale);
+                                    const fx = saleAmounts(selectedSale,currency);
                                     return (
                                         <div>
                                             <p style={{ fontWeight: 800, fontSize: '1.4rem', color: 'var(--primary)', margin: 0 }}>
-                                                {fx.originalAmount.toLocaleString()} {fx.saleCurrency}
+                                                {formatHistorical(fx.originalAmount,fx.saleCurrency)} {fx.saleCurrency}
                                             </p>
                                             <p style={{ fontSize: '0.9rem', color: 'var(--success)', fontWeight: 800, margin: '4px 0 0 0' }}>
-                                                ≙ {fx.convertedAmount.toLocaleString()} {fx.altCurrency}
+                                                {fx.convertedAmount===null?notConverted:`≈ ${formatHistorical(fx.convertedAmount,fx.altCurrency)} ${fx.altCurrency}`}
                                             </p>
                                         </div>
                                     );
@@ -617,9 +586,9 @@ const Sales = () => {
                                     <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '16px', borderRadius: '14px', border: '1.5px solid var(--border)' }}>
                                         <div>
                                             <p style={{ fontWeight: 800, color: 'var(--text-main)' }}>{art.nom}</p>
-                                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{art.quantite} x {art.prixUnitaire?.toLocaleString()} {currency}</p>
+                                            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{art.quantite} x {formatHistorical(recordedMoney(art.prixUnitaire),saleAmounts(selectedSale).saleCurrency)} {saleAmounts(selectedSale).saleCurrency}</p>
                                         </div>
-                                        <p style={{ fontWeight: 700 }}>{(art.quantite * art.prixUnitaire)?.toLocaleString()} {currency}</p>
+                                        <p style={{ fontWeight: 700 }}>{formatHistorical(recordedMoney(art.totalLigneOrigine) ?? recordedMoney(art.quantite * art.prixUnitaire),saleAmounts(selectedSale).saleCurrency)} {saleAmounts(selectedSale).saleCurrency}</p>
                                     </div>
                                 ))}
                             </div>
@@ -654,13 +623,14 @@ const Sales = () => {
                 maxWidth="600px"
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+                    {reportStats.excluded>0&&<p className="service-disclosure">{excludedLabel}</p>}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
                         <div className="glass" style={{ padding: '24px', borderRadius: '24px', border: '1px solid var(--primary-glow)', background: 'var(--primary-glow)' }}>
                             <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
                                 <TrendingUp size={20} />
                             </div>
                             <p style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>Total historique filtré</p>
-                            <h3 style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--primary)' }}>{reportStats.totalRevenue.toLocaleString()} {currency}</h3>
+                            <h3 style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--primary)' }}>{formatHistorical(reportStats.totalRevenue,currency)} {currency}</h3>
                         </div>
                         <div className="glass" style={{ padding: '24px', borderRadius: '24px', border: '1px solid var(--border)' }}>
                             <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', border: '1px solid var(--border)' }}>
@@ -683,7 +653,7 @@ const Sales = () => {
                                     <div style={{ height: '8px', background: 'var(--bg-main)', borderRadius: '10px', overflow: 'hidden' }}>
                                         <motion.div
                                             initial={{ width: 0 }}
-                                            animate={{ width: `${reportStats.totalRevenue>0?Math.max(0,Math.min(100,amount/reportStats.totalRevenue*100)):0}%` }}
+                                            animate={{ width: `${reportStats.totalRevenue!==null&&reportStats.totalRevenue>0?Math.max(0,Math.min(100,amount/reportStats.totalRevenue*100)):0}%` }}
                                             style={{ height: '100%', background: 'var(--primary)', borderRadius: '10px' }}
                                         />
                                     </div>
@@ -696,7 +666,7 @@ const Sales = () => {
                     </div>
 
                     <div style={{ textAlign: 'center', padding: '20px', background: 'var(--bg-main)', borderRadius: '20px', border: '1px dashed var(--border)' }}>
-                        <p style={{ fontWeight: 700, color: 'var(--text-muted)' }}>{t('averageBasket')}: <span style={{ color: 'var(--text-main)' }}>{reportStats.averageValue.toLocaleString()} {currency}</span></p>
+                        <p style={{ fontWeight: 700, color: 'var(--text-muted)' }}>{t('averageBasket')}: <span style={{ color: 'var(--text-main)' }}>{formatHistorical(reportStats.averageValue,currency)} {currency}</span></p>
                     </div>
 
                     <button className="btn-premium primary" style={{ width: '100%' }} onClick={() => setShowReportModal(false)}>

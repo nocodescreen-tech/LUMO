@@ -25,6 +25,10 @@ Le test Chromium automatisé (`client/scripts/browser-smoke.mjs`) couvre l'inter
 3. Depuis une vente confirmée, ouvrir **Aperçu du ticket** et vérifier numéro, lignes, total et devise. Ouvrir le même ticket depuis l’historique. Tester en USD et en CDF. Un crédit n’affiche pas de monnaie à rendre. Un ticket historique sans taux enregistré n’affiche pas de conversion inventée.
 4. Fermer puis rouvrir l’aperçu sans créer de vente ; vérifier le stock et la clôture de caisse. La recette locale en Chromium ne remplace pas l’essai d’une imprimante physique.
 
+### Réimpression et devise d’origine
+
+Pour une vente de **12,75 USD** enregistrée au taux **2 500 CDF/USD**, modifier ensuite le taux de préférence à **3 200**. La facture et le ticket doivent toujours afficher 12,75 USD et un équivalent indicatif de **31 875 CDF**. Une vente ancienne sans taux garde son montant et sa devise d’origine ; aucun équivalent n’est recréé. Dans l’historique et l’Excel, si la conversion vers la devise d’affichage est impossible, le montant converti reste vide et la ligne n’entre pas dans les totaux convertis. Une vente déjà libellée dans la devise d’affichage ne nécessite pas de taux.
+
 ## Circuit boutique complet : achats, stock, caisse et rapports
 
 Utiliser un espace fictif dédié, avec comptabilité CDF et un taux de 2 500 CDF par USD. Sur le candidat commercial, le scénario automatisé **commercial retail rehearsal** exécute les appels métier sur PostgreSQL et compare les écritures aux rapports. Pour la recette Render/Android, reprendre les mêmes chiffres dans l’interface :
