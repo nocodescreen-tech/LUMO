@@ -5,19 +5,35 @@ function variantError() {
 }
 
 function saleVariantSelection(product, item, fromQuote = false) {
-  if (product.metadata?.posVariantMode !== 'options') return null;
-  const groups = new Map();
+  const rows = [];
   for (const row of Array.isArray(product.variantes) ? product.variantes : []) {
     if (typeof row?.nom !== 'string' || typeof row?.valeur !== 'string') continue;
     const label = row.nom.trim();
-    const options = row.valeur.split(',').map(s => s.trim()).filter(Boolean);
-    if (!label || !options.length) continue;
+    const value = row.valeur.trim();
+    if (label && value) rows.push({label, value});
+  }
+  if (fromQuote || !rows.length) return {name:product.nom, metadata:null};
+  if (product.metadata?.posVariantMode !== 'options') {
+    // Older POS builds sent one label/value in metadata instead of the structured selection.
+    const metadata = item.metadata;
+    const choices = item.selectedVariantes === undefined && metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+      ? Object.entries(metadata).map(([nom,valeur])=>({nom,valeur})) : item.selectedVariantes;
+    if (!Array.isArray(choices) || choices.length!==1 || typeof choices[0]?.nom!=='string' || typeof choices[0]?.valeur!=='string') throw variantError();
+    const label=choices[0].nom.trim().toLowerCase(), value=choices[0].valeur.trim();
+    const match=rows.find(row=>row.label.toLowerCase()===label && row.value===value);
+    if (!match) throw variantError();
+    return {name:product.nom+' - '+match.label, metadata:Object.fromEntries([[match.label,match.value]])};
+  }
+  const groups = new Map();
+  for (const {label,value} of rows) {
+    const options = value.split(',').map(s => s.trim()).filter(Boolean);
+    if (!options.length) continue;
     const key = label.toLowerCase();
     const found = groups.get(key) ?? {label, values:new Set()};
     for (const value of options) found.values.add(value);
     groups.set(key, found);
   }
-  if (!groups.size || fromQuote) return {name: product.nom, metadata:null};
+  if (!groups.size) return {name: product.nom, metadata:null};
   if (!Array.isArray(item.selectedVariantes) || item.selectedVariantes.length !== groups.size) throw variantError();
   const selected = new Map();
   for (const choice of item.selectedVariantes) {

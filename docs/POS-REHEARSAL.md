@@ -53,6 +53,8 @@ Dans **Produits → Modifier → Sélection en caisse**, choisir **Choix par car
 
 Si le vendeur ne propose que des associations précises (par exemple 3 Go avec un GPU intégré, 8 Go avec une carte dédiée), utiliser **Choix d’une configuration enregistrée** et saisir une ligne complète par association réelle. Les fiches préexistantes gardent ce mode tant qu’on ne le change pas. Prix et stock restent communs à la référence ; pour des stocks ou prix distincts, créer des références d’article séparées. Aucun changement des données historiques ni aucune migration.
 
+À l’encaissement, le serveur compare la configuration choisie avec le catalogue et enregistre l’intitulé et les caractéristiques de la vente. Une configuration modifiée ou disparue avant validation est refusée sans sortie de stock ; sélectionnez-la à nouveau. Après la vente, renommer le produit ou modifier ses caractéristiques ne change pas le ticket, la facture ou le bon de livraison. Rejouer avec les rouleaux 58 et 80 mm : les caractéristiques et les numéros de série enregistrés doivent rester lisibles, sans afficher d’IMEI. Un devis existant qui ne contient pas de configuration n’en invente pas à la conversion.
+
 La recherche du POS accepte aussi les caractéristiques et le code-barres. Exemple : `8gb GTX 1650` trouve les fiches qui proposent effectivement ces choix ; dans le mode « configuration enregistrée », les critères doivent appartenir à la même configuration. Tapez le code-barres complet, zéros initiaux inclus. Une recherche ne présélectionne aucune option.
 
 ### Corriger une configuration dans le panier

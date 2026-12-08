@@ -185,7 +185,7 @@ exports.createSale = async (req, res, next) => {
           return {
                       id: item.id,
                       nom: productRef.nom,
-                      nomAffiche: variantSnapshot ? variantSnapshot.name : item.nomAffiche || item.nom,
+                      nomAffiche: variantSnapshot.name,
                       prixUnitaire,
                       quantite,
                       prixAchat: rawPrixAchat,
@@ -195,7 +195,7 @@ exports.createSale = async (req, res, next) => {
                       totalLigneCDF: Math.round((prixUnitaireCDF * quantite) * 100) / 100,
                       totalLigneUSD: Math.round(((prixUnitaireCDF * quantite) / finalRate) * 100) / 100,
                       deviseProduit: productDevise,
-                      metadata: variantSnapshot ? variantSnapshot.metadata : item.metadata || null,
+                      metadata: variantSnapshot.metadata,
                       serialUnits:serialLines.get(item)||[],
                     };
         })

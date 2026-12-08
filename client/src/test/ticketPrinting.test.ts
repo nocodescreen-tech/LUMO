@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { buildTicketHtml, writeAndPrint } from '../utils/printHelpers';
+import { buildInvoiceHtml, buildTicketHtml, writeAndPrint } from '../utils/printHelpers';
 import { readTicketFormat, writeTicketFormat } from '../utils/ticketFormat';
 
 const dated = '2026-12-07T10:00:00.000Z';
@@ -77,5 +77,23 @@ test('ticket logos are constrained to the printable content width on both rolls'
     const dom = new DOMParser().parseFromString(buildTicketHtml({id: 10}, profile, width), 'text/html');
     expect(dom.querySelector('img.ticket-logo')?.getAttribute('src')).toBe('/test-wide-logo.png');
     expect(dom.querySelector('style')?.textContent).toMatch(/\.ticket-logo\s*\{[^}]*max-width:\s*100%/);
+  }
+});
+
+test('both receipt widths and invoice show recorded configuration and serial without IMEI, unsafe markup, or duplicates',()=>{
+  const sale={id:15,createdAt:dated,devise:'USD',montantTotal:18,tauxChange:2500,articles:[{
+    nom:'Portable ancien',nomAffiche:'Portable - Standard',prixUnitaire:18,quantite:1,
+    metadata:{RAM:'8 Go',CPU:'Core i5',GPU:'Intel UHD <i>',Autre:{omitted:true}},
+    serialUnits:[{serial:'000ABC',imei:'not-for-a-ticket'},{serial:'000ABC'},{serial:'002 DEF'}],
+  }]};
+  for(const html of [buildTicketHtml(sale,company,58),buildTicketHtml(sale,company,80),buildInvoiceHtml(sale,company)]){
+    const doc=new DOMParser().parseFromString(html,'text/html');
+    const details=doc.querySelector('.sale-line-details');
+    expect(Array.from(details?.children??[]).map(x=>x.textContent)).toEqual([
+      'RAM : 8 Go','CPU : Core i5','GPU : Intel UHD <i>','N° de série : 000ABC','N° de série : 002 DEF',
+    ]);
+    expect(details?.querySelector('i')).toBeNull();
+    expect(doc.body.textContent).not.toContain('not-for-a-ticket');
+    expect(doc.body.textContent).toContain('Portable - Standard');
   }
 });

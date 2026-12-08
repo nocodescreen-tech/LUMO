@@ -1450,6 +1450,27 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(Number((await item.reload()).stock)).toBe(2);
  });
 
+ test('saved configuration stays on sale and commercial invoice after the catalogue changes',async()=>{
+  const owner=await User.create({nom:'Fictitious document shop',email:'saved-config-doc@example.invalid',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'saved-config-flow'}],entreprise:{nom:'Fictitious document shop',devise:'CDF'},preferences:{exchangeRate:2500}});
+  const auth='Bearer '+generateToken(owner.id,'saved-config-flow').accessToken;
+  const send=(url,body)=>request(app).post(url).set('Authorization',auth).send(body);
+  const savedSpecs='RAM 8 Go · Core i5 · Intel UHD',otherSpecs='RAM 16 Go · Core i7 · GTX';
+  const item=await Product.create({nom:'Portable exemple',prix:10,prixAchat:4,devise:'USD',stock:3,userId:owner.id,
+   variantes:[{nom:'Standard',valeur:savedSpecs},{nom:'Plus',valeur:otherSpecs}]});
+  expect((await send('/cash/open',{openingBalance:100000})).status).toBe(201);
+  const line={id:item.id,nom:item.nom,prix:10,quantite:1};
+  const base=payload(item,1,10);
+  const invalid=await send('/sales',{...base,items:[{...line,selectedVariantes:[{nom:'Standard',valeur:otherSpecs}]}]});
+  expect(invalid.status).toBe(409);expect(Number((await item.reload()).stock)).toBe(3);
+  const response=await send('/sales',{...base,items:[{...line,nomAffiche:'Portable provisoire',selectedVariantes:[{nom:'Standard',valeur:savedSpecs}]}]});
+  expect(response.status).toBe(201);
+  expect(response.body.data.articles[0]).toMatchObject({nomAffiche:'Portable exemple - Standard',metadata:{Standard:savedSpecs}});
+  await item.update({nom:'Portable renommé',variantes:[{nom:'Standard',valeur:'RAM 32 Go'}]});
+  const doc=await send('/documents/issue',{type:'INVOICE',saleId:response.body.data.id,operationId:'variant-doc-example-001'});
+  expect(doc.status).toBe(201);
+  expect(doc.body.data.lines[0]).toMatchObject({name:'Portable exemple - Standard',metadata:{Standard:savedSpecs},unitPrice:10,quantity:1});
+  expect(Number((await item.reload()).stock)).toBe(2);
+ });
  test('commercial retail rehearsal reconciles purchase, stock, CDF and USD sale, refund, reports and cash close',async()=>{
   const {StockMovement}=require('../models');
   const owner=await User.create({

@@ -174,7 +174,7 @@ const server=createServer(async(req,res)=>{
    const body=JSON.parse(Buffer.concat(chunks).toString());
    if(successfulCheckout&&body.operationId&&body.devise==='CDF'&&body.montantTotal===125000&&body.items?.length===1){
     saleFixture.stock--;
-    return send(201,{success:true,data:{id:702,createdAt:'2026-12-08T12:00:00Z',devise:body.devise,montantTotal:body.montantTotal,montantRecu:body.montantRecu,methodePaiement:body.methodePaiement,items:body.items}});
+    return send(201,{success:true,data:{id:702,createdAt:'2026-12-08T12:00:00Z',devise:body.devise,montantTotal:body.montantTotal,montantRecu:body.montantRecu,methodePaiement:body.methodePaiement,items:body.items.map(line=>({...line,metadata:{RAM:'8 Go',CPU:'Core i5',GPU:'Intel UHD'},serialUnits:[{serial:'000ABC'}]}))}});
    }
    if(saleFixture.recorded||!body.operationId||body.devise!=='CDF'||body.montantTotal!==125000||body.items?.length!==1||body.items[0].quantite!==1||req.headers['x-lumo-client']!=='1')return send(409,{message:'Unexpected synthetic checkout'});
    saleFixture.recorded={operationId:body.operationId,id:701};
@@ -662,12 +662,14 @@ try{
  if(!await clickText('Aperçu du ticket'))throw Error('Missing receipt preview button');
  await wait(()=>evaluate(`(() => {
   const frame=document.querySelector('.lumo-ticket-paper');
-  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR');
+  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR')&&frame.srcdoc.includes('RAM : 8 Go')&&frame.srcdoc.includes('GPU : Intel UHD')&&frame.srcdoc.includes('N° de série : 000ABC');
  })()`));
  if(saleFixture.attempts!==2||saleFixture.stock!==1)throw Error('Preview changed stock or wrote another sale');
  const paper=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(path.join(out,'pos-ticket-preview-58mm.png'),Buffer.from(paper.data,'base64'));
- results.push({route:'/pos',width:412,checks:'sample print test, device-local 58 mm persistence, confirmed CDF receipt preview, no extra write'});
+ await evaluate(`(()=>{const s=document.querySelector('.lumo-ticket-panel select');s.value='80';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-paper')?.srcdoc.includes('--ticket-width: 80mm') && document.querySelector('.lumo-ticket-paper').srcdoc.includes('CPU : Core i5')`));
+ results.push({route:'/pos',width:412,checks:'sample print test, device-local 58 mm persistence, saved specifications and serial in both POS receipt widths, no extra write'});
  role='admin';
  await call('Page.navigate',{url:origin+'/sales'});
  await wait(()=>evaluate(`!!document.querySelector('[data-sale-actions="7701"]')`));

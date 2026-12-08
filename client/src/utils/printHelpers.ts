@@ -1,3 +1,4 @@
+import {saleLineDetails} from './saleLineDetails';
 import {reportTheme as theme} from './reportTheme';
 import {readTicketFormat, type TicketFormat} from './ticketFormat';
 import { normalizeAmount, getEffectiveRate } from './currencyHelpers';
@@ -243,17 +244,12 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
                   const pu = Number(item.prixUnitaire || item.prix || 0);
                   const quantity = Number(item.quantite || item.quantity || 1);
                   const total = pu * quantity;
-                  const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : null;
-                  const metadataLines = metadata
-                    ? Object.entries(metadata)
-                        .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-                        .map(([k, v]) => `${esc(k)}: ${typeof v === 'boolean' ? (v ? t(lang, 'Oui', 'Yes') : t(lang, 'Non', 'No')) : esc(v)}`)
-                    : [];
+                  const details = saleLineDetails(item,lang);
                   return `
                   <tr>
                     <td style="font-weight: 700; color: #0f172a;">
                                           ${esc(item.nomAffiche || item.nom)}
-                      ${metadataLines.length ? `<div style="margin-top: 4px; font-size: 11px; font-weight: 600; color: #64748b;">${metadataLines.join(' • ')}</div>` : ''}
+                      ${details.length ? `<div class="sale-line-details" style="margin-top:4px;font-size:11px;font-weight:600;color:#64748b;overflow-wrap:anywhere;">${details.map(detail=>`<div>${esc(detail)}</div>`).join('')}</div>` : ''}
                     </td>
                     <td style="text-align: center; color: #475569; font-weight: 600;">${quantity}</td>
                     <td style="text-align: right; color: #475569; font-weight: 600;">
@@ -411,13 +407,10 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
               const pu = Number(item.prixUnitaire || item.prix || 0);
               const quantity = Number(item.quantite || item.quantity || 1);
               const lineTotal = pu * quantity;
-              const metadata = item.metadata && typeof item.metadata === 'object' ? item.metadata : null;
-              const metaStr = metadata
-                ? Object.entries(metadata).filter(([, v]) => v != null && String(v).trim()).map(([k, v]) => `${esc(k)}:${esc(v)}`).join(' ')
-                : '';
+              const details = saleLineDetails(item,lang);
               return `
               <div class="item-row">
-                              <div style="flex: 2;">${esc(item.nomAffiche || item.nom)}${metaStr ? `<br/><span style="font-size:9px;">${metaStr}</span>` : ''}<br/><span style="font-size:9px;">${formatAmount(pu, ticketData.currency)} x${quantity}</span></div>
+                              <div style="flex: 2;">${esc(item.nomAffiche || item.nom)}${details.length ? `<div class="sale-line-details" style="font-size:9px;">${details.map(detail=>`<div>${esc(detail)}</div>`).join('')}</div>` : ''}<span style="display:block;font-size:9px;">${formatAmount(pu, ticketData.currency)} x${quantity}</span></div>
                 <div style="flex: 1.5; text-align: right;">
                   ${formatAmount(lineTotal, ticketData.currency)}${hasRate?`<br/><span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>`:''}
                 </div>

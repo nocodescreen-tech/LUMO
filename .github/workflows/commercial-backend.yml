@@ -45,7 +45,7 @@ jobs:
       - run: node --check scripts/verify-archive-copies.cjs
       - run: node --check scripts/verify-remote-archive.cjs
       - run: npm test -- --runInBand tests/backupArchiveCopies.test.js tests/backupStorage.test.js tests/backupRemoteArchive.test.js tests/backupCron.test.js
-      - run: npm test -- --runInBand tests/transactionSafety.unit.test.js tests/pagination.test.js tests/sessionOrigin.test.js tests/cacheMemory.test.js tests/backendHeaders.test.js tests/providerSafety.test.js tests/renderPilot.test.js tests/workspaceModules.test.js
+      - run: npm test -- --runInBand tests/transactionSafety.unit.test.js tests/pagination.test.js tests/sessionOrigin.test.js tests/cacheMemory.test.js tests/backendHeaders.test.js tests/providerSafety.test.js tests/renderPilot.test.js tests/workspaceModules.test.js tests/saleVariantSelection.test.js
       - run: npm test -- --runInBand tests/backupCron.postgres.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
 
