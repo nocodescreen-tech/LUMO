@@ -1318,6 +1318,48 @@ suite('Commercial PostgreSQL integration',()=>{
  expect(()=>archive.open(output.archive,foreign.id)).toThrow();
  }finally{if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
  });
+ test('dual backup recovery rehearsal authenticates downloaded copies from a synthetic shop',async()=>{
+  const fs=require('node:fs/promises'),{join}=require('node:path'),{tmpdir}=require('node:os');
+  const archive=require('../utils/backupArchive'),{save}=require('../services/backupStorage');
+  const {verifyArchiveCopies}=require('../scripts/verify-archive-copies.cjs');
+  const previous=process.env.LUMO_BACKUP_KEY_HEX;
+  process.env.LUMO_BACKUP_KEY_HEX=require('node:crypto').randomBytes(32).toString('hex');
+  const workspace=await fs.mkdtemp(join(tmpdir(),'lumo-recovery-roundtrip-'));
+  try{
+   const owner=await User.create({nom:'Recette R2 Firebase',email:'recovery-rehearsal@example.invalid',motDePasse:'TestOnlyPassword123!',
+    isVerified:true,isAdminValidated:true,role:'admin',entreprise:{nom:'Boutique fictive',devise:'USD'}});
+   await Product.create({nom:'Stock fictif contrôlé',prix:12,prixAchat:5,stock:4,userId:owner.id});
+   await Client.create({nom:'Client fictif',userId:owner.id});
+   const output=await archive.create(owner.id), name='lumo-'+output.archive.archiveId+'.json';
+   const source=join(workspace,name),r2=join(workspace,'r2-copy.json'),firebase=join(workspace,'firebase-copy.json');
+   await fs.writeFile(source,output.buffer,{mode:0o600});
+   const env={LUMO_BACKUP_STORAGE:'dual',LUMO_R2_ENDPOINT:'https://'+'1'.repeat(32)+'.r2.cloudflarestorage.com',
+    LUMO_R2_BUCKET:'lumo-test-isolated',LUMO_R2_ACCESS_KEY_ID:'fixture',LUMO_R2_SECRET_ACCESS_KEY:'fixture'};
+   // File-backed doubles represent the two independent downloads, not live cloud credentials.
+   const result=await save(source,name,owner.id,output.digest,{
+    env,firebaseReady:()=>true,
+    uploadR2:async(_opts,key,buffer,digest)=>{
+     expect(key).toBe('backups/'+owner.id+'/'+name);expect(digest).toBe(output.digest);
+     await fs.writeFile(r2,buffer,{mode:0o600});return true;
+    },
+    uploadFirebase:async(file,filename,id)=>{
+     expect(filename).toBe(name);expect(id).toBe(owner.id);
+     await fs.copyFile(file,firebase);return true;
+    },
+   });
+   expect(result).toEqual({status:'STORED',failure:null});
+   const report=await verifyArchiveCopies({r2,firebase,ownerId:owner.id,sha256:output.digest});
+   expect(report).toMatchObject({ok:true,archiveId:output.archive.archiveId,counts:{products:1,clients:1},databaseRestored:false});
+   expect(report.counts).toEqual(output.counts);
+   expect((await verifyArchiveCopies({r2,firebase,ownerId:b.id,sha256:output.digest})).ok).toBe(false);
+   await fs.writeFile(firebase,Buffer.from('copy altered'));
+   expect((await verifyArchiveCopies({r2,firebase,ownerId:owner.id,sha256:output.digest})).copies.firebase.status).toBe('HASH_MISMATCH');
+   expect(await Product.count({where:{userId:owner.id}})).toBe(1);
+  } finally {
+   await fs.rm(workspace,{recursive:true,force:true});
+   if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;
+  }
+ });
  test('backup key rotation preserves old archives and authenticates key identifiers',async()=>{
  const archive=require('../utils/backupArchive'),crypto=require('crypto');
  const names=['LUMO_BACKUP_KEY_HEX','LUMO_BACKUP_KEYS_JSON','LUMO_BACKUP_ACTIVE_KEY_ID'],prior=Object.fromEntries(names.map(n=>[n,process.env[n]]));

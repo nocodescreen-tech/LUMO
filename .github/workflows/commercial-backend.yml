@@ -42,6 +42,8 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - run: find controllers middleware routes models utils migrations -name '*.js' -print0 | xargs -0 -n1 node --check
+      - run: node --check scripts/verify-archive-copies.cjs
+      - run: npm test -- --runInBand tests/backupArchiveCopies.test.js tests/backupStorage.test.js
       - run: npm test -- --runInBand tests/transactionSafety.unit.test.js tests/pagination.test.js tests/sessionOrigin.test.js tests/cacheMemory.test.js tests/backendHeaders.test.js tests/providerSafety.test.js tests/renderPilot.test.js tests/workspaceModules.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
 

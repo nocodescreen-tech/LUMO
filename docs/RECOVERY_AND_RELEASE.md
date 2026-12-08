@@ -20,3 +20,20 @@ Consigner séparément la **dernière restauration réellement vérifiée** : r�
 - L’application chiffre l’archive avant les deux envois. Le statut **Stockée** en mode dual exige deux succès ; **Copie de secours incomplète** identifie la destination non confirmée et ne remplace pas la dernière sauvegarde complète. La conservation et les alertes d’exploitation sont à configurer séparément ; aucun effacement automatique n’est ajouté ici.
 - Pour la recette, exécuter une sauvegarde de données fictives, télécharger les deux objets depuis leurs comptes autorisés, comparer leur SHA-256 à celui enregistré et vérifier l’authenticité de chaque archive. L’archive d’entreprise n’est pas un dump PostgreSQL : une restauration intégrale nécessite le plan PostgreSQL distinct et une base isolée. Tester périodiquement le scénario où un fournisseur est indisponible.
 - Le pilote à `/pilot-health` peut exposer le SHA Git public à partir de `RENDER_GIT_COMMIT`. Il continue de refuser toute clé Firebase/R2 et de désactiver les sauvegardes distantes.
+
+### Vérifier deux copies téléchargées (sans écrire dans une base)
+
+Sur un poste de reprise autorisé, télécharger séparément l'objet R2 et l'objet Firebase de la **même exécution**. Depuis l'historique sécurisé, noter l'ID de l'entreprise et le SHA-256 de l'exécution. Ne pas recalculer l'empreinte attendue sur l'un des fichiers : elle doit provenir du registre de sauvegarde. Utiliser les clés de déchiffrement prévues pour cet environnement, injectées par le gestionnaire de secrets dans le processus, sans les passer en argument.
+
+```sh
+cd server
+node scripts/verify-archive-copies.cjs \
+  --r2 /chemin/prive/copier2.json \
+  --firebase /chemin/prive/copiefirebase.json \
+  --owner-id ID_ENTREPRISE \
+  --sha256 EMPREINTE_ENREGISTREE
+```
+
+Le résultat `BOTH_ARCHIVES_VERIFIED` exige l'empreinte correcte pour chaque fichier, le déchiffrement authentifié pour la bonne entreprise et deux fichiers distincts. Le JSON indique la référence, la date d'export et les compteurs, jamais les données ni les clés. Le fichier de même origine copié deux fois n'est pas une preuve de disponibilité des deux fournisseurs : vérifier séparément les emplacements et les accès. Avec `HASH_MISMATCH`, `AUTHENTICATION_FAILED` ou une copie manquante, ne pas remplacer un état de sauvegarde vérifié ; conserver les fichiers d'origine et identifier la destination en cause.
+
+Cette commande ne restaure aucune donnée. La recette automatisée crée une archive à partir d'une entreprise fictive PostgreSQL puis simule les deux destinations. La **reprise complète** reste le test de restauration du dump PostgreSQL dans une base isolée. Le pilote Render fictif ne doit recevoir aucun identifiant de stockage externe.

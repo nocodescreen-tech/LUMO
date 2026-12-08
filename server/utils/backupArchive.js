@@ -1,10 +1,5 @@
 const crypto=require('crypto');
-const {Transaction,Op}=require('sequelize');
-const models=require('../models');
-const {sequelize}=require('../config/database');
 const {fail}=require('./transactionSafety');
-const workspaceModules=require('./workspaceModules');
-const billingProfile=require('./billingProfile');
 const MAX_BYTES=5*1024*1024,MAX_ROWS=20000;
 const format='LUMO-ARCHIVE-2';
 const keyIdPattern=/^[a-zA-Z0-9_-]{1,40}$/;
@@ -50,6 +45,12 @@ function open(envelope,ownerId){
 const tenantModels={products:'Product',sales:'Sale',clients:'Client',fournisseurs:'Fournisseur',purchases:'Purchase',movements:'StockMovement',sessions:'CashSession',notifications:'Notification',feedbacks:'Feedback',staffPayments:'StaffPayment',expenses:'Depense',journal:'JournalEntry',receipts:'OperationReceipt',warehouseBalances:'WarehouseBalance',inventoryTransfers:'InventoryTransfer',inventoryCounts:'InventoryCount',inventoryLots:'InventoryLot',lotMovements:'LotMovement',reorderRules:'ReorderRule',serialUnits:'SerialUnit',serialEvents:'SerialEvent',repairOrders:'RepairOrder',repairEvents:'RepairEvent',commercialDocuments:'CommercialDocument',documentEvents:'DocumentEvent',documentSequences:'DocumentSequence',receivables:'Receivable',receivablePayments:'ReceivablePayment',repairBills:'RepairBill',repairPayments:'RepairPayment',accountingLocks:'AccountingLock',treasuryAccounts:'TreasuryAccount',treasuryTransfers:'TreasuryTransfer',treasuryReconciliations:'TreasuryReconciliation',staffAssignments:'StaffAssignment',staffProfiles:'StaffProfileRevision',attendance:'AttendanceRevision',payRates:'PayRate',payrollSlips:'PayrollSlip',payrollMovements:'PayrollMovement',accessRevisions:'AccessRevision',expensePolicies:'ExpensePolicy',expenseRequests:'ExpenseRequest',expenseRequestEvents:'ExpenseRequestEvent',budgetCenters:'BudgetCenter',budgetRevisions:'BudgetRevision',opportunities:'Opportunity',opportunityEvents:'OpportunityEvent',salesTargets:'SalesTarget',leaveRequests:'LeaveRequest',leaveEvents:'LeaveEvent'};
 const safeUser=['id','nom','email','telephone','role','parentId','isVerified','isAdminValidated','isSuspended','createdAt'];
 async function snapshot(ownerId){
+ // Only snapshot generation should load the DB; verification is possible fully offline.
+ const {Transaction,Op}=require('sequelize');
+ const models=require('../models');
+ const {sequelize}=require('../config/database');
+ const workspaceModules=require('./workspaceModules');
+ const billingProfile=require('./billingProfile');
  keyring();
  return sequelize.transaction({isolationLevel:Transaction.ISOLATION_LEVELS.REPEATABLE_READ,readOnly:true},async transaction=>{
  const owner=await models.User.findOne({where:{id:ownerId,parentId:null,role:'admin'},attributes:['id','nom','email','typeActivite','entreprise'],transaction});if(!owner)throw fail('Entreprise introuvable',404);
