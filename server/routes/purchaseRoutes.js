@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getPurchases, createPurchase, updatePurchase, deletePurchase } = require('../controllers/purchaseController');
+const { getPurchases, exportPurchases, createPurchase, updatePurchase, deletePurchase } = require('../controllers/purchaseController');
 const { protect, checkPermission } = require('../middleware/authMiddleware');
 
 /**
@@ -22,6 +22,7 @@ const { protect, checkPermission } = require('../middleware/authMiddleware');
  *         description: Liste récupérée
  */
 router.get('/', protect, checkPermission('purchases'), getPurchases);
+router.get('/export', protect, checkPermission('purchases'), exportPurchases);
 
 /**
  * @swagger

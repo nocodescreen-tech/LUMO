@@ -116,3 +116,7 @@ Pour la recette, saisir plus de 25 écritures fictives et un solde d’ouverture
 ### Catalogue et stock : export Excel et PDF
 
 Dans **Produits → Exporter**, choisir la page affichée ou toutes les références correspondant au texte recherché, à la catégorie et à l’état du stock. Vérifier les deux formats, une référence hors de la première page, un code-barres commençant par zéro et des prix CDF et USD dans le même rapport sans conversion. Le document contient une ligne par référence et non par lot. Pour le propriétaire, la quantité représente le stock global enregistré ; pour un collaborateur, elle représente le stock disponible à son emplacement (hors lots expirés ou unités sérialisées indisponibles). Vérifier que le prix d’achat et les références des autres entreprises restent invisibles sans les droits correspondants. Au-delà de 5 000 lignes, affiner les filtres : aucun fichier partiel.
+
+### Achats fournisseurs : rapport Excel ou PDF
+
+Dans **Achats → Exporter**, vérifier qu’un fournisseur et une facture hors de la page chargée apparaissent avec les filtres de recherche, d’approbation et de statut actifs. Inclure une facture CDF et une USD, une référence avec zéros initiaux et un achat sans taux enregistré ; aucune conversion ni aucun taux inventé. Le compte propriétaire exporte tous les emplacements de sa boutique ; pour un collaborateur, l’export se limite à son emplacement autorisé (central en l’absence d’affectation). Au-delà de 5 000 résultats, aucun fichier partiel n’est produit.

@@ -130,6 +130,14 @@ const server=createServer(async(req,res)=>{
    const rows=all?[item(10,'PAGE-COURANTE'),item(5,'HORS-PAGE')]:[item(10,'PAGE-COURANTE')];
    return send(200,{data:{rows,timezone:'UTC',total:2,...(all?{allRows:true}:{})}});
   }
+  if(role==='admin'&&endpoint==='purchases')return send(200,{success:true,data:{data:[{id:71,numeroFacture:'000071',devise:'USD',montantTotal:42,statut:'Reçu',approvalState:'APPROVED',createdAt:'2026-12-08T10:00:00Z',articles:[]}]}});
+  if(role==='admin'&&endpoint==='purchases/export'){
+   const params=new URL(req.url,'http://127.0.0.1').searchParams;
+   if(params.get('approval')!=='APPROVED'||params.get('status')!=='ALL'||params.get('search')!=='')return send(400,{message:'Missing purchase filters'});
+   const rows=[{id:71,numeroFacture:'000071',devise:'USD',montantTotal:'42.00',statut:'Reçu',approvalState:'APPROVED',createdAt:'2026-12-08T10:00:00Z',tauxChange:null},
+    {id:50,numeroFacture:'000050',supplierName:'Fournisseur hors page',devise:'CDF',montantTotal:'125000.00',statut:'Reçu',approvalState:'APPROVED',createdAt:'2026-12-08T09:00:00Z',tauxChange:'2500'}];
+   return send(200,{data:{allRows:true,total:rows.length,rows,locationScope:'all',warehouseName:null}});
+  }
   if(endpoint==='sales/export'&&role==='admin'&&req.method==='GET'){
    const rows=[historicalRefundSale,{id:7702,devise:'USD',montantTotal:42,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T11:00:00Z'},{id:7600,devise:'CDF',montantTotal:250,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T02:00:00Z'}];
    return send(200,{data:{rows:rows.map(r=>({id:r.id,devise:r.devise,montantTotal:r.montantTotal,methodePaiement:r.methodePaiement,statut:r.statut,createdAt:r.createdAt,tauxChange:r.tauxChange,lineCount:r.articles?.length??null})),complete:true,total:3,timeZone:'Africa/Kinshasa'}});
@@ -1048,6 +1056,34 @@ try{
 
  familyScenario=false;
  role='admin';
+ modulePlan={...modulePlan,enabled:[...new Set([...modulePlan.enabled,'purchases'])]};
+ await call('Page.navigate',{url:origin+'/purchases'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-purchases-export]')&&document.body.innerText.includes('000071')`));
+ await evaluate(`(()=>{const el=document.querySelector('.ic-purchases .ic-filters select');el.value='APPROVED';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const openPurchasesExport=async()=>{
+  await evaluate(`document.querySelector('[data-purchases-export]').click()`);
+  await wait(()=>evaluate(`!!document.querySelector('[data-purchases-export-confirm]')`));
+  if(await evaluate(`document.querySelector('.ic-export').getBoundingClientRect().right>innerWidth+1`))throw Error('Purchase export dialog overflows');
+ };
+ await openPurchasesExport();
+ const purchasesWorkbook=await evaluate(`(async()=>{
+  const prev=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;let blob;
+  URL.createObjectURL=function(v){blob=v;return prev.call(URL,v);};
+  HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
+  try{document.querySelector('[data-purchases-export-confirm]').click();for(let i=0;i<50&&!blob;i++)await new Promise(r=>setTimeout(r,100));return blob?btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))):'';}
+  finally{URL.createObjectURL=prev;HTMLAnchorElement.prototype.click=click;}
+ })()`);
+ if(!purchasesWorkbook)throw Error('Purchase workbook missing');
+ const purchaseRows=XLSX.utils.sheet_to_json(XLSX.read(Buffer.from(purchasesWorkbook,'base64'),{type:'buffer'}).Sheets.Achats,{header:1,defval:null});
+ if(!purchaseRows.some(row=>row[1]==='000071'&&row[6]===42&&row[7]==='USD'&&row[8]===null)||
+    !purchaseRows.some(row=>row[1]==='000050'&&row[6]===125000&&row[7]==='CDF'&&row[8]===2500))throw Error('Purchase workbook lost currency, zeroes or historical rate');
+ await wait(()=>evaluate(`!document.querySelector('[data-purchases-export-confirm]')`));
+ await openPurchasesExport();
+ await evaluate(`(()=>{const el=document.querySelector('.ic-export select');el.value='pdf';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const purchasePrint=await evaluate(`(async()=>{document.querySelectorAll('iframe[title=print]').forEach(e=>e.remove());document.querySelector('[data-purchases-export-confirm]').click();for(let i=0;i<40;i++){const frame=document.querySelector('iframe[title=print]');if(frame?.contentDocument?.body?.textContent){const text=frame.contentDocument.body.textContent;frame.remove();return text;}await new Promise(r=>setTimeout(r,50));}return '';})()`);
+ if(!purchasePrint.includes('Fournisseur hors page')||!purchasePrint.includes('USD')||!purchasePrint.includes('CDF')||purchasePrint.split('Synthetic company').length!==2)throw Error('Purchase print missing rows, original currencies or unique company header');
+ results.push({route:'/purchases',width:412,checks:'all filtered purchases in Excel and print; original CDF/USD, exact references and saved rates only',synthetic:true});
+
  modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};
  await call('Page.navigate',{url:origin+'/'});
  await wait(()=>evaluate(`!!document.querySelector('button[aria-label="Assistant LUMO"]')`));

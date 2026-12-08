@@ -26,8 +26,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.get('/sales',protect,checkPermission('sales'),sale.getSales);
  app.get('/sales/export',protect,checkPermission('sales'),sale.exportSales);
  app.post('/sales/:id/refund',protect,checkPermission('sales.refund'),sale.refundSale);
- app.post('/purchases',protect,checkPermission('purchases.add'),purchase.createPurchase);
- app.put('/purchases/:id',protect,checkPermission('purchases.edit'),purchase.updatePurchase);
+ app.use('/purchases',require('../routes/purchaseRoutes'));
  app.post('/cash/open',protect,checkPermission('cash.open'),cash.openSession);
  app.get('/cash/current',protect,cash.getCurrentSession);
  app.get('/cash/history',protect,cash.getSessions);
@@ -1340,6 +1339,47 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(scoped.body.data.rows[0]).not.toHaveProperty('prixAchat');
   for(let i=0;i<5001;i+=250)await Product.bulkCreate(Array.from({length:Math.min(250,5001-i)},()=>({...product,categorie:'Volume',stock:0})),{hooks:false});
   const refused=await get('/products/export',{category:'Volume'});
+  expect(refused.status).toBe(422);expect(refused.body).not.toHaveProperty('data');
+ });
+ test('purchase export keeps currency, approval, supplier and assigned stock scope across the complete result',async()=>{
+  const actor=(email,role,parentId,permissions=[])=>User.create({nom:'Achats fictifs',email:email+'@example.invalid',motDePasse:'TestOnlyPassword123!',
+    role,parentId,permissions,isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'purchases-export'}]});
+  const owner=await actor('purchases-export-owner','admin',null),staff=await actor('purchases-export-staff','vendeur',owner.id,['purchases']);
+  const other=await actor('purchases-export-denied','vendeur',owner.id,['products']);
+  const get=(path,query={},user=owner)=>request(app).get(path).set('Authorization','Bearer '+generateToken(user.id,'purchases-export').accessToken).query(query);
+  const {Fournisseur,Organization,Branch,Warehouse,StaffAssignment}=require('../models');
+  const supplier=await Fournisseur.create({userId:owner.id,nom:'Qualité %_',entreprise:'Synthétique',email:'hidden@example.invalid'});
+  const foreign=await Fournisseur.create({userId:b.id,nom:'Foreign %_',entreprise:'Isolated'});
+  const org=await Organization.create({ownerId:owner.id,name:'Achats export',currency:'CDF'});
+  const branch=await Branch.create({organizationId:org.id,name:'Achats branch',code:'ACH'});
+  const wh=await Warehouse.create({organizationId:org.id,branchId:branch.id,name:'Dépôt achats',code:'ACH-WH'});
+  const base={userId:owner.id,fournisseurId:supplier.id,devise:'USD',montantTotal:42,statut:'Reçu',approvalState:'APPROVED',requestedBy:staff.id,decidedBy:owner.id,decidedAt:new Date(),decisionReason:'internal'};
+  const [past,remote,invalid]=await Purchase.bulkCreate([
+    {...base,numeroFacture:'0001801',createdAt:new Date('2025-01-10T08:00:00Z')},
+    {...base,numeroFacture:'0001802',warehouseId:wh.id,devise:'CDF',montantTotal:125000,tauxChange:2500},
+    {...base,numeroFacture:'SENSITIVE',fournisseurId:foreign.id},
+    {...base,numeroFacture:'Wrong approval',approvalState:'PENDING',statut:'En attente',decidedBy:null,decisionReason:null,decidedAt:null},
+    {...base,numeroFacture:'Wrong status',statut:'En attente'},
+    {...base,numeroFacture:'Foreign',userId:b.id},
+    ...Array.from({length:110},(_,j)=>({...base,numeroFacture:'F-'+j})),
+  ]);
+  const filters={search:'%_',approval:'APPROVED',status:'Reçu'};
+  const report=await get('/purchases/export',filters);
+  expect(report.status).toBe(200);expect(report.headers['cache-control']).toContain('no-store');
+  expect(report.body.data).toMatchObject({allRows:true,total:112,locationScope:'all'});
+  const [usd,cdf]=[past,remote].map(p=>report.body.data.rows.find(r=>r.id===p.id));
+  expect(usd).toMatchObject({numeroFacture:'0001801',devise:'USD',montantTotal:'42.00',tauxChange:null,supplierName:'Qualité %_'});
+  expect(cdf).toMatchObject({numeroFacture:'0001802',devise:'CDF',montantTotal:'125000.00',tauxChange:'2500.00000000'});
+  expect(cdf).not.toHaveProperty('decisionReason');expect(cdf).not.toHaveProperty('articles');
+  expect((await get('/purchases/export',{search:'SENSITIVE'})).body.data.rows[0]).toMatchObject({id:invalid.id,supplierName:null});
+  expect((await get('/purchases/export',filters,other)).status).toBe(403);
+  expect((await get('/purchases/export',{warehouseId:wh.id},staff)).status).toBe(400);
+  expect((await get('/purchases/export',filters,staff)).body.data.total).toBe(111);
+  await StaffAssignment.create({userId:owner.id,staffId:staff.id,actorId:owner.id,warehouseId:wh.id,branchId:branch.id,reason:'Export test'});
+  const scoped=await get('/purchases/export',filters,staff);
+  expect(scoped.body.data).toMatchObject({allRows:true,total:1,locationScope:'assigned',warehouseName:'Dépôt achats',rows:[{id:remote.id}]});
+  for(let i=0;i<5001;i+=250)await Purchase.bulkCreate(Array.from({length:Math.min(250,5001-i)},(_,j)=>({...base,numeroFacture:'OVERLIMIT-'+(i+j)})),{hooks:false});
+  const refused=await get('/purchases/export',{search:'OVERLIMIT'});
   expect(refused.status).toBe(422);expect(refused.body).not.toHaveProperty('data');
  });
  test('public form rejects invalid payloads and limits analytics collection',async()=>{

@@ -40,6 +40,41 @@ exports.getPurchases = async (req, res, next) => {
   }
 };
 
+// Export filtered purchases without exposing line items, contacts or approval notes.
+exports.exportPurchases=async(req,res,next)=>{
+ try{
+  const q=req.query,{Op,Transaction}=require('sequelize'),{reportPaging,reportCoverage}=require('../utils/accountingExport');
+  const keys=['search','approval','status'];
+  if(Object.keys(q).some(k=>!keys.includes(k))||keys.some(k=>q[k]!=null&&(typeof q[k]!=='string'||q[k].length>255||q[k].includes(String.fromCharCode(0)))))
+    throw fail('Filtres des achats invalides.');
+  const search=(q.search||'').trim().toLowerCase(),approval=q.approval||'ALL',status=q.status||'ALL';
+  if(!['ALL','PENDING','APPROVED','REJECTED'].includes(approval))throw fail('Filtre d’approbation invalide.');
+  const pager=reportPaging({scope:'all'});
+  const result=await sequelize.transaction({isolationLevel:Transaction.ISOLATION_LEVELS.REPEATABLE_READ},async transaction=>{
+   const actor=req.user,tenantId=actor.tenantId;
+   const wh=await require('../utils/staffScope').resolve(actor,undefined,transaction,{read:true});
+   const conditions=[];
+   if(search){
+    const columns=['Purchase.numeroFacture','Purchase.description','fournisseur.nom'].map(k=>sequelize.col(k));
+    columns.push(sequelize.cast(sequelize.col('Purchase.id'),'text'));
+    conditions.push({[Op.or]:columns.map(col=>sequelize.where(sequelize.fn('strpos',sequelize.fn('LOWER',col),search),{[Op.gt]:0}))});
+   }
+   const rows=await Purchase.findAll({
+    where:{userId:tenantId,...(actor.parentId?{warehouseId:wh?.id??null}:{}),
+      ...(approval!=='ALL'?{approvalState:approval}:{}),...(status!=='ALL'?{statut:status}:{}),[Op.and]:conditions},
+    attributes:['id','numeroFacture','createdAt','statut','approvalState','devise','montantTotal','tauxChange',
+      [sequelize.col('fournisseur.nom'),'supplierName']],
+    include:[{model:Fournisseur,as:'fournisseur',attributes:[],required:false,where:{userId:tenantId}}],
+    raw:true,transaction,limit:pager.limit,order:[['createdAt','DESC'],['id','DESC']],
+   });
+   if(rows.length===pager.limit)throw fail('Plus de 5 000 achats correspondent. Affinez les filtres. Aucun fichier partiel n’a été créé.',422);
+   return {...reportCoverage(rows,pager),rows,locationScope:actor.parentId?'assigned':'all',warehouseName:wh?.name??null};
+  });
+  res.set('Cache-Control','private, no-store');
+  sendResponse(res,200,result,'Export des achats préparé');
+ }catch(error){next(error);}
+};
+
 exports.createPurchase = async (req,res,next)=>{
  const {error}=validatePurchase(req.body);if(error)return res.status(400).json({message:error.details[0].message});
  try{

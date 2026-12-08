@@ -28,11 +28,16 @@ import api from '../api/axios';
 import { postFinancial } from '../api/financialOperation';
 import {useWarehouseOptions} from '../hooks/useWarehouseOptions';
 import { toast } from 'sonner';
-import { exportToPDF } from '../utils/reportPDF';
+import { generateReportPDF,type ReportColumn } from '../utils/reportPDF';
+import { exportStyledWorkbook } from '../utils/exportUtils';
+import { reportNumber } from '../utils/styledWorkbook';
+import Modal from '../components/common/Modal';
 import { useTranslation } from '../hooks/useTranslation';
 
 const Purchases = () => {
-    const { t } = useTranslation();
+    const { t,language } = useTranslation();
+    const fr=language!=='en';
+    const L=(f:string,e:string)=>fr?f:e;
     const { currency, user } = useAuthStore();
     const [warehouseId,setWarehouseId]=useState('');
     const warehouseOptions=useWarehouseOptions(user?.role==='admin',user?.id);
@@ -215,11 +220,76 @@ const Purchases = () => {
     const totalPages = Math.max(1,Math.ceil(filteredPurchases.length / itemsPerPage));
     useEffect(()=>{if(currentPage>totalPages)setCurrentPage(totalPages)},[currentPage,totalPages]);
 
+    const [exportOpen,setExportOpen]=useState(false);
+    const [exportFormat,setExportFormat]=useState<'xlsx'|'pdf'>('xlsx');
+    const [exportBusy,setExportBusy]=useState(false);
+    const [exportError,setExportError]=useState('');
+    const exportLock=React.useRef(false);
+    const exportPurchases=async()=>{
+        if(exportLock.current||loading||loadError)return;
+        const actor=user?.id;
+        exportLock.current=true;setExportBusy(true);setExportError('');
+        try{
+            const response=await api.get('/purchases/export',{params:{search:searchTerm.trim(),approval:approvalFilter,status:purchaseStatus}});
+            const report=response.data?.data;
+            if(report?.allRows!==true||!Array.isArray(report.rows)||report.total!==report.rows.length||
+                !['all','assigned'].includes(report.locationScope))throw Error(L('Réponse incomplète. Aucun fichier partiel créé.','Incomplete response. No partial file created.'));
+            if(useAuthStore.getState().user?.id!==actor)return;
+            if(!report.rows.length)throw Error(L('Aucun achat ne correspond à ces filtres.','No purchases match these filters.'));
+            const title=L('Rapport des achats fournisseurs','Supplier purchases report');
+            const location=report.locationScope==='all'?L('Tous les emplacements','All locations'):
+                (report.warehouseName||L('Stock central','Central stock'));
+            const approvalText=approvalFilter==='ALL'?L('Toutes les approbations','All approval states'):fr?approvalLabels[approvalFilter]:approvalFilter;
+            const statusText=purchaseStatus==='ALL'?L('Tous les statuts','All statuses'):purchaseStatus;
+            const scope=[L('Tous les achats filtrés','All matching purchases'),location,approvalText,statusText,searchTerm.trim()].filter(Boolean).join(' · ');
+            const note=L('Montants dans leur devise d’origine, sans conversion. Taux absent si non enregistré.','Amounts use original currencies, without conversion. Missing historical rates remain blank.');
+            const columns:ReportColumn[]=[
+                {key:'id',label:L('Réf.','Ref.')},{key:'numeroFacture',label:L('Facture','Invoice')},
+                {key:'supplierName',label:L('Fournisseur','Supplier')},{key:'createdAt',label:L('Date UTC','UTC date')},
+                {key:'statut',label:L('Statut','Status')},{key:'approvalState',label:L('Approbation','Approval')},
+                {key:'montantTotal',label:L('Montant','Amount'),align:'right'},{key:'devise',label:L('Devise','Currency')},
+                {key:'tauxChange',label:L('CDF / USD enregistré','Recorded CDF / USD'),align:'right'}
+            ];
+            const formatted=report.rows.map((row:any)=>({...row,
+                createdAt:String(row.createdAt||'').replace('T',' ').replace(/\.\d{3}Z$/,'Z'),
+                approvalState:fr?approvalLabels[row.approvalState]||row.approvalState:row.approvalState,
+                devise:row.devise==='FC'?'CDF':row.devise
+            }));
+            if(exportFormat==='xlsx'){
+                await exportStyledWorkbook([{name:L('Achats','Purchases'),title,scope,headers:columns.map(c=>c.label),
+                    rows:formatted.map((r:any)=>columns.map(c=>c.align==='right'?reportNumber(r[c.key]):r[c.key]))},
+                    {name:L('Périmètre','Scope'),headers:[L('Repère','Field'),L('Valeur','Value')],
+                        rows:[[L('Emplacement','Location'),location],[L('Approbation','Approval'),approvalText],[L('Statut','Status'),statusText],
+                            [L('Recherche','Search'),searchTerm.trim()],[L('Achats','Purchases'),formatted.length],[L('Note','Note'),note]]}],
+                    'LUMO-achats-'+new Date().toISOString().slice(0,10));
+            }else{
+                generateReportPDF(formatted,{title,subtitle:scope,user:{...user,preferences:{...user?.preferences,language}},columns,footerNote:note});
+            }
+            setExportOpen(false);
+        }catch(error:any){
+            setExportError(error.response?.status===422?L('Plus de 5 000 achats. Affinez les filtres. Aucun fichier partiel créé.','More than 5,000 purchases. Narrow the filters. No partial file created.'):
+                error.response?L('Export impossible. Vérifiez vos droits et réessayez.','Export failed. Check your permissions and retry.'):
+                error.message||L('Export indisponible.','Export unavailable.'));
+        }finally{exportLock.current=false;setExportBusy(false);}
+    };
+
     if (!loading && loadError) return <LoadFailure onRetry={fetchData} />;
     if (loading) return <PageSkeleton />;
 
     return (
         <div className="ic-page ic-purchases" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <Modal isOpen={exportOpen} onClose={()=>{if(!exportBusy)setExportOpen(false);}} title={L('Exporter les achats','Export purchases')}>
+                <form className="ic-export" aria-busy={exportBusy} onSubmit={e=>{e.preventDefault();void exportPurchases();}}>
+                    <label>Format<select disabled={exportBusy} value={exportFormat} onChange={e=>setExportFormat(e.target.value==='pdf'?'pdf':'xlsx')}>
+                        <option value="xlsx">Excel (.xlsx)</option><option value="pdf">{L('PDF / Impression','PDF / Print')}</option>
+                    </select></label>
+                    <p>{L('Tous les achats correspondant aux filtres dans les emplacements autorisés. Maximum 5 000 lignes.','All matching purchases in authorized locations. Up to 5,000 rows.')}</p>
+                    {exportError&&<p className="ic-export-error" role="alert">{exportError}</p>}
+                    <button data-purchases-export-confirm className="btn-premium primary" type="submit" disabled={exportBusy}>
+                        <Download size={16}/>{exportBusy?L('Préparation…','Preparing…'):L('Exporter','Export')}
+                    </button>
+                </form>
+            </Modal>
             <div className="lumo-record-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
                     <h1 className="title-xl">{t('purchasesMgmtPrefix')} <span className="text-gradient">{t('purchases')}</span></h1>
@@ -227,21 +297,11 @@ const Purchases = () => {
                 </div>
                 <div style={{ display: 'flex', gap: '16px' }}>
                   <button 
-                    onClick={() => {
-                        const rows = filteredPurchases.map(p => ({
-                            "Facture": p.numeroFacture || `Achat #${p.id}`,
-                            "Fournisseur": fournisseurs.find(f => f.id === p.fournisseurId)?.nom || 'Fournisseur Inconnu',
-                            "Description": p.description,
-                            "Date": new Date(p.createdAt).toLocaleDateString(),
-                            "Statut": p.statut,
-                            "Montant": p.montantTotal
-                        }));
-                        exportToPDF(rows, 'Rapport des Achats', user);
-                    }} 
+                    type="button" data-purchases-export onClick={()=>{setExportError('');setExportOpen(true);}}
                     className="btn-hover"
                     style={{ padding: '14px 24px', borderRadius: '16px', display: 'flex', alignItems: 'center', gap: '8px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontWeight: 800, cursor: 'pointer' }}
                   >
-                      <Download size={18} /> {t('report')}
+                      <Download size={18} /> {L('Exporter','Export')}
                   </button>
                   <button 
                     onClick={() => setShowModal(true)} 
