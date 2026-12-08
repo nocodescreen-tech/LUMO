@@ -27,6 +27,7 @@ import {
 import { useTranslation } from '../hooks/useTranslation';
 const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'));
 import api from '../api/axios';
+import { loadPosCatalog } from '../api/posCatalog';
 import { hasPendingSale, postFinancial } from '../api/financialOperation';
 import TicketPreview from '../components/common/TicketPreview';
 import ProductVariantPicker from '../components/common/ProductVariantPicker';
@@ -66,7 +67,7 @@ const POS = () => {
     const [staffLocation,setStaffLocation]=useState<{actor:number;id:number|null;name:string|null}|null>(null);
     const staffLocationRef=React.useRef<{actor:number;id:number|null;name:string|null}|null>(null);
     const warehouseOptions=useWarehouseOptions(user?.role==='admin',user?.id);
-    const catalogRequest=React.useRef(0);
+    const catalogRequest=React.useRef<AbortController | null>(null);
     const [catalogError,setCatalogError]=useState(false);
     // Taux vivant : sync avec le store + fallback + rechargement au focus
     const [liveRate, setLiveRate] = useState(Number(storeRate) || 2250);
@@ -132,7 +133,13 @@ const POS = () => {
     }, []);
 
     useEffect(()=>{clearCart();setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
-    useEffect(()=>{void fetchProducts(warehouseId);return()=>{catalogRequest.current++}},[warehouseId,user?.id]);
+    useEffect(() => {
+        void fetchProducts(warehouseId);
+        return () => {
+            catalogRequest.current?.abort();
+            catalogRequest.current = null;
+        };
+    }, [warehouseId, user?.id]);
     const [showClientModal, setShowClientModal] = useState(false);
     const [allClients, setAllClients] = useState<any[]>([]);
     const [filteredClients, setFilteredClients] = useState<any[]>([]);
@@ -233,23 +240,49 @@ const POS = () => {
     };
 
     const fetchProducts = async (location=warehouseId) => {
-        const run=++catalogRequest.current;
+        catalogRequest.current?.abort();
+        const request = new AbortController();
+        catalogRequest.current = request;
         setLoading(true);setSelectedFamilyKey(null);setCatalogError(false);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setCheckingSession(true);setShowCashModal(false);
+        const stamp = Date.now();
         try {
-            const list:any[]=[];let page=1,pages=1;let branch:number|null=null;let assigned:{actor:number;id:number|null;name:string|null}|null=null;
-            do{
-                const {data}=await api.get('/products',{params:{page,limit:100,...(location?{warehouseId:Number(location)}:{}),_t:Date.now()}});
-                if(run!==catalogRequest.current)return;
-                const rows=data?.data?.data;
-                if(!Array.isArray(rows))throw new Error('Catalogue invalide');
-                const nextBranch=data.data.branchKey;if(!Number.isSafeInteger(nextBranch)||nextBranch<0||branch!==null&&branch!==nextBranch)throw new Error('Succursale modifiée');branch=nextBranch;
-                if(staffMode&&user){const id=data.data.warehouseId;if(id!==null&&(!Number.isSafeInteger(id)||id<=0))throw new Error('Emplacement invalide');if(assigned&&assigned.id!==id)throw new Error('Affectation modifiée pendant le chargement');assigned={actor:user.id,id,name:data.data.warehouseName||null};}
-                list.push(...rows);pages=Number(data.data.pagination?.pages||1);page++;
-                if(pages>200)throw new Error('Catalogue trop volumineux pour ce POS');
-            }while(page<=pages);
-            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
-        }catch(e){if(run===catalogRequest.current){setProducts([]);setCatalogError(true);toast.error(t('errorLoadingProducts'));}}
-        finally{if(run===catalogRequest.current)setLoading(false)}
+            const { products: list, branchKey, warehouseId: assignedId, warehouseName } = await loadPosCatalog<any>(
+                async (page, limit, signal) => {
+                    const { data } = await api.get('/products', {
+                        signal, params: { page, limit, ...(location ? { warehouseId: Number(location) } : {}), _t: stamp },
+                    });
+                    return data?.data;
+                },
+                request,
+                staffMode ? undefined : location ? Number(location) : null,
+            );
+            if (catalogRequest.current !== request) return;
+            if (staffMode && user) {
+                const assigned = { actor: user.id, id: assignedId, name: warehouseName };
+                if (staffLocationRef.current && staffLocationRef.current.id !== assigned.id) {
+                    clearCart();
+                    setSelectedProductForVariants(null);
+                    setSelectedFamilyKey(null);
+                    setEditingCartId(null);
+                    toast.error('Affectation modifiée : panier réinitialisé.');
+                }
+                staffLocationRef.current = assigned;
+                setStaffLocation(assigned);
+            }
+            setProducts(list);
+            cashBranchRef.current = branchKey;
+            setCashBranch(branchKey);
+            void checkCashSession(branchKey);
+        } catch {
+            if (catalogRequest.current === request) {
+                setProducts([]);
+                setCatalogError(true);
+                setCheckingSession(false);
+                toast.error(t('errorLoadingProducts'));
+            }
+        } finally {
+            if (catalogRequest.current === request) setLoading(false);
+        }
     };
 
     const catalogIndex = React.useMemo(() => indexPosCatalog(products), [products]);
@@ -450,7 +483,7 @@ const POS = () => {
             setShowClientModal(false);
             setClientEmail('');
             clearCart();
-            await Promise.all([checkCashSession(),fetchProducts(warehouseId)]);
+            await fetchProducts(warehouseId);
         } catch (error: any) {
             if(!error.response && (['ERR_NETWORK','ECONNABORTED','ETIMEDOUT'].includes(error.code)||!navigator.onLine)){
                 setShowClientModal(false);
@@ -472,7 +505,7 @@ const POS = () => {
         <div className="responsive-grid lumo-pos lumo-pos-commercial" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(320px, 1fr)', gap: '16px', height: 'calc(100dvh - 120px)' }}>
             {/* Catalog */}
             <div className="pc-catalog-pane" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{catalogError?(language==='fr'?'Catalogue indisponible':'Catalogue unavailable'):cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
                 {hasPendingSale(user?.id)&&<PendingSaleNotice key={user?.id} language={language} />}
                 {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
                 {staffMode&&<div className="lumo-pos-location"><strong>Emplacement de vente : {staffLocation?.actor===user?.id?(staffLocation?.name||'Stock non affecté'):'Vérification requise'}</strong><small>Défini par le responsable. Rechargez le catalogue si votre affectation change.</small><button onClick={()=>fetchProducts('')}>Actualiser l’affectation</button></div>}

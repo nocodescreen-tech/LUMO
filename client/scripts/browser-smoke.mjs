@@ -25,6 +25,7 @@ const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500
 let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false,statsScenario=false;
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
+let slowPos=null;
 let familyScenario=false,familyWrites=0,expiryScenario=false,expiryMarkRead=0;
 const familyRows=[
  {id:41,nom:'Portable 3 Go Intel',categorie:'Informatique',codeBarre:'000410',devise:'CDF',prix:180000,stock:4,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
@@ -136,6 +137,21 @@ const server=createServer(async(req,res)=>{
    if(!body.includes('"posFamilyName":"Pavilion Recette Édition"')||!body.includes('000420')||!body.includes('290000'))return send(400,{message:'Unexpected family update'});
    familyWrites++;familyRows[1].metadata.posFamilyName='Pavilion Recette Édition';
    return send(200,familyRows[1]);
+  }
+  if(slowPos&&role==='caissier'&&endpoint==='products'&&req.method==='GET'){
+   const fixture=slowPos,index=Number(new URL(req.url,'http://127.0.0.1').searchParams.get('page')),total=701;
+   if(!fixture.pages.length)fixture.start=performance.now();
+   fixture.pages.push(index);
+   fixture.peak=Math.max(fixture.peak,++fixture.active);
+   await new Promise(resolve=>setTimeout(resolve,180));
+   fixture.active--;
+   fixture.last=performance.now();
+   const start=(index-1)*100;
+   const data=Array.from({length:Math.min(100,total-start)},(_,i)=>{
+    const id=start+i+1;
+    return {id,nom:id===total?'Article dernière page':'Article lent '+id,codeBarre:id===total?'0000701':String(id),prix:5000,devise:'CDF',stock:1,variantes:[]};
+   });
+   return send(200,{data:{data,branchKey:fixture.fail&&index===3?98:0,warehouseId:null,pagination:{total,pages:8,page:index}}});
   }
   if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',codeBarre:'00077',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,metadata:{posVariantMode:'options'},variantes:[{nom:'Format',valeur:'Petit, Familial'},{nom:'Mouture',valeur:'Fine, Grosse'}]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
@@ -700,6 +716,21 @@ try{
  await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
  await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Fine') && [...document.querySelectorAll('[data-sonner-toast]')].some(el=>el.textContent.includes('Café de Matadi')&&el.textContent.includes('ajouté'))`));
  results.push({route:'/pos',width:412,checks:'exact leading-zero lookup, unknown code and unavailable stock do not add, configuration confirmed before success',synthetic:true});
+ const makeSlowPos=(fail)=>({fail,pages:[],start:0,last:0,active:0,peak:0});
+ const badCatalog=slowPos=makeSlowPos(true);
+ const readsBefore=requests.filter(r=>r.endpoint==='cash/current').length;
+ await call('Page.navigate',{url:origin+'/pos?slow=1'});
+ await wait(()=>evaluate(`document.body.innerText.includes('Catalogue indisponible') && !![...document.querySelectorAll('button')].find(b=>b.textContent==='Recharger le catalogue')`));
+ await wait(()=>badCatalog.active===0);
+ if(await evaluate(`!!document.querySelector('.lumo-pos-product')`)||requests.filter(r=>r.endpoint==='cash/current').length!==readsBefore)throw Error('Partial catalogue published or register checked with mixed scope');
+ const goodCatalog=slowPos=makeSlowPos(false);
+ if(!await clickText('Recharger le catalogue'))throw Error('No catalogue retry');
+ await wait(()=>evaluate(`document.querySelector('.lumo-pos-product') && document.body.innerText.includes('Caisse ouverte')`));
+ if(goodCatalog.peak!==3||goodCatalog.pages.length!==8||new Set(goodCatalog.pages).size!==8)throw Error('Unexpected mobile catalogue request concurrency');
+ await scanManual('0000701');
+ await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Article dernière page')`));
+ results.push({route:'/pos',width:412,checks:'rejects mixed branch before enabling POS; recovers via retry; exact leading-zero scan on page eight',simulatedRequestMs:180,products:701,peakRequests:goodCatalog.peak,catalogNetworkMs:Math.round(goodCatalog.last-goodCatalog.start),synthetic:true});
+ slowPos=null;
  familyScenario=true;
  await call('Page.navigate',{url:origin+'/pos?family-fixture=1'});
  await wait(()=>evaluate(`document.querySelectorAll('.pc-family-card').length===1 && document.querySelector('.pc-family-card')?.innerText.includes('3 références')`));
