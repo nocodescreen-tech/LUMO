@@ -18,3 +18,9 @@
 - Sur téléphone, ouvrir Notifications, Abonnement, Assistance, Accès et permissions puis Documents commerciaux depuis le sélecteur. Vérifier le titre, l’absence de débordement horizontal et le retour vers Paramètres.
 - Dans Sauvegardes : le pilote affiche un état désactivé, sans tentative d’export ni bouton de réessai. Un accès refusé hors pilote est distinct d’une panne temporaire. En cas de panne, le bouton unique recharge l’historique.
 - Ce travail ne change ni les droits des rôles, ni la politique du pilote, ni le contenu des archives. Il ne valide pas un export ni une restauration sur un hébergeur.
+
+## Recette : sessions et notifications
+
+- Ouvrir deux sessions avec le même compte fictif. Dans **Paramètres → Sécurité** (ou **Mon profil** pour un collaborateur), vérifier les deux appareils. Depuis la session actuelle, fermer l’autre et vérifier que celle-ci doit se reconnecter. Le navigateur actuel reste connecté.
+- Utiliser **Notifications → Tester la boîte**. Vérifier qu’un seul message interne arrive par compte et par jour. Le test ne déclenche aucun e-mail ni SMS. Après archivage, un second appui ne recrée pas le message.
+- Pour valider les alertes métier, tester un seuil de stock, une créance échue et une demande de dépense avec un propriétaire et un collaborateur autorisé. Les catégories disponibles dépendent des droits ; un test interne n’atteste pas du bon fonctionnement d’un canal externe.

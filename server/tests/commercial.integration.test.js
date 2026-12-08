@@ -41,6 +41,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.use('/contact',require('../routes/contactRoutes'));
  app.use('/newsletter',require('../routes/newsletterRoutes'));
  app.use('/ai',require('../routes/aiRoutes'));
+ app.use('/auth',require('../routes/authRoutes'));
  app.use('/notifications',require('../routes/notificationRoutes'));
  app.use('/backup',require('../routes/backupRoutes'));
  app.use('/support',require('../routes/supportRoutes'));
@@ -820,6 +821,41 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await get('/notifications/center')).body.data.rows.some(x=>x.id===alert.id)).toBe(false);
  expect((await get('/notifications/summary')).body.data.unread).toBe(await Notification.count({where:{...svc.visibility(a),lu:false}}));
  expect((await get('/notifications/center',token)).body.data.rows.every(x=>x.userId===staff.id)).toBe(true);
+ });
+ test('account sessions show only safe metadata and revoke other sign-ins without closing the current one',async()=>{
+  const stamp='2026-12-08T06:00:00.000Z';
+  const actor=await User.create({nom:'Sessions recette',email:'sessions-fixture@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[
+   {sessionId:'sessions-current',createdAt:stamp,userAgent:'Mozilla Android Chrome/120.0',ip:'192.0.2.1'},
+   {sessionId:'sessions-older',createdAt:stamp,userAgent:'Mozilla Windows Firefox/100.0',ip:'192.0.2.2'},
+   {sessionId:'sessions-other',createdAt:stamp},
+  ]});
+  const current=generateToken(actor.id,'sessions-current').accessToken;
+  const older=generateToken(actor.id,'sessions-older').accessToken;
+  const list=(token)=>request(app).get('/auth/sessions').set('Authorization','Bearer '+token);
+  const remove=(id)=>request(app).delete('/auth/sessions/'+id).set('Authorization','Bearer '+current);
+  const r=await list(current);expect(r.status).toBe(200);expect(r.headers['cache-control']).toBe('no-store');
+  const sessions=r.body.data.sessions;
+  expect(sessions).toHaveLength(3);expect(sessions[0]).toMatchObject({current:true,device:'Android',browser:'Chrome'});
+  for(const s of sessions)expect(Object.keys(s).sort()).toEqual(['browser','createdAt','current','device','id']);
+  expect(JSON.stringify(sessions)).not.toMatch(/sessions-current|192\.0\.2\.|Firefox\/100/);
+  expect((await remove(sessions[0].id)).status).toBe(409);
+  const win=sessions.find(x=>x.device==='Windows');
+  expect((await remove(win.id)).body.data.revoked).toBe(1);
+  expect((await list(older)).status).toBe(401);
+  expect((await remove('others')).body.data.revoked).toBe(1);
+  expect((await list(current)).body.data.sessions).toEqual([sessions[0]]);
+ });
+ test('notification test creates one internal notice per account and does not restore an archived test',async()=>{
+  const {Notification}=require('../models');
+  const [first,second]=await Promise.all([post('/notifications/test',{}),post('/notifications/test',{})]);
+  expect([first,second].map(r=>r.status)).toEqual([200,200]);
+  expect([first,second].filter(r=>r.body.data.created)).toHaveLength(1);
+  const row=await Notification.findOne({where:{userId:a.id,titre:'Notification de test'}});
+  expect(row.category).toBeNull();expect(row.targetPath).toBeNull();
+  const other=await request(app).get('/notifications/center').set('Authorization','Bearer '+generateToken(b.id,'support-test').accessToken);
+  expect(other.status).toBe(200);expect(other.body.data.rows.some(x=>x.id===row.id)).toBe(false);
+  expect((await request(app).delete('/notifications/'+row.id).set('Authorization','Bearer '+ta)).status).toBe(200);
+  expect((await post('/notifications/test',{})).body.data).toEqual({created:false,available:false});
  });
  test('CRM assignment, versioning and financial targets use tenant-scoped journal data',async()=>{
  const {Opportunity,OpportunityEvent,SalesTarget}=require('../models'),url='/workspace/crm';

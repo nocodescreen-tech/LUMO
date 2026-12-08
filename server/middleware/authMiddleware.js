@@ -49,7 +49,7 @@ exports.protect = async (req, res, next) => {
     const sessions = req.user.activeSessions || [];
     const isSessionValid = sessions.some(s => s.sessionId === decoded.sessionId);
     if (!isSessionValid || !decoded.sessionId) {
-      logger.warn(`[AUTH_FAIL] Session invalide/remplacée (SID: ${decoded.sessionId}) pour l'utilisateur ${req.user.id} sur ${req.originalUrl}`);
+      logger.warn(`[AUTH_FAIL] Session invalide/remplacée pour l'utilisateur ${req.user.id} sur ${req.originalUrl}`);
       return res.status(401).json({ message: 'Session expirée ou remplacée par une nouvelle connexion', code: 'SESSION_REPLACED' });
     }
 

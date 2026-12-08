@@ -110,7 +110,7 @@ function webPilot(cfg, { api, build, ready }) {
   // Account provisioning and external integrations are outside the pilot.
   app.use((req, res, next) => {
     const pathname = req.path.toLowerCase().replace(/^\/api\/v1\//, '/api/').replace(/\/+$/, '');
-    if (pathname.startsWith('/api/auth/') && !/^\/api\/auth\/(login|logout|refresh|profile)\/?$/.test(pathname)
+    if (pathname.startsWith('/api/auth/') && !/^\/api\/auth\/(login|logout|refresh|profile)\/?$/.test(pathname) && !(req.method==='GET'&&pathname==='/api/auth/sessions') && !(req.method==='DELETE'&&/^\/api\/auth\/sessions\/(others|[a-f0-9]{64})$/.test(pathname))
         || /^\/api\/(contact|newsletter|ai|backup)(\/|$)/.test(pathname)
         || pathname === '/api/auth/profile' && !['GET','HEAD'].includes(req.method)) {
       return res.status(403).json({code:'PILOT_FEATURE_DISABLED',message:'Fonction désactivée dans le pilote de démonstration'});

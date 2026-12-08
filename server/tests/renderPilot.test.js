@@ -76,6 +76,10 @@ test('only health is public; real form route keeps API headers intact',async()=>
   expect(api.mock.calls[0][0].get('Authorization')).toBe('Bearer fixture');
   expect((await request(app).post('/api/v1/auth/register').set('Cookie',loginCookie)).status).toBe(403);
   expect((await request(app).post('/api/auth/profile/').set('Cookie',loginCookie)).status).toBe(403);
+  expect((await request(app).get('/api/auth/sessions')).status).toBe(401);
+  expect((await request(app).get('/api/auth/sessions').set('Cookie',loginCookie)).body.synthetic).toBe(true);
+  expect((await request(app).delete('/api/auth/sessions/others').set('Cookie',loginCookie)).body.synthetic).toBe(true);
+  expect((await request(app).post('/api/auth/sessions').set('Cookie',loginCookie)).status).toBe(403);
   const backups=await request(app).get('/api/backup/history').set('Cookie',loginCookie);
   expect(backups.status).toBe(403);
   expect(backups.body.code).toBe('PILOT_FEATURE_DISABLED');

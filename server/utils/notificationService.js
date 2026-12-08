@@ -68,4 +68,17 @@ async function preferences(userId,muted){return sequelize.transaction(async t=>{
  if(muted!==undefined)await row.update({muted:[...new Set(muted)],lastScanAt:null},{transaction:t});
  return {muted:(row.muted||[]).filter(k=>allowed.includes(k)),categories:allowed.map(key=>({key,label:labels[key]})),lastScanAt:row.lastScanAt};
  });}
-module.exports={scan,preferences,visibility,categories};
+async function testNotice(userId){
+ const result=await sequelize.transaction(async transaction=>{
+  await sequelize.query('SELECT pg_advisory_xact_lock(5140319, :id)',{replacements:{id:userId},transaction});
+  const [notice,created]=await Notification.findOrCreate({
+   where:{userId,dedupeKey:'TEST:'+today()},
+   defaults:{titre:'Notification de test',contenu:'Essai de la boîte de réception LUMO. Aucun e-mail ou SMS envoyé.',type:'INFO',category:null,targetPath:null,lu:false},
+   transaction,
+  });
+  return {created,available:!notice.archivedAt};
+ });
+ if(result.created)emit(userId);
+ return result;
+}
+module.exports={scan,preferences,visibility,categories,testNotice};

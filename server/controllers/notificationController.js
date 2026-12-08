@@ -18,3 +18,5 @@ exports.markAsRead=(req,res,next)=>update(req,res,next,false,{lu:true});
 exports.markAllAsRead=(req,res,next)=>update(req,res,next,true,{lu:true});
 exports.deleteNotification=(req,res,next)=>update(req,res,next,false,{archivedAt:new Date(),lu:true});
 exports.deleteAllNotifications=(req,res,next)=>update(req,res,next,true,{archivedAt:new Date(),lu:true});
+
+exports.testNotice=async(req,res,next)=>{try{res.set('Cache-Control','no-store');return sendResponse(res,200,await svc.testNotice(req.user.id),'Test de la boîte de réception');}catch(e){next(e)}};

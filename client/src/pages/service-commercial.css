@@ -69,3 +69,13 @@
  .settings-mobile-picker{display:grid;gap:6px;font-size:.875rem;font-weight:650}
  .settings-mobile-picker select{width:100%;min-width:0;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font:inherit;color:var(--text-main);background:var(--bg-main)}
 }
+
+.settings-account-sessions{display:grid;gap:12px;min-width:0}
+.settings-sessions-head{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px}
+.settings-account-sessions h3{margin:0;font-size:1.12rem;font-weight:700}
+.settings-account-sessions p,.settings-account-sessions small{margin:4px 0 0;color:var(--text-muted);font-size:.875rem;line-height:1.45}
+.settings-account-sessions ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.settings-account-sessions li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:9px}
+.settings-account-sessions li small{display:block}
+.settings-current-session{font-size:.75rem;background:var(--primary-glow);color:var(--primary);padding:6px 8px;border-radius:6px;text-align:center}
+.settings-account-sessions .sa-button{min-height:40px}

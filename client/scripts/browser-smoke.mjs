@@ -14,6 +14,11 @@ const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['produc
 const profileKeys=['name','address','phone','email','registration','taxId','footer'];
 let billingFixture={revision:0,fields:Object.fromEntries(profileKeys.map(k=>[k,''])),issuer:{name:'Synthetic company'}};
 let modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
+let notificationTest=false;
+let sessionFixture=[
+ {id:'a'.repeat(64),current:true,device:'Android',browser:'Chrome',createdAt:'2026-12-08T12:00:00Z'},
+ {id:'b'.repeat(64),current:false,device:'Windows',browser:'Firefox',createdAt:'2026-12-08T09:00:00Z'},
+];
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
@@ -53,6 +58,20 @@ const server=createServer(async(req,res)=>{
    if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
    return send(200,{data:{ready:true,rows:[],total:0}});
   }
+  if(endpoint==='auth/sessions'&&role==='admin')return send(200,{data:{sessions:sessionFixture}});
+  if(endpoint==='auth/sessions/'+'b'.repeat(64)&&req.method==='DELETE'&&role==='admin'){
+   sessionFixture=sessionFixture.filter(x=>x.current);
+   return send(200,{data:{sessions:sessionFixture,revoked:1}});
+  }
+  if(endpoint==='notifications/test'&&role==='admin'&&req.method==='POST'){
+   const created=!notificationTest;notificationTest=true;
+   return send(200,{data:{created,available:true}});
+  }
+  if(endpoint==='notifications/center'&&role==='admin'){
+   const rows=notificationTest?[{id:2001,titre:'Notification de test',contenu:'Essai interne',type:'INFO',lu:false,createdAt:'2026-12-08T12:00:00Z'}]:[];
+   return send(200,{data:{rows,total:rows.length,unread:rows.length}});
+  }
+  if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
@@ -247,6 +266,14 @@ try{
  await wait(()=>evaluate(`document.querySelector('.lumo-ticket-panel select')?.value==='58'`));
  await evaluate(`document.querySelector('.lumo-modal-close').click()`);
  await wait(()=>evaluate(`!document.querySelector('.lumo-ticket-paper')`));
+ await call('Page.navigate',{url:origin+'/settings#security'});
+ await wait(()=>evaluate(`document.querySelector('.settings-account-sessions li:nth-child(2)')?.textContent.includes('Windows')`));
+ await evaluate(`document.querySelector('.settings-account-sessions li:nth-child(2) button').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('.lumo-modal button.sa-primary')`));
+ await evaluate(`document.querySelector('.lumo-modal button.sa-primary').click()`);
+ await wait(()=>evaluate(`document.querySelectorAll('.settings-account-sessions li').length===1 && document.querySelector('.settings-current-session')?.textContent==='Session actuelle'`));
+ await call('Page.navigate',{url:origin+'/settings#profile'});
+
  // Each related screen must open from the phone selector and keep one shared heading.
  const destinations=[['/notifications','Notifications'],['/subscription','Abonnement'],['/support','Assistance'],['/access-governance','Accès et permissions'],['/documents','Documents commerciaux']];
  const pickSetting=async value=>evaluate(`(() => {
@@ -259,6 +286,12 @@ try{
   await pickSetting(path);
   await wait(()=>evaluate(`location.pathname===${JSON.stringify(path)} && document.querySelector('.settings-linked-header h1')?.textContent===${JSON.stringify(title)}`));
   if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Horizontal overflow on '+path);
+  if(path==='/notifications'){
+   await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Tester la boîte'&&!b.disabled)`));
+   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester la boîte').click()`);
+   await wait(()=>evaluate(`document.body.innerText.includes('Notification de test')`));
+   results.push({route:'/notifications',width:412,checks:'test notice in the inbox and session closure in Settings without signing out current device'});
+  }
   if(path==='/documents'){
    await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Profil de facturation').click()`);
    await wait(()=>evaluate(`!!document.querySelector('.lumo-modal form input')`));

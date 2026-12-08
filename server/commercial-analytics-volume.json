@@ -1,0 +1,13 @@
+{
+  "commit": null,
+  "syntheticLegacySales": 2403,
+  "acceptedSales": 2400,
+  "batchSize": 500,
+  "measurementsMs": {
+    "dashboard": 65,
+    "chart": 68,
+    "analytics": 49
+  },
+  "invariants": "passed",
+  "scope": "isolated PostgreSQL; imported legacy fixtures have no journal postings"
+}

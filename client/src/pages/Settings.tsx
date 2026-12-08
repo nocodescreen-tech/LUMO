@@ -5,6 +5,7 @@ import {readDisplayPreferences,saveDisplayPreferences,type DisplayPreferences} f
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import TicketPreview from '../components/common/TicketPreview';
+import AccountSessions from './AccountSessions';
 import BackupCenter from './BackupCenter';
 import ModuleSettings from './ModuleSettings';
 import {moduleEnabled} from '../design-system/workspaceModulePreferences';
@@ -594,7 +595,8 @@ const Settings = () => {
                       {uploading ? (
                         <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
                           <RefreshCcw size={32} />
-                        </motion.div>
+                        {user?.role!=='admin'&&user?.role!=='superadmin'&&<AccountSessions/>}
+              </motion.div>
                       ) : user?.avatar && user.avatar !== 'default_avatar.png' ? (
                         <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
@@ -843,6 +845,7 @@ const Settings = () => {
 
                 {/* 2FA Toggle */}
                 <TwoFASection />
+                <AccountSessions/>
 
                 <div style={{ maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
