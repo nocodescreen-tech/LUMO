@@ -154,6 +154,63 @@ exports.deleteProduct = async (req, res, next) => {
   }
 };
 
+const {Op,fn,col,where}=require('sequelize');
+const productImport=require('../utils/productImportPreview');
+
+async function classifyProductImport(input, owner, transaction) {
+  const rows=productImport.parseRows(input);
+  const products=rows.map(row=>row.product).filter(Boolean);
+  const codes=[...new Set(products.map(p=>p.codeBarre).filter(Boolean))];
+  const names=[...new Set(products.filter(p=>!p.codeBarre).map(p=>productImport.nameKey(p.nom)))];
+  const keys=[];
+  if(codes.length) keys.push({codeBarre:{[Op.in]:codes}});
+  if(names.length) keys.push(where(fn('LOWER',fn('BTRIM',col('nom'))),{[Op.in]:names}));
+  const existing=keys.length ? await Product.findAll({where:{userId:owner,[Op.or]:keys},
+    attributes:['nom','codeBarre'],raw:true,transaction}) : [];
+  return productImport.classify(rows,existing);
+}
+
+exports.previewProductImport=async(req,res,next)=>{
+  try {
+    const owner=req.user.tenantId;
+    const rows=await classifyProductImport(req.body?.rows,owner);
+    const token=productImport.sign(rows,req.user.id,owner);
+    res.set('Cache-Control','no-store');
+    sendResponse(res,200,{token,rows:rows.map(r=>({...r.diagnostic,code:r.code,field:r.field}))},'Aperçu sans écriture');
+  } catch(err){next(err);}
+};
+
+exports.confirmProductImport=async(req,res,next)=>{
+  try {
+    const owner=req.user.tenantId;
+    const {rows:input,token,selectedLines}=req.body||{};
+    if(!Array.isArray(selectedLines)||!selectedLines.length||selectedLines.length>1000||
+      selectedLines.some(x=>!Number.isSafeInteger(x))||new Set(selectedLines).size!==selectedLines.length)
+      throw fail('Sélection invalide.');
+    const ids=await sequelize.transaction(async t=>{
+      await sequelize.query('SELECT pg_advisory_xact_lock(5140337, :owner)',{replacements:{owner},transaction:t});
+      const rows=await classifyProductImport(input,owner,t);
+      if(!productImport.matches(token,productImport.sign(rows,req.user.id,owner)))
+        throw fail('Le catalogue ou le fichier a changé. Rechargez l’aperçu avant d’importer.',409);
+      const selection=new Set(selectedLines);
+      const chosen=rows.filter(r=>r.code==='ready'&&selection.has(r.diagnostic.line));
+      if(chosen.length!==selection.size) throw fail('Une ligne sélectionnée ne peut pas être importée.');
+      const ids=[];
+      for(const row of chosen) {
+        const created=await Product.create({...row.product,userId:owner,creatorId:req.user.id},{transaction:t});
+        ids.push(created.id);
+      }
+      return ids;
+    });
+    await invalidateCache('products');
+    await invalidateCache('stats');
+    sendResponse(res,201,{createdCount:ids.length},'Import terminé. Les références existantes n’ont pas été modifiées.');
+  } catch(err) {
+    if(err.name==='SequelizeUniqueConstraintError') return next(fail('Un code-barres sélectionné est indisponible. Aucun produit n’a été importé ; vérifiez les codes ou retirez la ligne concernée.',409));
+    next(err);
+  }
+};
+
 exports.createBulkProducts = async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;

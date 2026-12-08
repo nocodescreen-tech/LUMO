@@ -4,3 +4,18 @@
 .ic-pos-family-field input{min-width:0;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-main)}
 .ic-pos-family-field input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
 .ic-pos-family-field small{color:var(--text-muted);line-height:1.4}
+
+.ic-import-review{display:grid;gap:.8rem;padding:0 1rem 1rem}
+.ic-import-summary{display:grid;gap:.3rem;min-width:0;overflow-wrap:anywhere}
+.ic-import-summary div,.ic-import-rows small{color:var(--text-muted);font-size:.82rem}
+.ic-import-review>button{justify-self:start}
+.ic-import-rows{list-style:none;padding:0;margin:0;max-height:35dvh;overflow:auto}
+.ic-import-rows li{border-top:1px solid var(--border);padding:.65rem 0;display:flex;align-items:flex-start;justify-content:space-between;gap:.4rem .75rem;flex-wrap:wrap;overflow-wrap:anywhere}
+.ic-import-rows label{display:flex;gap:.55rem;align-items:center;min-width:0}
+.ic-import-rows input{width:1.2rem;height:1.2rem;flex:none;accent-color:var(--primary)}
+.ic-import-rows small{display:block}
+.ic-import-status{font-size:.8rem;color:var(--text-muted)}
+.ic-import-status[data-ready=true]{color:var(--success)}
+.ic-import-error{border:1px solid var(--danger);padding:.7rem;border-radius:8px;color:var(--danger)}
+.ic-import-review footer{display:flex;justify-content:flex-end;gap:.55rem;flex-wrap:wrap}
+@media(max-width:480px){.ic-import-review footer button{flex:1 1 130px;min-height:44px}}

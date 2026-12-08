@@ -5,6 +5,7 @@ import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
+import * as XLSX from 'xlsx';
 const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
@@ -27,6 +28,7 @@ let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=fa
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 let slowPos=null;
+let importPreviews=0, importWrites=0;
 let familyScenario=false,familyWrites=0,expiryScenario=false,expiryMarkRead=0,expiryWindowDays=30,expiryPrefWrites=0;
 const familyRows=[
  {id:41,nom:'Portable 3 Go Intel',categorie:'Informatique',codeBarre:'000410',devise:'CDF',prix:180000,stock:4,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
@@ -146,6 +148,20 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
+  if(role==='admin'&&req.method==='POST'&&endpoint.startsWith('products/bulk')){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=JSON.parse(Buffer.concat(chunks).toString());
+   if(endpoint==='products/bulk/preview'){
+    importPreviews++;
+    if(JSON.stringify(body.rows.map(r=>[r.line,r.product.codeBarre,r.product.prix,r.problem||null]))!==JSON.stringify([[2,'00123',12.5,null],[4,'00124',15,null],[5,null,12,'barcode_as_number']]))return send(400,{message:'Invalid spreadsheet parsing'});
+    return send(200,{data:{token:'preview-fixture',rows:body.rows.map(r=>({line:r.line,name:r.product.nom,barcode:r.product.codeBarre,code:r.problem||'ready',price:r.product.prix,currency:r.product.devise,stock:r.product.stock}))}});
+   }
+   if(endpoint==='products/bulk/confirm'&&body.token==='preview-fixture'&&JSON.stringify(body.selectedLines)==='[4]'){
+    importWrites++;
+    return send(201,{data:{createdCount:1}});
+   }
+   throw Error('Unexpected bulk product write');
+  }
   if(familyScenario&&['admin','caissier'].includes(role)&&endpoint==='products'&&req.method==='GET')
    return send(200,{success:true,data:{data:familyRows,branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(familyScenario&&role==='admin'&&endpoint==='products/42'&&req.method==='PUT'){
@@ -919,6 +935,30 @@ try{
  await wait(()=>familyWrites===1);
  await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
  results.push({route:'/products',width:412,checks:'editing the family keeps SKU price and barcode in the product form request',synthetic:true});
+ const wbImport=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wbImport,XLSX.utils.aoa_to_sheet([['Instructions']]),'Instructions');
+ XLSX.utils.book_append_sheet(wbImport,XLSX.utils.aoa_to_sheet([
+  ['Nom','CodeBarre','PrixVente','Stock','Devise'],
+  ['HP démonstration','00123','12,50',5,'USD'],[],
+  ['HP démonstration','00124',15,1,'USD'],
+  ['HP numérique',555,12,3,'USD']
+ ]),'Produits');
+ const importBytes=XLSX.write(wbImport,{type:'base64',bookType:'xlsx'});
+ const chooseWorkbook=()=>evaluate(`(()=>{const el=document.querySelector('input[accept=".xlsx,.xls"]');const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(importBytes)}), c=>c.charCodeAt(0))],'Catalogue-fictif.xlsx'));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await chooseWorkbook();
+ await wait(()=>evaluate(`document.querySelector('.ic-import-review')?.innerText.includes('00123')&&document.querySelector('.ic-import-review')?.innerText.includes('Code-barres numérique')`));
+ if(importPreviews!==1||importWrites!==0)throw Error('Preview must not write');
+ if(!await clickText('Annuler'))throw Error('Cannot cancel product preview');
+ await wait(()=>evaluate(`!document.querySelector('.ic-import-review')`));
+ if(importWrites!==0)throw Error('Cancel unexpectedly created products');
+ await chooseWorkbook();
+ await wait(()=>evaluate(`document.querySelector('input[aria-label="Importer la ligne 2"]')?.checked`));
+ await evaluate(`document.querySelector('input[aria-label="Importer la ligne 2"]').click()`);
+ if(!await clickText('Créer 1 produit(s)'))throw Error('Cannot confirm a selected product');
+ await wait(()=>importWrites===1);
+ await wait(()=>evaluate(`!document.querySelector('.ic-import-review')`));
+ results.push({route:'/products',width:412,checks:'real XLSX with leading zeroes, decimal comma, same name/different codes, blank row and numeric barcode; preview and cancel do not write; one selected row submitted',synthetic:true});
+
  familyScenario=false;
  role='admin';
  modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};

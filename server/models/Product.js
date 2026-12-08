@@ -85,7 +85,7 @@ const Product = sequelize.define('Product', {
           const User = sequelize.models.User;
           let userNom = 'Système';
           if (User) {
-             const user = await User.findByPk(product.creatorId || product.userId);
+             const user = await User.findByPk(product.creatorId || product.userId, { transaction: options.transaction });
              if (user) userNom = user.nom;
           }
           await Activite.create({

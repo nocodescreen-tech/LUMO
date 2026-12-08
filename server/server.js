@@ -100,6 +100,7 @@ if(config.env!=='production'||process.env.LUMO_PUBLIC_API_DOCS==='true')setupSwa
 // Middlewares de base
 app.use(require('./utils/operationalMetrics').observe);
 app.use(['/api/backup/preview','/api/v1/backup/preview'],express.json({limit:'8mb'}));
+app.use(['/api/products/bulk/preview','/api/products/bulk/confirm','/api/v1/products/bulk/preview','/api/v1/products/bulk/confirm'],express.json({limit:'4mb'}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(compression());

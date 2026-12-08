@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getProducts, createProduct, updateProduct, deleteProduct, createBulkProducts, deleteAllProducts } = require('../controllers/productController');
+const { getProducts, createProduct, updateProduct, deleteProduct, createBulkProducts, previewProductImport, confirmProductImport } = require('../controllers/productController');
 const { protect, authorize, checkPermission } = require('../middleware/authMiddleware');
 
 const allowProductImport = (req, res, next) => {
@@ -117,6 +117,8 @@ router.put('/:id', protect, checkPermission('products.edit'), globalStock, uploa
  *         description: Produits importés
  */
 router.post('/bulk', protect, allowProductImport, globalStock, createBulkProducts);
+router.post('/bulk/preview', protect, allowProductImport, globalStock, previewProductImport);
+router.post('/bulk/confirm', protect, allowProductImport, globalStock, confirmProductImport);
 
 /**
  * @swagger

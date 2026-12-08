@@ -1,3 +1,4 @@
+import ProductImportReview, {type ProductImportPreview} from '../components/common/ProductImportReview';
 import PosFamilyField from '../components/common/PosFamilyField';
 import {familyName} from '../utils/posFamilies';
 import './inventory-commercial.css';
@@ -114,6 +115,37 @@ const Products = () => {
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, title: '', message: '', onConfirm: () => { } });
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const importInputRef = React.useRef<HTMLInputElement>(null);
+  const [excelReview,setExcelReview]=useState<{preview:ProductImportPreview; rows:unknown[];filename:string}|null>(null);
+  const [excelSelection,setExcelSelection]=useState<number[]>([]);
+  const [excelBusy,setExcelBusy]=useState(false);
+  const [excelError,setExcelError]=useState('');
+  const excelLock=React.useRef(false);
+  const previewExcel=async (rows:unknown[],filename:string,keepSelection?:number[])=>{
+    const preview=(await api.post('/products/bulk/preview',{rows})).data.data as ProductImportPreview;
+    setExcelReview({preview,rows,filename});
+    setExcelSelection(preview.rows.filter(r=>r.code==='ready'&&(!keepSelection||keepSelection.includes(r.line))).map(r=>r.line));
+    setExcelError('');
+  };
+  const refreshExcel=async()=>{
+    if(!excelReview||excelLock.current)return;
+    excelLock.current=true;setExcelBusy(true);
+    try{await previewExcel(excelReview.rows,excelReview.filename,excelSelection);}
+    catch{setExcelError(language==='en'?'Cannot refresh the preview.':'Impossible de recharger l’aperçu.');}
+    finally{excelLock.current=false;setExcelBusy(false);}
+  };
+  const confirmExcel=async()=>{
+    if(!excelReview||!excelSelection.length||excelLock.current||excelError)return;
+    excelLock.current=true;setExcelBusy(true);
+    try{
+      const {data}=await api.post('/products/bulk/confirm',{rows:excelReview.rows,token:excelReview.preview.token,selectedLines:excelSelection});
+      toast.success(language==='en'?`${data.data.createdCount} product(s) created`:`${data.data.createdCount} produit(s) créé(s)`);
+      setExcelReview(null);setExcelSelection([]);void fetchProducts();
+    }catch(err:any){
+      const unavailable=language==='en'?'Import not confirmed. Refresh the preview before trying again.':'Import non confirmé. Rechargez l’aperçu avant de réessayer.';
+      setExcelError(language==='fr'?(err.response?.data?.message||unavailable):unavailable);
+    }finally{excelLock.current=false;setExcelBusy(false);}
+  };
+
 
   const handleExportExcel = () => {
     const activityType = normalizeActivityType(user?.typeActivite);
@@ -159,7 +191,7 @@ const Products = () => {
       { key: 'PrixAchat', example: 1000, note: L('Nombre', 'Number') },
       { key: 'Stock', example: 50, note: L('Nombre entier', 'Whole number') },
       { key: 'Devise', example: 'USD', note: L('USD ou CDF (FC accepté)', 'USD or CDF (FC accepted)') },
-      { key: 'CodeBarre', example: L('(optionnel)', '(optional)'), note: L('Code-barres / EAN', 'Barcode / EAN') },
+      { key: 'CodeBarre', example: '000123', note: L('Code-barres : cellule texte', 'Barcode: text cell') },
       { key: 'Description', example: L('(optionnel)', '(optional)'), note: L('Texte libre', 'Free text') },
     ];
 
@@ -216,7 +248,7 @@ const Products = () => {
       ['2', L('Ne modifiez pas les en-têtes de colonnes (ligne 1).', 'Do not change the column headers (row 1).')],
       ['3', L('Le Nom et le PrixVente sont obligatoires pour chaque ligne.', 'Name and SalePrice are required for each row.')],
       ['4', L('Devise : USD, CDF ou FC. Si vide, la devise par défaut est utilisée.', 'Currency: USD, CDF or FC. If empty, the default currency is used.')],
-      ['5', L('Les doublons (même nom ou même code-barres) sont ignorés automatiquement.', 'Duplicates (same name or barcode) are ignored automatically.')],
+      ['5', L('Vérifiez l’aperçu avant de créer les articles. Les codes-barres doivent être des cellules texte.', 'Review the preview before creating products. Enter barcodes in text cells.')],
       ['6', L('Pour les champs à choix (Oui/Non, options), utilisez les valeurs affichées dans l\'en-tête.', 'For choice fields (Yes/No, options), use the values shown in the header.')],
       ['7', L('Dates au format AAAA-MM-JJ (ex: 2026-12-31).', 'Dates as YYYY-MM-DD (e.g. 2026-12-31).')],
       ['8', L('Maximum 1000 produits par import.', 'Maximum 1000 products per import.')],
@@ -236,172 +268,66 @@ const Products = () => {
     saveBlob(blob, (isEn ? 'Product_Import_Template' : 'Modele_Import_Produits') + '.xlsx');
   };
 
-  const handleImportExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    if(file.size>5*1024*1024){toast.error(language==='en'?'Maximum file size: 5 MB':'Taille maximale : 5 Mo');if(importInputRef.current)importInputRef.current.value='';return;}
-    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-    if (!isExcel) {
-      toast.error(t('invalidExcelFile'));
-      if (importInputRef.current) importInputRef.current.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const data = event.target?.result;
-        const XLSX=await import('xlsx');
-        const workbook = XLSX.read(data, { type: 'binary',sheetRows:1002 });
-        const sheetName = workbook.SheetNames.find(n=>['produits','products'].includes(n.trim().toLowerCase()))||workbook.SheetNames.find(n=>n.trim().toLowerCase()!=='instructions');
-        if (!sheetName) throw new Error('No sheet found');
-        const sheet = workbook.Sheets[sheetName];
-        const parsedData: any[] = XLSX.utils.sheet_to_json(sheet);
-
-        if(parsedData.length>1000)throw new Error(language==='en'?'Maximum 1000 products per import':'Maximum 1000 produits par import');
-        if (!parsedData.length) {
-          throw new Error('Empty sheet');
+    e.target.value='';
+    if(!file||excelLock.current)return;
+    const L=(fr:string,en:string)=>language==='en'?en:fr;
+    if(file.size>5*1024*1024){toast.error(L('Taille maximale : 5 Mo','Maximum file size: 5 MB'));return;}
+    if(!/\.(xlsx|xls)$/i.test(file.name)){toast.error(t('invalidExcelFile'));return;}
+    excelLock.current=true;setExcelBusy(true);
+    try{
+      const XLSX=await import('xlsx');
+      const book=XLSX.read(await file.arrayBuffer(),{type:'array',sheetRows:1002});
+      const sheets=book.SheetNames.filter(n=>n.trim().toLowerCase()!=='instructions');
+      const sheetName=sheets.find(n=>['produits','products'].includes(n.trim().toLowerCase()))||(sheets.length===1?sheets[0]:undefined);
+      if(!sheetName)throw new Error(L('Nommez la feuille à importer « Produits ».','Name the import sheet “Products”.'));
+      const sheet=book.Sheets[sheetName];
+      if(XLSX.utils.decode_range(sheet['!fullref']||sheet['!ref']||'A1').e.r>1000)
+        throw new Error(L('Maximum 1 000 lignes après les en-têtes.','At most 1,000 rows after the header.'));
+      const parsed=XLSX.utils.sheet_to_json<Record<string,unknown>>(sheet);
+      if(!parsed.length)throw new Error(L('Aucune ligne à importer.','There are no rows to import.'));
+      const key=(v:string)=>v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
+      const amount=(v:unknown)=>{
+        if(typeof v==='number')return Number.isFinite(v)?v:null;
+        const s=String(v??'').trim();
+        return /^\d+(?:[.,]\d+)?$/.test(s)?Number(s.replace(',','.')):null;
+      };
+      const businessFields=BUSINESS_TYPES[normalizeActivityType(user?.typeActivite)]?.fields||[];
+      const rows=parsed.map((row,index)=>{
+        const cols=new Map(Object.entries(row).map(([k,v])=>[key(k),v]));
+        const pick=(...keys:string[])=>keys.map(k=>cols.get(key(k))).find(v=>v!=null&&String(v).trim()!=='');
+        const rawBarcode=pick('CodeBarre','Barcode','EAN','Code');
+        const rawMetadata=pick('Metadata','Metadonnees','Attributs');
+        let problem=rawBarcode!=null&&typeof rawBarcode!=='string'?'barcode_as_number':undefined;
+        const metadata:Record<string,unknown>=Object.create(null);
+        if(rawMetadata!=null){
+          try{
+            const entry=JSON.parse(String(rawMetadata));
+            if(!entry||Array.isArray(entry)||typeof entry!=='object')throw new Error();
+            for(const [k,v] of Object.entries(entry))metadata[k]=v;
+          }catch{problem=problem||'invalid_metadata';}
         }
-
-        // ── Normalisation des clés : minuscules, sans accents, espaces retirés ──
-        const normalizeKey = (k: string) =>
-          String(k)
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
-            .replace(/[^a-z0-9]/g, '');
-
-        const pick = (row: any, ...keys: string[]) => {
-          const norm = Object.keys(row).reduce((acc: Record<string, any>, k) => {
-            acc[normalizeKey(k)] = row[k];
-            return acc;
-          }, {});
-          for (const k of keys) {
-            const nk = normalizeKey(k);
-            if (norm[nk] !== undefined && norm[nk] !== null && String(norm[nk]).trim() !== '') return norm[nk];
-          }
-          return undefined;
-        };
-
-        const hasRequiredColumns = parsedData.some((row: any) => {
-          const name = pick(row, 'Nom', 'Name', 'nom', 'name', 'Produit', 'Product');
-          const price = pick(row, 'PrixVente', 'Prix', 'SalePrice', 'Price', 'PU');
-          const stock = pick(row, 'Stock', 'Quantite', 'Quantity', 'Qte');
-          return name && price !== undefined && stock !== undefined;
-        });
-
-        if (!hasRequiredColumns) {
-          throw new Error('Missing required columns');
+        for(const field of businessFields){
+          const val=pick(getFieldLabel(field),field.name);
+          if(val!=null)metadata[field.name]=field.type==='boolean'?['oui','yes','true','1','vrai'].includes(String(val).toLowerCase()):val;
         }
-
-        const activityType = normalizeActivityType(user?.typeActivite);
-        const businessFields = BUSINESS_TYPES[activityType]?.fields || [];
-
-        const errors: string[] = [];
-        const validProducts: any[] = [];
-        const seenNames = new Set<string>();
-        const seenBarcodes = new Set<string>();
-        let duplicatesInFile = 0;
-
-        parsedData.forEach((row: any, idx: number) => {
-          const lineNo = idx + 2; // ligne Excel réelle (en-tête = ligne 1)
-
-          // Ligne vide ou séparateur
-          const rawName = pick(row, 'Nom', 'Name', 'nom', 'name', 'Produit', 'Product');
-          if (rawName === undefined && !Object.values(row).some((v: any) => v !== undefined && v !== null && String(v).trim() !== '')) return;
-
-          const nom = String(rawName || '').trim();
-          if (!nom) {
-            errors.push(`${lineNo}: ${language === 'en' ? 'missing product name' : 'nom du produit manquant'}`);
-            return;
-          }
-
-          const price = Number(pick(row, 'PrixVente', 'Prix', 'SalePrice', 'Price', 'PU'));
-          const purchasePrice = Number(pick(row, 'PrixAchat', 'PurchasePrice', 'Cost', 'Cout') || 0);
-          const stock = Number(pick(row, 'Stock', 'Quantite', 'Quantity', 'Qte'));
-          const devise = normalizeCurrency(String(pick(row, 'Devise', 'Currency', 'Monnaie') || currency));
-          const codeBarre = String(pick(row, 'CodeBarre', 'Barcode', 'EAN', 'Code') || '').trim() || null;
-
-          if (!Number.isFinite(price) || price <= 0) {
-            errors.push(`${lineNo}: ${language === 'en' ? 'invalid sale price' : 'prix de vente invalide'} (« ${nom} »)`);
-            return;
-          }
-          if (!Number.isFinite(stock) || stock < 0) {
-            errors.push(`${lineNo}: ${language === 'en' ? 'invalid stock' : 'stock invalide'} (« ${nom} »)`);
-            return;
-          }
-
-          // Doublons dans le FICHIER lui-même (même nom ou même code-barres)
-          const nameKey = nom.toLowerCase().trim();
-          if (seenNames.has(nameKey) || (codeBarre && seenBarcodes.has(codeBarre))) {
-            duplicatesInFile++;
-            return;
-          }
-          seenNames.add(nameKey);
-          if (codeBarre) seenBarcodes.add(codeBarre);
-
-          const metadata: Record<string, any> = (() => {
-            const raw = pick(row, 'Metadata', 'Metadonnees', 'Attributs');
-            if (typeof raw === 'string') { try { return JSON.parse(raw); } catch { return {}; } }
-            return (raw && typeof raw === 'object' ? raw : {});
-          })();
-
-          businessFields.forEach((field: any) => {
-            const label = getFieldLabel(field);
-            const val = pick(row, label, field.name);
-            if (val !== undefined && val !== null && String(val).trim() !== '') {
-              metadata[field.name] = field.type === 'boolean'
-                ? ['oui', 'yes', 'true', '1', 'vrai'].includes(String(val).toLowerCase())
-                : val;
-            }
-          });
-
-          validProducts.push({
-            nom,
-            categorie: String(pick(row, 'Categorie', 'Category', 'CategorieProduit') || 'Général').trim(),
-            prix: Number.isFinite(price) ? price : 0,
-            prixAchat: Number.isFinite(purchasePrice) ? purchasePrice : 0,
-            stock: Number.isFinite(stock) ? stock : 0,
-            devise,
-            codeBarre,
-            description: String(pick(row, 'Description', 'Descriptif') || '').trim() || '',
-            metadata
-          });
-        });
-
-        if (!validProducts.length) {
-          const detail = errors.slice(0, 3).join(' · ');
-          toast.error(language === 'en'
-            ? `No valid rows to import${detail ? ' — ' + detail : ''}`
-            : `Aucune ligne valide à importer${detail ? ' — ' + detail : ''}`);
-          return;
-        }
-
-        const res = await api.post('/products/bulk', { products: validProducts });
-        const importedCount = res.data.success ? res.data.data.length : res.data.length;
-        const serverMsg = res.data?.message || '';
-
-        // Rapport d'import détaillé
-        const report: string[] = [serverMsg || `${importedCount} ${language === 'en' ? 'products imported' : 'produits importés'}`];
-        if (errors.length) {
-          report.push(`${errors.length} ${language === 'en' ? 'error(s) ignored' : 'erreur(s) ignorée(s)'}`);
-          errors.slice(0, 3).forEach((e) => report.push('  • ' + e));
-          if (errors.length > 3) report.push(`  … +${errors.length - 3} autres`);
-        }
-        if (duplicatesInFile) {
-          report.push(`${duplicatesInFile} ${language === 'en' ? 'duplicate(s) in the file ignored' : 'doublon(s) dans le fichier ignoré(s)'}`);
-        }
-        toast.success(report.join('\n'));
-        fetchProducts();
-      } catch (err) {
-        toast.error(t('importExcelError'));
-        console.error(err);
-      } finally {
-        if (importInputRef.current) importInputRef.current.value = '';
-      }
-    };
-    reader.readAsBinaryString(file);
+        const devise=String(pick('Devise','Currency','Monnaie')??currency).trim().toUpperCase();
+        return {line:Number((row as any).__rowNum__??index+1)+1,problem,product:{
+          nom:String(pick('Nom','Name','Produit','Product')??'').trim(),
+          categorie:String(pick('Categorie','Category','CategorieProduit')??'Général').trim(),
+          prix:amount(pick('PrixVente','Prix','SalePrice','Price','PU')),
+          prixAchat:amount(pick('PrixAchat','PurchasePrice','Cost','Cout')??0),
+          stock:amount(pick('Stock','Quantite','Quantity','Qte')),
+          devise:devise==='FC'?'CDF':devise,
+          codeBarre:typeof rawBarcode==='string'?rawBarcode.trim():null,
+          description:String(pick('Description','Descriptif')??'').trim(),metadata,
+        }};
+      });
+      await previewExcel(rows,file.name);
+    }catch(err:any){
+      toast.error(err.response?L('Impossible de préparer l’aperçu.','Cannot prepare the preview.'):(err.message||t('importExcelError')));
+    }finally{excelLock.current=false;setExcelBusy(false);}
   };
 
   const handleTextImport = async (e: React.FormEvent) => {
@@ -770,14 +696,18 @@ const Products = () => {
           />
         </div>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          {excelReview&&<ProductImportReview preview={excelReview.preview} filename={excelReview.filename}
+            selection={excelSelection} onSelection={setExcelSelection} busy={excelBusy} error={excelError}
+            onRefresh={()=>void refreshExcel()} onConfirm={()=>void confirmExcel()}
+            onClose={()=>{setExcelReview(null);setExcelError('');}} fr={language!=='en'}/>}
           <input type="file" ref={importInputRef} accept=".xlsx,.xls" onChange={handleImportExcel} style={{ display: 'none' }} />
           {canDo('products.import') && (
           <>
           <button onClick={handleDownloadTemplate} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }} title={t('downloadExcelTemplate')}>
             <Download size={18} /> {t('template')}
           </button>
-          <button onClick={() => importInputRef.current?.click()} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }} title={t('importExcelFile')}>
-            <Upload size={18} /> {t('excel')}
+          <button data-product-import-excel disabled={excelBusy} onClick={() => importInputRef.current?.click()} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }} title={t('importExcelFile')}>
+            <Upload size={18} /> {excelBusy?(language==='en'?'Reading…':'Lecture…'):(language==='en'?'Import Excel':'Importer Excel')}
           </button>
           <button onClick={() => setShowTextImportModal(true)} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }}>
             <FileText size={18} /> {t('text')}

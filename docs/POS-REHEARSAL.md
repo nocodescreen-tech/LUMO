@@ -92,3 +92,9 @@ Le propriétaire peut régler le délai **7, 14 ou 30 jours** dans **Notificatio
 - Pour un panier à 125 000 CDF, saisir 124 999 CDF : la caisse indique qu’il manque 1 CDF et bloque la vente. Saisir 150 000 CDF : la caisse et le ticket doivent indiquer 25 000 CDF à rendre. Le solde attendu de la caisse augmente seulement de 125 000 CDF.
 - Pour un panier à 12,35 USD, saisir `20,10` : la monnaie à rendre doit être de 7,75 USD. Le CDF n’accepte que des francs entiers, l’USD au plus deux décimales. Ce parcours n’accepte pas un règlement dans une devise différente de celle du panier.
 - Laisser le champ vide équivaut à un paiement exact. Vérifier que le montant reçu n’est pas reporté après une vente, un panier vidé ou un changement de devise ou de mode de paiement.
+
+### Importer le catalogue Excel sans écraser une référence
+
+Sur le pilote fictif, ouvrir **Produits → Importer Excel** et choisir la feuille « Produits ». Exemple : deux lignes « HP Pavilion 7 » avec les codes texte `00123` et `00124`, puis une troisième qui répète le premier code. L’aperçu distingue les deux références, signale le doublon, et affiche prix, devise et stock initial. Rien n’est créé si l’on ferme l’aperçu. Décocher une ligne valide et confirmer : seule la ligne sélectionnée doit être créée. Réimporter le même fichier : le code déjà importé reste inchangé.
+
+Les codes-barres sont à saisir en **texte** pour préserver les premiers zéros. Les références existantes sont ignorées, jamais remplacées. Sans code-barres, un nom déjà utilisé est traité comme ambigu/existant. L’import Excel crée les lignes sélectionnées dans une seule transaction ; si la confirmation est refusée ou qu’un code est indisponible, aucune de ces créations n’est conservée. En cas de réponse incertaine, rouvrir l’aperçu avant de réessayer. L’import par texte rapide est un autre parcours.

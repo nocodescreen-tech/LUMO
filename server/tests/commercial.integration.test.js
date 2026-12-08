@@ -51,6 +51,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.use('/subusers',require('../routes/subUserRoutes'));
  app.get('/test-permission',protect,checkPermission('settings.exchange_rate'),(_req,res)=>res.sendStatus(200));
  app.use('/inventory',require('../routes/inventoryRoutes'));
+ app.use('/products',require('../routes/productRoutes'));
  app.use('/repairs',require('../routes/repairRoutes'));
  app.use('/documents',require('../routes/documentRoutes'));
  app.get('/test-products',protect,require('../controllers/productController').getProducts);
@@ -70,6 +71,38 @@ suite('Commercial PostgreSQL integration',()=>{
   ca=await Client.create({nom:'Own client',userId:a.id});cb=await Client.create({nom:'Foreign client',userId:b.id});
  });
  afterAll(async()=>{await sequelize.close()});
+ test('Excel import previews distinct codes and confirms selected rows without overwriting or leaking catalogues',async()=>{
+  const owner=await User.create({nom:'Import owner',email:'import-owner@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'import-session'}],entreprise:{nom:'Import',devise:'CDF'}});
+  const token=generateToken(owner.id,'import-session').accessToken;
+  const send=(url,body,auth=token)=>request(app).post('/products/bulk/'+url).set('Authorization','Bearer '+auth).send(body);
+  const old=await Product.create({nom:'Produit historique',codeBarre:'IMP-EXISTANT-001',stock:11,prix:10,userId:owner.id});
+  const foreign=await Product.create({nom:'Nom autre boutique',codeBarre:'IMP-EXTERNE-001',stock:21,prix:5,userId:b.id});
+  const row=(line,codeBarre,overrides={})=>({line,product:{nom:'Même nom',categorie:'Fictif',prix:12.50,prixAchat:2,stock:5,devise:'USD',codeBarre,description:'',metadata:{RAM:'8 Go'},...overrides}});
+  const rows=[row(2,'IMP-000421'),row(4,'IMP-000422'),row(5,'IMP-000421'),
+   row(6,'IMP-EXISTANT-001'),row(7,'IMP-000423',{stock:1.1}),row(8,null),
+   {...row(9,null),problem:'barcode_as_number'},row(10,null,{nom:'  PRODUIT historique  '})];
+  const preview=await send('preview',{rows});
+  expect(preview.status).toBe(200);
+  expect(preview.body.data.rows.map(r=>[r.line,r.code])).toEqual([[2,'ready'],[4,'ready'],[5,'duplicate'],[6,'exists'],[7,'invalid'],[8,'ambiguous_name'],[9,'barcode_as_number'],[10,'exists']]);
+  expect(preview.body.data.rows[0]).toMatchObject({price:12.5,currency:'USD',stock:5});
+  expect(await Product.count({where:{userId:owner.id}})).toBe(1);
+  const digest=preview.body.data.token;
+  expect((await send('confirm',{rows,token:digest,selectedLines:[2]},ta)).status).toBe(409);
+  expect((await send('confirm',{rows,token:digest,selectedLines:[5]})).status).toBe(400);
+  expect((await send('confirm',{rows:[row(2,'IMP-UNREVIEWED'),...rows.slice(1)],token:digest,selectedLines:[2]})).status).toBe(409);
+  const same={rows,token:digest,selectedLines:[2,4]};
+  const race=await Promise.all([send('confirm',same),send('confirm',same)]);
+  expect(race.map(r=>r.status).sort()).toEqual([201,409]);
+  expect(race.find(r=>r.status===201).body.data.createdCount).toBe(2);
+  expect((await old.reload()).stock).toBe(11);
+  expect(await Product.count({where:{userId:owner.id,nom:'Même nom'}})).toBe(2);
+  const colliding=[row(3,'IMP-VALID-THEN-ROLLBACK'),row(4,foreign.codeBarre)];
+  const checked=await send('preview',{rows:colliding});
+  expect(JSON.stringify(checked.body)).not.toContain(foreign.nom);
+  expect((await send('confirm',{rows:colliding,token:checked.body.data.token,selectedLines:[3,4]})).status).toBe(409);
+  expect(await Product.count({where:{userId:owner.id}})).toBe(3);
+  expect((await foreign.reload()).stock).toBe(21);
+ });
  test('foreign product rejected',async()=>{expect((await post('/sales',payload(pb,1,10))).status).toBe(404);expect((await pb.reload()).stock).toBe(10)});
  test('foreign client rolls back stock and sale',async()=>{expect((await post('/sales',payload(pa,1,10,{clientId:cb.id}))).status).toBe(404);expect((await pa.reload()).stock).toBe(10);expect(await Sale.count()).toBe(0)});
  test('manipulated price rejected',async()=>{expect((await post('/sales',payload(pa,1,1))).status).toBe(409);expect((await pa.reload()).stock).toBe(10)});
