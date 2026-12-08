@@ -1,3 +1,4 @@
+import SetupGuide from '../components/setup/SetupGuide';
 import {useEffect,useState} from 'react';
 import {BarChart3,ScanLine,ShoppingCart,ShoppingBag,Truck,FileText,Sparkles,AlertCircle,type LucideIcon} from 'lucide-react';
 import api from '../api/axios';
@@ -87,6 +88,8 @@ export default function ModuleSettings(){
  if(!data)return <div role="alert" className="lumo-module-message"><p>{tr('Les modules ne sont pas disponibles pour le moment.','Modules are temporarily unavailable.')}</p><button type="button" className="btn-premium" onClick={()=>setReload(v=>v+1)}>{tr('Réessayer','Try again')}</button></div>;
  return <section className="lumo-module-settings" aria-label={tr('Modules de l’entreprise','Workspace modules')}>
   <p>{tr('La navigation de l’équipe suit ces réglages, sans supprimer les données ni ajouter de permissions.','Team navigation follows these settings without deleting records or granting permissions.')}</p>
+  {!data.plan.enabled.length&&<SetupGuide id="modules" title={['Choisir les modules utiles','Choose the modules you need']}
+   description={['Commencez par Point de vente pour une caisse, ou Documents commerciaux pour des devis et factures. Les autres modules peuvent attendre.','Start with Point of sale for a till, or Commercial documents for quotes and invoices. Leave other modules off until needed.']}/>}
   <div className="lumo-module-core"><strong>{tr('Toujours disponibles selon les rôles','Always available according to permissions')}</strong><span>{data.core.map(name).join(' · ')}</span></div>
   {notice&&<div className="lumo-module-message" role={notice.kind==='error'?'alert':'status'} data-kind={notice.kind}><AlertCircle size={17} aria-hidden="true"/>{notice.text}</div>}
   {groups.map(group=>{

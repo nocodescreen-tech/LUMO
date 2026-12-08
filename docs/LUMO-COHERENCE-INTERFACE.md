@@ -30,3 +30,9 @@
 Les écrans sont rangés par famille et activables depuis **Paramètres → Modules et intégrations**. La Caisse est réservée aux opérations de vente au comptoir ; Trésorerie désigne les comptes et rapprochements. La Trésorerie active son écran de Comptabilité ; les affectations, les congés et la paie s’appuient sur Ressources humaines. Un prérequis ne peut pas être caché tant qu’un module dépendant reste actif. La disponibilité d’un écran ne modifie ni les autorisations ni les écritures et aucune configuration ne supprime les données. Les plans plus anciens conservent les écrans qu’ils affichaient avant ce catalogue.
 
 Nouveaux espaces : les modules optionnels sont désactivés lors de la création du compte. Les produits, les clients et l’historique des ventes restent au socle. Un lien direct vers un module désactivé affiche l’état et indique comment l’activer, sans ouvrir l’écran métier. Les espaces déjà configurés gardent leurs réglages.
+
+## Guides de démarrage contextuels
+
+- La Vue d’ensemble du propriétaire guide les nouveaux espaces vers la devise, le catalogue et le point de vente. Le guide marque un catalogue existant après lecture réelle des chiffres. Il disparaît après une première vente comptée dans le rapport et peut être masqué ou réaffiché sur cet appareil. Un échec de chargement ne transforme pas des données inconnues en « zéro ».
+- Modules sans option active : aide au choix, sans activation automatique. Caisse et POS : information conditionnelle sur le fonds, l’emplacement et le stock. Documents : aide au premier devis, ou lien vers les ventes enregistrées. Inventaire : succursale avant entrepôt. Trésorerie : premier compte à solde nul. Budgets et RH : aide quand le registre n’a pas encore de centre ou de collaborateur.
+- Chaque action ouvre la page ou le formulaire déjà utilisé par le métier. Aucun guide ne verse de fonds, ne crée une vente ou n’accorde de permission.

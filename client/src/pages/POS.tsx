@@ -1,3 +1,4 @@
+import SetupGuide from '../components/setup/SetupGuide';
 import '../design-system/warehouse.css';
 import './checkout-commercial.css';
 import * as React from 'react';
@@ -103,6 +104,7 @@ const POS = () => {
     const [tempSelectedVariants, setTempSelectedVariants] = useState<any[]>([]);
     const [showCameraModal, setShowCameraModal] = useState(false);
     const [openingCash, setOpeningCash] = useState(false);
+    const [cashCheckFailed,setCashCheckFailed]=useState(false);
     const [checkingSession, setCheckingSession] = useState(true);
 
     const altCurrency = currency === 'CDF' ? 'USD' : 'CDF';
@@ -249,10 +251,11 @@ const POS = () => {
 
     const checkCashSession = async (branch=cashBranchRef.current) => {
         const run=++cashRequest.current;
+        setCashCheckFailed(false);
         if(branch===null){setCashSession(null);setCheckingSession(true);return;}
         setCheckingSession(true);
         try{const {data}=await api.get('/cash/current',{params:{branchKey:branch,_t:Date.now()}});if(run===cashRequest.current&&branch===cashBranchRef.current)setCashSession(data||null);}
-        catch(e){if(run===cashRequest.current)setCashSession(null);}
+        catch{if(run===cashRequest.current&&branch===cashBranchRef.current){setCashSession(null);setCashCheckFailed(true);}}
         finally{if(run===cashRequest.current&&branch===cashBranchRef.current)setCheckingSession(false);}
     };
 
@@ -409,7 +412,7 @@ const POS = () => {
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
-        if(catalogError||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
+        if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
         if(!navigator.onLine){toast.error(language==='fr'?'Connexion requise : aucune vente ne sera validée hors ligne.':'Connection required to complete a sale.');return;}
         const identifiers=cart.filter(item=>item.serialTracked).flatMap(item=>(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
         if(cart.some(item=>item.serialTracked&&(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim()).filter(Boolean).length!==item.quantite)||new Set(identifiers).size!==identifiers.length){toast.error('Indiquez un numéro de série distinct par appareil.');return;}
@@ -491,10 +494,19 @@ const POS = () => {
         <div className="responsive-grid lumo-pos lumo-pos-commercial" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(320px, 1fr)', gap: '16px', height: 'calc(100dvh - 120px)' }}>
             {/* Catalog */}
             <div className="pc-catalog-pane" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
                 {hasPendingSale(user?.id)&&<PendingSaleNotice key={user?.id} language={language} />}
                 {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
                 {staffMode&&<div className="lumo-pos-location"><strong>Emplacement de vente : {staffLocation?.actor===user?.id?(staffLocation?.name||'Stock non affecté'):'Vérification requise'}</strong><small>Défini par le responsable. Rechargez le catalogue si votre affectation change.</small><button onClick={()=>fetchProducts('')}>Actualiser l’affectation</button></div>}
+                {!catalogError&&!cashCheckFailed&&!checkingSession&&cashBranch!==null&&!cashSession&&<SetupGuide id="pos-cash"
+                    title={['Préparer la caisse','Prepare the register']}
+                    description={user?.role==='admin'||user?.permissions?.includes('cash.open')
+                      ?['Vérifiez l’emplacement sélectionné et saisissez le montant réellement présent avant d’encaisser.','Check the selected location and count the opening cash before taking payment.']
+                      :['Demandez au responsable d’ouvrir la caisse de votre emplacement.','Ask the manager to open the register for your location.']}/>}
+                {cashCheckFailed&&<SetupGuide id="pos-cash-unavailable"
+                    title={['État de caisse indisponible','Register status unavailable']}
+                    description={['Ne vous fiez pas à un état vide : la caisse n’a pas pu être vérifiée.','An empty status does not mean the register is closed.']}
+                    action={{label:['Vérifier la caisse','Check the register'],run:()=>void checkCashSession()}}/>}
                 {catalogError&&<button className="btn-premium" onClick={()=>fetchProducts(warehouseId)}>Recharger le catalogue</button>}
                 <div className="glass lumo-pos-toolbar" style={{ padding: '12px', borderRadius: '12px', display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <div style={{ position: 'relative', flex: 1 }}>
@@ -523,7 +535,7 @@ const POS = () => {
                             if (checkingSession) return;
                             cashSession ? handleCloseSession() : setShowCashModal(true);
                         }}
-                        disabled={checkingSession||cashBranch===null}
+                        disabled={checkingSession||cashCheckFailed||cashBranch===null}
                         className={`btn-hover ${cashSession ? 'danger' : 'primary'}`}
                         style={{ padding: '14px 24px', borderRadius: '16px', fontWeight: 800, border: 'none', background: cashSession ? 'rgba(214, 69, 69, 0.1)' : 'var(--primary)', color: cashSession ? 'var(--danger)' : 'white', cursor: checkingSession ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px', opacity: checkingSession ? 0.6 : 1 }}
                     >
@@ -537,7 +549,11 @@ const POS = () => {
                 </div>
 
                 <div className="lumo-pos-catalog pc-products" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(150px, 100%), 1fr))', gap: '12px', alignContent: 'start', overflowY: 'auto', paddingRight: '4px', paddingBottom: '12px' }}>
-                    {filteredProducts.length === 0 && <div className="lumo-pos-empty"><Package size={32}/><p>{language==='fr'?'Aucun produit trouvé':'No products found'}</p></div>}
+                    {filteredProducts.length===0&&!catalogError&&(!searchTerm.trim()&&!products.length
+                      ?<SetupGuide id="pos-products" title={['Aucun article disponible ici','No items available here']}
+                        description={['Vérifiez le catalogue, le stock et l’emplacement de vente.','Check the catalogue, stock and sale location.']}
+                        action={user?.role==='admin'||user?.permissions?.includes('products')?{to:'/products',label:['Voir les produits','View products']}:undefined}/>
+                      :<div className="lumo-pos-empty"><Package size={32}/><p>{language==='fr'?'Aucun résultat pour cette recherche':'No matching items'}</p></div>)}
                     {filteredProducts.map((product) => (
                         <motion.button
                             type="button"
@@ -733,7 +749,7 @@ const POS = () => {
 
                     <button
                         onClick={handleCheckout}
-                        disabled={checkingSession||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
+                        disabled={checkingSession||cashCheckFailed||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
                         className="btn-premium primary"
                         style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: ((enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
                     >

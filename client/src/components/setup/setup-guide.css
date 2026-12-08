@@ -1,0 +1,20 @@
+.lumo-setup-guide{min-width:0;margin:0 0 12px;padding:clamp(12px,3vw,22px);border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:12px;background:var(--bg-card);color:var(--text-main)}
+.lumo-setup-heading{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.lumo-setup-heading>div{flex:1;min-width:165px}
+.lumo-setup-icon,.lumo-setup-number{display:grid;place-items:center;width:36px;height:36px;flex:none;background:var(--primary-glow);color:var(--primary);border-radius:9px}
+.lumo-setup-guide h2{font-size:1.125rem;font-weight:750;margin:0;line-height:1.25}
+.lumo-setup-guide h3{font-size:.88rem;font-weight:700;margin:0;line-height:1.35}
+.lumo-setup-guide p{font-size:.84rem;margin:4px 0 0;color:var(--text-muted);line-height:1.5}
+.lumo-setup-steps{display:grid;list-style:none;padding:0;margin:12px 0 0}
+.lumo-setup-steps li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center;border-top:1px solid var(--border);padding:8px 0}
+.lumo-setup-number{width:26px;height:26px;border-radius:8px;font-weight:700;font-size:.75rem}
+.lumo-setup-done{font-size:.75rem;font-weight:650;color:var(--success)}
+.lumo-setup-number[data-complete=true]{color:var(--success);background:var(--bg-main)}
+.lumo-setup-action,.lumo-setup-reopen{font:inherit;font-size:.82rem;min-height:40px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;text-align:left}
+.lumo-setup-action{border:1px solid var(--border);border-radius:8px;padding:6px 10px;text-decoration:none;background:var(--bg-main);color:var(--text-main);font-weight:650}
+.lumo-setup-action:hover{color:var(--primary);border-color:var(--primary)}
+.lumo-setup-action svg{flex:none}
+.lumo-setup-next{margin-top:10px}
+.lumo-setup-reopen{color:var(--text-muted);border:0;background:transparent;padding:0 3px;text-decoration:underline}
+.lumo-setup-action:focus-visible,.lumo-setup-reopen:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+@media(max-width:520px){.lumo-setup-steps li{grid-template-columns:auto minmax(0,1fr)}.lumo-setup-steps li>:nth-child(3){grid-column:2;justify-self:start}.lumo-setup-guide p{overflow-wrap:anywhere}}

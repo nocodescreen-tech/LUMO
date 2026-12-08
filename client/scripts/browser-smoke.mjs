@@ -22,6 +22,7 @@ let sessionFixture=[
 ];
 let refundWrites=0;
 const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T12:00:00Z',articles:[{nom:'Article de recette',prixUnitaire:10,quantite:1}]};
+let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false;
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
@@ -88,13 +89,19 @@ const server=createServer(async(req,res)=>{
    historicalRefundSale.statut='Remboursée';
    return send(200,{success:true,data:historicalRefundSale});
   }
+  if(onboardingScenario&&role==='admin'){
+   if(endpoint==='stats/dashboard')return send(200,{success:true,data:{summary:{totalSales:onboardingRecordedSales,totalProducts:0},recentSales:[]}});
+   if(endpoint==='stats/sales-chart')return send(200,{success:true,data:[]});
+   if(endpoint==='stats/analytics')return send(200,{success:true,data:{topProducts:[]}});
+   if(endpoint==='finance/treasury/accounts')return send(200,{success:true,data:{rows:[],cash:null,accountingCurrency:'CDF'}});
+  }
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
   if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
-  if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return send(200,{id:201,status:'open',openingBalance:50000});
+  if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
   if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
    saleFixture.attempts++;
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -464,6 +471,36 @@ try{
  await wait(()=>evaluate(`!document.querySelector('.sale-refund-form') && document.body.innerText.includes('Remboursée')`));
  if(refundWrites!==1)throw Error('Duplicate or missing cash refund request');
  results.push({route:'/sales',width:412,checks:'refund confirmation and reason, one write; history shows refunded'});
+ onboardingScenario=true;
+ modulePlan={revision:1,enabled:[],configured:true};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`document.querySelector('[data-setup=workspace] a[href="/settings#modules"]')!==null`));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Setup guide overflows mobile');
+ const setupImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'workspace-setup-mobile.png'),Buffer.from(setupImage.data,'base64'));
+ if(!await clickText('Masquer le guide'))throw Error('Setup guide cannot be hidden');
+ await call('Page.reload');
+ await wait(()=>evaluate(`!document.querySelector('[data-setup=workspace]') && [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Afficher le guide de démarrage')`));
+ if(!await clickText('Afficher le guide de démarrage'))throw Error('Setup guide cannot be restored');
+ await evaluate(`document.querySelector('[data-setup=workspace] a[href="/settings#modules"]').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=modules]')`));
+ onboardingRecordedSales=1;
+ modulePlan={revision:2,enabled:['accounting','treasury','pos'],configured:true};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`document.body.textContent.includes('Chiffres opérationnels')&&!document.querySelector('[data-setup=workspace]')`));
+ await call('Page.navigate',{url:origin+'/treasury'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=treasury]')`));
+ await evaluate(`document.querySelector('[data-setup=treasury] button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-modal h2')?.textContent==='Nouveau compte financier'`));
+ results.push({route:'/#setup',width:412,checks:'new workspace, no auto-enable, hide and restore, first sale removes guide, contextual treasury form'});
+ role='caissier';
+ cashCheckFixtureFailed=true;
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=pos-cash-unavailable]')&&!document.querySelector('[data-setup=pos-cash]')`));
+ cashCheckFixtureFailed=false;
+ await evaluate(`document.querySelector('[data-setup=pos-cash-unavailable] button').click()`);
+ await wait(()=>evaluate(`!document.querySelector('[data-setup=pos-cash-unavailable]')&&document.body.innerText.includes('Caisse ouverte')`));
+ results.push({route:'/pos',width:412,checks:'failed cash lookup remains unknown; retry restores open state'});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{
