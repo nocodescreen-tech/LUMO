@@ -1,20 +1,32 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, Loader2, Sparkles, X, MessageSquare, Maximize2, Minimize2, Trash2 } from 'lucide-react';
+import { Send, Bot, Loader2, Sparkles, X, MessageSquare, Maximize2, Minimize2, Trash2, Database } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../api/axios';
 import Modal from '../common/Modal';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useTranslation } from '../../hooks/useTranslation';
 
-const AIChat = () => {
+type Register={id:string;label:string;path:string};
+const AIChat = ({registerOnly=false}:{registerOnly?:boolean}) => {
     const {language}=useTranslation();
     const fr=language==='fr';
-    const [messages, setMessages] = useState<{ role: 'user' | 'ai', content: string }[]>([]);
+    const [messages, setMessages] = useState<{ role: 'user' | 'ai', content: string, path?:string }[]>([]);
     const [input, setInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
     const [isExpanded, setIsExpanded] = useState(false);
     const [confirmClear,setConfirmClear]=useState(false),[clearing,setClearing]=useState(false),[historyFeedback,setHistoryFeedback]=useState<'success'|'error'|null>(null);
+    const [registerOpen,setRegisterOpen]=useState(false),[registers,setRegisters]=useState<Register[]>([]);
+    const [registerId,setRegisterId]=useState(''),[filter,setFilter]=useState(''),[registerError,setRegisterError]=useState(false);
+    useEffect(()=>{
+        if(!registerOpen)return;
+        const abort=new AbortController();
+        setRegisterError(false);
+        api.get('/ai/registers',{signal:abort.signal}).then(({data})=>{
+            if(!abort.signal.aborted)setRegisters(Array.isArray(data)?data:[]);
+        }).catch(()=>{if(!abort.signal.aborted)setRegisterError(true);});
+        return()=>abort.abort();
+    },[registerOpen]);
     const [hasUnread, setHasUnread] = useState(false);
     const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -26,7 +38,7 @@ const AIChat = () => {
 
     const loadedHistory=useRef(false);
     useEffect(() => {
-        if(!isOpen||loadedHistory.current)return;
+        if(registerOnly||!isOpen||loadedHistory.current)return;
         const abort=new AbortController();
         api.get('/ai/chat/history',{signal:abort.signal}).then(({data})=>{
             if(abort.signal.aborted)return;
@@ -34,7 +46,7 @@ const AIChat = () => {
             if(Array.isArray(data)&&data.length>0)setMessages(current=>current.length?current:data.map((m:any)=>({role:m.role==='user'?'user':'ai',content:String(m.content||'')})));
         }).catch(()=>{});
         return()=>abort.abort();
-    }, [isOpen]);
+    }, [isOpen,registerOnly]);
 
     const clearHistory=async()=>{
         if(clearing||loading)return;
@@ -46,13 +58,11 @@ const AIChat = () => {
         finally{setClearing(false)}
     };
 
-    const handleSend = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!input.trim() || loading || clearing || confirmClear) return;
-
-        const userMsg = { role: 'user' as const, content: input };
+    const send = async (message:string,label?:string) => {
+        if (!message.trim() || loading || clearing || confirmClear) return;
+        const userMsg = { role: 'user' as const, content: label||message };
         setMessages(prev => [...prev, userMsg, { role: 'ai', content: '' }]);
-        setInput('');
+        if(!label)setInput('');
         setLoading(true);
 
         try {
@@ -65,7 +75,7 @@ const AIChat = () => {
                     'X-Lumo-Client': '1',
                     'Authorization': `Bearer ${token}`
                 },
-                body: JSON.stringify({ message: input })
+                body: JSON.stringify({ message })
             });
 
             if (!response.ok) {
@@ -108,7 +118,7 @@ const AIChat = () => {
                                 }
                                 setMessages(prev => {
                                     const newMsgs = [...prev];
-                                    newMsgs[newMsgs.length - 1] = { role: 'ai', content: aiText };
+                                    newMsgs[newMsgs.length - 1] = { role: 'ai', content: aiText, path:parsed.source==='live-register'&&typeof parsed.path==='string'&&/^\/[a-z-]+(?:\?tab=[a-z-]+)?$/.test(parsed.path)?parsed.path:undefined };
                                     return newMsgs;
                                 });
                             } catch (e) {
@@ -194,7 +204,7 @@ const AIChat = () => {
                                 </div>
                             </div>
                             <div style={{ display: 'flex', gap: '8px' }}>
-                                {messages.length>0&&<button type="button" className="lumo-ai-history-trigger" disabled={loading||clearing} aria-label={fr?'Effacer l’historique':'Clear history'} onClick={()=>{setHistoryFeedback(null);setConfirmClear(true);}}><Trash2 size={17} aria-hidden="true"/></button>}
+                                {!registerOnly&&messages.length>0&&<button type="button" className="lumo-ai-history-trigger" disabled={loading||clearing} aria-label={fr?'Effacer l’historique':'Clear history'} onClick={()=>{setHistoryFeedback(null);setConfirmClear(true);}}><Trash2 size={17} aria-hidden="true"/></button>}
                                 <button type="button" aria-label={isExpanded?(fr?'Réduire':'Minimize'):(fr?'Agrandir':'Expand')} onClick={() => setIsExpanded(!isExpanded)} style={{ background: 'rgba(255,255,255,0.15)', border: 'none', color: 'white', cursor: 'pointer', padding: '6px', borderRadius: '8px' }}>
                                     {isExpanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
                                 </button>
@@ -210,7 +220,7 @@ const AIChat = () => {
                             {messages.length === 0 && (
                                 <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>
                                     <Bot size={48} color="var(--primary)" opacity={0.3} style={{ marginBottom: '16px' }} />
-                                    <p style={{ fontSize: '0.9rem', lineHeight: '1.6', color: 'var(--text-muted)', fontWeight: 600 }}>Bonjour ! Posez-moi une question sur vos ventes, votre stock ou demandez-moi un conseil stratégique.</p>
+                                    <p style={{ fontSize: '0.9rem', lineHeight: '1.6', color: 'var(--text-muted)', fontWeight: 600 }}>{registerOnly?(fr?'Consultez les registres du pilote. Aucun fournisseur IA n’est contacté.':'Browse the pilot registers. No AI provider is contacted.'):(fr?'Posez une question sur vos ventes ou consultez directement un registre.':'Ask about sales or open a live register.')}</p>
                                 </div>
                             )}
                             {messages.map((m, i) => (
@@ -236,6 +246,7 @@ const AIChat = () => {
                                         }
                                         return <span key={idx}>{part}</span>;
                                     })}
+                                    {m.path&&<div><a href={m.path}>{fr?'Ouvrir le registre':'Open register'}</a></div>}
                                     {m.role==='user'&&<button className="lumo-ai-draft" type="button" disabled={!!input.trim()||loading||clearing} onClick={()=>setInput(m.content)}>
                                       {fr?'Reprendre dans le brouillon':'Reuse in draft'}
                                     </button>}
@@ -249,9 +260,27 @@ const AIChat = () => {
                             )}
                         </div>
 
-                        <div style={{padding:'8px 16px',fontSize:'.72rem',color:'var(--text-muted)'}}>{fr?'Votre question et les agrégats de gestion peuvent être transmis au fournisseur IA configuré. Ne saisissez pas de données sensibles. Aucun ordre n’est exécuté.':'Your question and aggregate business data may be sent to the configured AI provider. Do not enter sensitive data. No actions are executed.'}</div>
+                        {!registerOnly&&<div style={{padding:'8px 16px',fontSize:'.72rem',color:'var(--text-muted)'}}>{fr?'Votre question et les agrégats de gestion peuvent être transmis au fournisseur IA configuré. Ne saisissez pas de données sensibles. Aucun ordre n’est exécuté.':'Your question and aggregate business data may be sent to the configured AI provider. Do not enter sensitive data. No actions are executed.'}</div>}
+                        <div style={{padding:'4px 16px'}}>
+                            <button type="button" className="lumo-ai-draft" aria-expanded={registerOpen} onClick={()=>setRegisterOpen(v=>!v)}><Database size={14} aria-hidden="true"/> {fr?'Registres en direct':'Live registers'}</button>
+                        </div>
+                        {registerOpen&&<form style={{padding:'6px 16px',display:'grid',gap:6}} onSubmit={e=>{
+                            e.preventDefault();
+                            const register=registers.find(r=>r.id===registerId);
+                            if(register){setRegisterOpen(false);void send('/registre '+register.id+(filter.trim()?' '+filter.trim():''),register.label+(filter.trim()?' · '+filter.trim():''));}
+                        }}>
+                            {registerError?<span role="alert">{fr?'Registres indisponibles. Fermez puis ouvrez à nouveau.':'Registers unavailable. Close and reopen to retry.'}</span>:<>
+                              <select className="premium-input" aria-label={fr?'Registre':'Register'} value={registerId} onChange={e=>{setRegisterId(e.target.value);setFilter('');}}>
+                                  <option value="">{fr?'Choisir un registre':'Choose a register'}</option>
+                                  {registers.map(r=><option key={r.id} value={r.id}>{r.label}</option>)}
+                              </select>
+                              <input className="premium-input" maxLength={80} type="text" value={filter} onChange={e=>setFilter(e.target.value)} aria-label={fr?'Filtre du registre':'Register filter'} placeholder={fr?'Nom ou #identifiant (facultatif)':'Name or #ID (optional)'}/>
+                              <button className="btn-premium primary" type="submit" disabled={!registerId||loading||clearing||confirmClear}>{fr?'Consulter maintenant':'Read now'}</button>
+                              <small>{fr?'Lecture directe de LUMO, sans envoi au fournisseur IA.':'Read directly from LUMO, without sending records to the AI provider.'}</small>
+                            </>}
+                        </form>}
                         {/* Input Area */}
-                        <form onSubmit={handleSend} style={{ padding: '16px', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', gap: '12px', backgroundColor: 'var(--bg-card)', flexShrink: 0 }}>
+                        {!registerOnly&&<form onSubmit={e=>{e.preventDefault();void send(input);}} style={{ padding: '16px', borderTop: '1px solid rgba(255,255,255,0.06)', display: 'flex', gap: '12px', backgroundColor: 'var(--bg-card)', flexShrink: 0 }}>
                             <input
                                 type="text" maxLength={2000}
                                 aria-label={fr?"Votre question":"Your question"} placeholder={fr?"Posez votre question...":"Ask a question..."}
@@ -267,7 +296,7 @@ const AIChat = () => {
                             >
                                 <Send size={18} />
                             </button>
-                        </form>
+                        </form>}
                     </motion.div>
                 )}
             </AnimatePresence>

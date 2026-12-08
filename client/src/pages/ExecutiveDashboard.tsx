@@ -1,3 +1,6 @@
+import {exportStyledWorkbook} from '../utils/exportUtils';
+import {reportNumber} from '../utils/styledWorkbook';
+import type {ReportSheet} from '../utils/styledWorkbook';
 import {workspaceRouteEnabled} from '../design-system/workspaceModulePreferences';
 import React,{useEffect,useState} from 'react';
 import {Activity,ArrowUpRight,ArrowDownRight,Wallet,Target,RefreshCw,Download,AlertTriangle,BarChart3,Building2,Users,ChevronRight} from 'lucide-react';
@@ -34,16 +37,26 @@ export default function ExecutiveDashboard(){
  const refresh=()=>setVersion(v=>v+1);
  useEffect(()=>{const ctl=new AbortController();setLoading(true);setFailed(false);setData(null);api.get('/workspace/executive',{signal:ctl.signal,params:{kind,start,currency}}).then(r=>{if(!ctl.signal.aborted)setData(r.data.data)}).catch(()=>{if(!ctl.signal.aborted)setFailed(true)}).finally(()=>{if(!ctl.signal.aborted)setLoading(false)});return()=>ctl.abort()},[kind,start,currency,version]);
  const current=data?.current,prior=data?.prior,snapshot=data?.snapshot,alerts=snapshot?.alerts;
- const exportSheet=async()=>{if(!data||exporting)return;setExporting(true);try{const XLSX=await import('xlsx'),book=XLSX.utils.book_new();
- const metadata=[['Rapport interne LUMO','Écritures enregistrées uniquement'],['Devise',data.currency],['Début',data.start],['Fin incluse',inclusive(data.endExclusive)],['Comparaison début',data.priorStart],['Comparaison fin',inclusive(data.priorEndExclusive)],['Extraction',data.asOf],['Fuseau',data.timezone],['Ventes sans écriture (toutes devises)',data.legacySalesUnposted],['Périmètre','Non statutaire ; soldes actuels séparés ; succursales selon entrepôts actuels']];
- const table=(name:string,rows:any[][])=>XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),name);
- table('Contexte',metadata);table('Indicateurs',[['Indicateur','Période','Comparaison'],...Object.keys(metricLabels).map(k=>[metricLabels[k],String(current[k]),String(prior[k])])]);
- table('Tendance',[['Date',...Object.values(metricLabels)],...data.trend.map((r:any)=>[r.bucket,...Object.keys(metricLabels).map(k=>String(r[k]))])]);
- table('Succursales',[['Affectation','Ventes nettes','Nombre'],...data.locations.map((r:any)=>[r.name,String(r.net),r.sales])]);
- table('Commerciaux top 10',[['Nom','Ventes nettes','Nombre'],...data.sellers.map((r:any)=>[r.name,String(r.net),r.sales])]);
- table('Situation actuelle',[['Indicateur','Valeur'],['Caisses ouvertes (solde attendu)',String(snapshot.cash.balance)],...snapshot.treasury.map((r:any)=>[r.kind,String(r.balance)]),['Créances',String(snapshot.receivables.balance)],['Créances échues',String(snapshot.receivables.overdue)],['Dettes fournisseurs journal',String(snapshot.liabilities.suppliers)],['Rémunérations dues journal',String(snapshot.liabilities.payroll)],['Dépenses approuvées',String(snapshot.approvedExpenses)],['Pipeline estimé',String(snapshot.pipelineEstimate)]]);
- XLSX.writeFile(book,'LUMO-direction-'+data.start+'-'+data.currency+'.xlsx');
- }catch(e){toast.error('Export impossible')}finally{setExporting(false)}};
+ const exportSheet=async()=>{if(!data||exporting)return;setExporting(true);try{
+  const scope=data.start+' — '+inclusive(data.endExclusive)+' · '+data.currency+' · '+data.timezone;
+  const sheets:ReportSheet[]=[
+   {name:'Contexte',title:'Rapport de direction',headers:['Repère','Valeur'],rows:[
+    ['Périmètre','Écritures enregistrées uniquement. Rapport interne non statutaire.'],
+    ['Devise',data.currency],['Début',data.start],['Fin incluse',inclusive(data.endExclusive)],
+    ['Comparaison début',data.priorStart],['Comparaison fin',inclusive(data.priorEndExclusive)],['Extraction',data.asOf],['Fuseau',data.timezone],
+    ['Ventes sans écriture (toutes devises)',data.legacySalesUnposted],['Précision','Soldes actuels séparés. Succursales selon les entrepôts actuels.']]},
+   {name:'Indicateurs',headers:['Indicateur','Période','Comparaison'],rows:Object.keys(metricLabels).map(k=>[metricLabels[k],reportNumber(current[k]),reportNumber(prior[k])])},
+   {name:'Tendance',headers:['Date',...Object.values(metricLabels)],rows:data.trend.map((r:any)=>[r.bucket,...Object.keys(metricLabels).map(k=>reportNumber(r[k]))])},
+   {name:'Succursales',headers:['Affectation','Ventes nettes','Nombre'],rows:data.locations.map((r:any)=>[r.name,reportNumber(r.net),r.sales])},
+   {name:'Commerciaux top 10',headers:['Nom','Ventes nettes','Nombre'],rows:data.sellers.map((r:any)=>[r.name,reportNumber(r.net),r.sales])},
+   {name:'Situation actuelle',headers:['Indicateur','Valeur'],rows:[
+    ['Caisses ouvertes (solde attendu)',reportNumber(snapshot.cash.balance)],...snapshot.treasury.map((r:any)=>[r.kind,reportNumber(r.balance)]),
+    ['Créances',reportNumber(snapshot.receivables.balance)],['Créances échues',reportNumber(snapshot.receivables.overdue)],
+    ['Dettes fournisseurs journal',reportNumber(snapshot.liabilities.suppliers)],['Rémunérations dues journal',reportNumber(snapshot.liabilities.payroll)],
+    ['Dépenses approuvées',reportNumber(snapshot.approvedExpenses)],['Pipeline estimé',reportNumber(snapshot.pipelineEstimate)]]},
+  ];
+  await exportStyledWorkbook(sheets.map(s=>({...s,scope})),'LUMO-direction-'+data.start+'-'+data.currency);
+ }catch{toast.error('Export impossible')}finally{setExporting(false)}};
  const change=(k:string)=>{const a=Number(current?.[k]),b=Number(prior?.[k]);if(!Number.isFinite(a)||!Number.isFinite(b))return null;return b>0?(a-b)/b*100:null};
  const kpis=[{key:'totalRevenue',label:'Chiffre d’affaires net',sub:'Marchandises et prestations',icon:BarChart3},{key:'goodsMargin',label:'Marge marchandises',sub:'Ventes moins coûts des marchandises',icon:Activity},{key:'recordedResult',label:'Résultat enregistré',sub:'Produits et charges du journal',icon:Target},{key:'cashNet',label:'Flux net de caisse',sub:'Entrées moins sorties sur la période',icon:Wallet}];
  const quick=alerts?[['Dépenses en attente',alerts.pendingExpenses,'/expense-approvals'],['Achats à approuver',alerts.pendingPurchases,'/purchases'],['Congés à traiter',alerts.pendingLeaves,'/leave'],['Relances CRM',alerts.followups,'/crm'],['Produits sous seuil',alerts.lowStock,'/inventory'],['Lots périmés',alerts.expiredLots,'/inventory'],['Budgets proches du seuil',alerts.budgets.near,'/budgets'],['Budgets dépassés',alerts.budgets.over,'/budgets']]:[];

@@ -1,10 +1,12 @@
+import {exportStyledWorkbook} from '../utils/exportUtils';
+import {reportNumber} from '../utils/styledWorkbook';
+import {generateReportPDF} from '../utils/reportPDF';
 import './finance-commercial.css';
 import React,{useEffect,useState} from 'react';
 import {BookOpen,RefreshCw,Download,Printer,Lock,Wallet} from 'lucide-react';
 import api from '../api/axios';
 import {postFinancial} from '../api/financialOperation';
 import {useAuthStore} from '../store/useAuthStore';
-import {openServiceDocument,renderServiceDocument} from '../utils/servicePrint';
 import {PageSkeleton} from '../design-system/PageSkeleton';
 import {LoadFailure} from '../design-system/LoadFailure';
 import Modal from '../components/common/Modal';
@@ -36,8 +38,21 @@ export default function Accounting(){
  const reportScope=tab==='position'?'Situation au '+period.to+' UTC':['balance','ledger','journal','income-statement','cash-flow'].includes(tab)?period.from+' — '+period.to+' UTC':'Sans filtre de période';
  const filterScope=tab==='journal'?[journalCurrency||'Toutes devises',journalQuery.event||'Tous événements',journalQuery.reference||'Toutes références'].join(' · '):tab==='ledger'?account+' · '+currency:'—';
  const apply=(e:React.FormEvent)=>{e.preventDefault();if(tab!=='position'&&from>to){toast.error('Période invalide');return;}setPeriod({from,to});if(tab==='journal')setJournalQuery({event:eventDraft.trim(),reference:refDraft.trim()});setPage(1)};
- const exportXlsx=async()=>{try{const X=await import('xlsx');const sheet=X.utils.aoa_to_sheet([cols.map(c=>c.label),...rows.map(r=>cols.map(c=>c.money&&r[c.key]!=null?Number(r[c.key]):show(r,c)))]);const wb=X.utils.book_new();X.utils.book_append_sheet(wb,sheet,'Rapport');const m=X.utils.aoa_to_sheet([['Rapport',name],['Périmètre','Écritures LUMO enregistrées uniquement'],['Complet','Non'],['Périmètre temporel',reportScope],['Filtres',filterScope],['Page',paged(tab)?page:'Toutes les lignes affichées']]);X.utils.book_append_sheet(wb,m,'Périmètre');X.writeFile(wb,'LUMO-'+tab+'-'+today()+'.xlsx')}catch(e){toast.error(err(e))}};
- const print=()=>{try{const win=openServiceDocument(),u=useAuthStore.getState().user,fields:[string,string][]=[['Périmètre','Écritures LUMO enregistrées uniquement'],['Périmètre temporel',reportScope],['Filtres',filterScope],['Export',paged(tab)?'Page '+page:'Lignes affichées'],...rows.map(r=>[show(r,cols[0]),cols.slice(1).map(c=>c.label+' : '+show(r,c)).join(' · ')] as [string,string])];renderServiceDocument(win,{title:name,reference:'Rapport interne',company:u?.entreprise?.nom||u?.nom||'Entreprise',fields,notice:'Rapport partiel non certifié. Les soldes historiques et d’ouverture ne sont pas reconstitués.'})}catch(e){toast.error(err(e))}};
+ const coverage='Écritures LUMO enregistrées uniquement. Rapport partiel, non certifié.';
+ const pageScope=paged(tab)?'Page '+page:'Lignes affichées';
+ const exportXlsx=async()=>{try{
+  await exportStyledWorkbook([
+   {name:name,title:'Comptabilité · '+name,headers:cols.map(c=>c.label),
+    rows:rows.map(r=>cols.map(c=>c.money?reportNumber(r[c.key]):show(r,c))),scope:[reportScope,filterScope,pageScope].join(' · ')},
+   {name:'Périmètre',headers:['Repère','Valeur'],rows:[['Rapport',name],['Périmètre',coverage],['Période',reportScope],['Filtres',filterScope],['Export',pageScope]]},
+  ],'LUMO-'+tab+'-'+today());
+ }catch(e){toast.error(err(e))}};
+ const print=()=>{try{
+  const u=useAuthStore.getState().user;
+  generateReportPDF(rows.map(r=>Object.fromEntries(cols.map(c=>[c.key,show(r,c)]))),
+   {title:name,subtitle:[reportScope,filterScope,pageScope].join(' · '),user:u,
+    columns:cols.map(c=>({key:c.key,label:c.label,align:c.money?'right':'left'})),footerNote:coverage});
+ }catch(e){toast.error(err(e))}};
  const lock=async(e:React.FormEvent)=>{e.preventDefault();if(busy||!confirmed)return;setBusy(true);try{await postFinancial('/finance/accounting/locks',{through,note,confirm:true},'accounting.lock');setLockOpen(false);setPage(1);refresh();toast.success('Période verrouillée')}catch(e){toast.error(err(e))}finally{setBusy(false)}};
  return <section className="sa-console fc-page"><header className="sa-header"><div><div className="sa-kicker"><BookOpen size={15}/> LUMO / ACCOUNTING</div><h1>Comptabilité et contrôle</h1><p>Écritures, rapports par devise et rapprochements.</p></div><button className="sa-button sa-secondary" disabled={loading} onClick={refresh}><RefreshCw size={15}/> Actualiser</button></header>
  <div className="sa-view" style={{marginTop:20}}><div className="sa-notice">Comptabilité interne partielle. Les rapports ne sont pas des états financiers statutaires : soldes d’ouverture, capitaux, fiscalité et écritures historiques restent à reprendre. Les devises ne sont jamais additionnées.</div><div className="sa-ops-tabs" style={{flexWrap:'wrap'}}>{tabs.map(t=><button key={t.key} aria-pressed={tab===t.key} className={'sa-button '+(tab===t.key?'sa-primary':'sa-secondary')} onClick={()=>{if(tab!==t.key){setTab(t.key);setPage(1);setData(null)}}}>{t.label}</button>)}</div>

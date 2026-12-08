@@ -51,11 +51,11 @@ async function snapshot(uid){
  });
 }
 function insights(s,en=false){
- const n=s.stock.lowStock,debts=s.debts.filter(v=>Number(v.overdue)>0).map(v=>v.overdue+' '+v.currency).join(' / '),sales=s.financial.map(v=>v.revenue+' '+v.currency).join(' / ');
+ const n=s.stock.lowStock,debts=(s.debts||[]).filter(v=>Number(v.overdue)>0).map(v=>v.overdue+' '+v.currency).join(' / '),sales=s.financial.map(v=>v.revenue+' '+v.currency).join(' / ');
  return {source:'recorded-rules',asOf:s.asOf,coverage:s.coverage,suggestions:[
  {type:'stock',title:en?'Stock control':'Contrôle du stock',desc:en?n+' products below global stock threshold.':n+' produit(s) sous le seuil de stock global.',impact:en?'Review availability':'Vérifier les disponibilités'},
  {type:'sales',title:en?'Posted net goods sales':'Ventes nettes comptabilisées',desc:(en?'Month to date: ':'Depuis le début du mois : ')+(sales||(en?'No posted entries':'Aucune écriture'))+'.',impact:en?'Review sales and refunds':'Examiner ventes et remboursements'},
- {type:'pricing',title:en?'Financial follow-up':'Suivi financier',desc:(en?'Overdue tracked receivables: ':'Créances suivies échues : ')+(debts||(en?'None recorded':'Aucun montant enregistré'))+'. '+s.counts.pendingExpenses+(en?' pending expense requests.':' demande(s) de dépense en attente.'),impact:en?'Review commitments':'Examiner les engagements'}
+ {type:'pricing',title:en?'Financial follow-up':'Suivi financier',desc:(en?'Overdue tracked receivables: ':'Créances suivies échues : ')+(debts||(s.debts?(en?'None recorded':'Aucun montant enregistré'):(en?'Register unavailable':'Registre indisponible')))+'.'+(s.counts.pendingExpenses==null?'':' '+s.counts.pendingExpenses+(en?' pending expense requests.':' demande(s) de dépense en attente.')),impact:en?'Review commitments':'Examiner les engagements'}
  ],analysis:en?'Rule-based recommendations from the recorded journal and current registers, not forecasts. Currencies remain separate.':'Recommandations calculées à partir du journal et des registres actuels, sans prévision ni conversion entre devises.'};
 }
 module.exports={snapshot,insights,modules};

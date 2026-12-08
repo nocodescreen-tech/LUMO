@@ -992,6 +992,41 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await request(app).delete('/ai/chat/history').set('Authorization','Bearer '+token)).status).toBe(200);
  expect((await get('/ai/chat/history',token)).body).toEqual([]);
  });
+ test('assistant reads live projections with tenant isolation, module access and zero writes',async()=>{
+  const registry=require('../ai/liveRegisters'), workspace=require('../utils/workspaceModules');
+  for(const [,,,,model,fields] of Object.values(registry.sources)){
+   const columns=require('../models')[model].getAttributes();
+   for(const field of fields.split(' '))expect(columns).toHaveProperty(field);
+   expect(columns).toHaveProperty('userId');
+  }
+  const t=generateToken(a.id,'test-session').accessToken;
+  const chat=(message,token=t)=>request(app).post('/ai/chat').set('Authorization','Bearer '+token).send({message});
+  const historyBefore=(await User.findByPk(a.id,{attributes:['chatHistory']})).chatHistory;
+  const own=await Product.create({nom:'Vérification directe 1',prix:'123.40',stock:19,devise:'USD',userId:a.id});
+  const foreign=await chat('/registre produits #'+pb.id);
+  expect(foreign.status).toBe(200);expect(foreign.text).toContain('0 résultat');expect(foreign.text).not.toContain(pb.nom);
+  const first=await chat('/registre produits #'+own.id);
+  expect(first.text).toContain('Stock: 19');expect(first.text).toContain('123.40');expect(first.text).toContain('"source":"live-register"');expect(first.text).toContain('"path":"/products"');
+  await own.update({stock:23});
+  const next=await chat('/registre produits #'+own.id);
+  expect(next.text).toContain('Stock: 23');expect(next.text).not.toContain('Stock: 19');
+  const wildcard=await chat('/registre produits %');expect(wildcard.text).toContain('0 résultat');
+  const staff=await User.findOne({where:{email:'crm-seller-one@example.com'}});
+  expect((await chat('/registre produits',generateToken(staff.id,'crm-one-session').accessToken)).status).toBe(403);
+  expect((await chat('/registre user')).status).toBe(400);
+  const disabledOwner=await User.create({nom:'Rapport public fictif',email:'register-fresh@example.com',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'regs'}],entreprise:{nom:'Démo',devise:'USD'}});
+  await workspace.initialize(disabledOwner.id);
+  const disabledToken=generateToken(disabledOwner.id,'regs').accessToken;
+  expect((await request(app).get('/ai/registers').set('Authorization','Bearer '+disabledToken)).status).toBe(403);
+  const enabled=await workspace.change(disabledOwner.id,{id:'ai',enabled:true,revision:1});
+  expect(enabled.plan.enabled).toContain('ai');
+  const catalog=await request(app).get('/ai/registers').set('Authorization','Bearer '+disabledToken);
+  expect(catalog.body.map(r=>r.id)).toContain('produits');expect(catalog.body.map(r=>r.id)).not.toContain('paie');
+  expect((await chat('/registre paie',disabledToken)).status).toBe(403);
+  expect((await request(app).patch('/ai/registers/produits/'+own.id).set('Authorization','Bearer '+t).send({stock:0})).status).toBe(404);
+  expect((await own.reload()).stock).toBe(23);
+  expect((await User.findByPk(a.id,{attributes:['chatHistory']})).chatHistory).toEqual(historyBefore);
+ });
  test('plan policies control new CRM records and serialize AI attempts without locking existing data',async()=>{
  const {PlanEntitlement,Subscription,Organization}=require('../models'),rights=require('../utils/planEntitlements');
  const owner=await User.findOne({where:{email:'saas-test@example.com'}}),ct=generateToken(owner.id,'saas-customer-session').accessToken,p=await User.findOne({where:{email:'platform@example.com'}}),pt=generateToken(p.id,'test-session').accessToken;

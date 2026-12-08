@@ -40,6 +40,8 @@ import { generateInvoice } from '../utils/printHelpers';
 import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { exportToPDF } from '../utils/reportPDF';
+import {exportStyledWorkbook} from '../utils/exportUtils';
+import {reportNumber} from '../utils/styledWorkbook';
 
 interface Sale {
     id: number;
@@ -204,18 +206,25 @@ const Sales = () => {
     const handleExportExcel = async () => {
         if (filteredSales.length === 0) return toast.error(t('noDataToExport'));
 
-        const rows = filteredSales.map(s => ({
-            [t('salesExcelReference')]: s.id,
-            [t('salesExcelCustomer')]: s.clientInfo?.nom || t('walkInCustomer'),
-            [t('date')]: new Date(s.createdAt).toLocaleDateString(),
-            [t('salesExcelPaymentMethod')]: s.methodePaiement,
-            [t('salesExcelItems')]: s.articles?.length || 0,
-            [t('salesExcelOriginalAmount')]: `${s.montantTotal} ${s.devise}`,
-            [t('salesExcelNormalizedAmount')]: `${getNormalizedAmount(s)} ${currency}`,
-            [t('salesExcelRate')]: s.tauxChange || '', Statut:s.statut||'Non renseigné'
-        }));
-
-        try{const X=await import('xlsx'),wb=X.utils.book_new();X.utils.book_append_sheet(wb,X.utils.json_to_sheet(rows),'Ventes');X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['Périmètre','Historique filtré parmi les ventes chargées uniquement'],['Montants convertis','Indicatifs ; taux historique ou taux de repli'],['Date du filtre',filterDate||'Toutes dates chargées'],['Fuseau du filtre','Africa/Kinshasa'],['Statut',saleStatus||'Tous']]),'Périmètre');X.writeFile(wb,'LUMO-ventes-'+new Date().toISOString().slice(0,10)+'.xlsx');toast.success(t('excelExportSuccess'))}catch{toast.error('Export Excel indisponible')}
+        const fr=user?.preferences?.language!=='en';
+        const headers=[t('salesExcelReference'),t('salesExcelCustomer'),t('date'),t('salesExcelPaymentMethod'),t('salesExcelItems'),
+          fr?'Montant d’origine':'Original amount',fr?'Devise d’origine':'Original currency',fr?'Montant indicatif':'Indicative amount',
+          fr?'Devise d’affichage':'Display currency',t('salesExcelRate'),fr?'Statut':'Status'];
+        const rows=filteredSales.map(s=>[
+          s.id,s.clientInfo?.nom||t('walkInCustomer'),new Date(s.createdAt),s.methodePaiement,s.articles?.length||0,
+          reportNumber(s.montantTotal),s.devise||user?.entreprise?.devise||'CDF',reportNumber(getNormalizedAmount(s)),currency,reportNumber(s.tauxChange),s.statut||'—',
+        ]);
+        try{
+          await exportStyledWorkbook([
+            {name:fr?'Ventes':'Sales',title:fr?'Rapport des ventes':'Sales report',headers,rows,
+              scope:[filterDate||(fr?'Dates chargées':'Loaded dates'),saleStatus||(fr?'Tous statuts':'All statuses'),fr?'Historique filtré':'Filtered history'].join(' · ')},
+            {name:fr?'Périmètre':'Scope',headers:[fr?'Repère':'Field',fr?'Valeur':'Value'],rows:[
+              [fr?'Périmètre':'Coverage',fr?'Ventes filtrées parmi les lignes chargées.':'Filtered sales within the loaded rows.'],
+              [fr?'Conversion':'Conversion',fr?'Montants indicatifs au taux historique ou de repli.':'Indicative amounts at the historical or fallback rate.'],
+              [fr?'Fuseau du filtre':'Date filter timezone','Africa/Kinshasa'],[fr?'Statut':'Status',saleStatus||'—'],
+            ]}
+          ],'LUMO-ventes-'+new Date().toISOString().slice(0,10));toast.success(t('excelExportSuccess'));
+        }catch{toast.error(fr?'Export Excel indisponible':'Excel export unavailable');}
     };
 
     const filteredSales = sales.filter(s => {

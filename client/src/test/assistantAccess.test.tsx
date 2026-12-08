@@ -12,10 +12,10 @@ test('inactive assistant stays discoverable without sending a request',()=>{
  expect(screen.getByRole('link',{name:'Gérer les modules'}).getAttribute('href')).toBe('/settings#modules');
  expect(api.get).not.toHaveBeenCalled();
 });
-test('pilot explains the restriction even if the assistant module is enabled',()=>{
+test('pilot exposes live registers without loading chat history or showing a provider prompt',()=>{
  render(<MemoryRouter><AssistantAccess enabled pilot/></MemoryRouter>);
  fireEvent.click(screen.getByRole('button',{name:'Assistant LUMO'}));
- expect(screen.getByText('Assistant indisponible dans la démo')).toBeTruthy();
+ expect(screen.getByRole('button',{name:'Registres en direct'})).toBeTruthy();
  expect(screen.queryByRole('textbox')).toBeNull();
  expect(api.get).not.toHaveBeenCalled();
 });
@@ -35,4 +35,17 @@ test('an old question can be reused without sending and history is deleted only 
  expect(await screen.findByText('Historique effacé.')).toBeTruthy();
  expect(api.delete).toHaveBeenCalledTimes(1);
  expect(api.delete).toHaveBeenCalledWith('/ai/chat/history');
+});
+
+test('register navigation selects an explicit source and does not auto-query records',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:[{id:'produits',label:'Produits',path:'/products'}]});
+ render(<MemoryRouter><AssistantAccess enabled pilot/></MemoryRouter>);
+ fireEvent.click(screen.getByRole('button',{name:'Assistant LUMO'}));
+ fireEvent.click(screen.getByRole('button',{name:'Registres en direct'}));
+ expect(api.get).toHaveBeenCalledTimes(1);
+ expect(api.get).toHaveBeenCalledWith('/ai/registers',expect.anything());
+ expect(await screen.findByRole('option',{name:'Produits'})).toBeTruthy();
+ expect((screen.getByRole('button',{name:'Consulter maintenant'}) as HTMLButtonElement).disabled).toBe(true);
+ fireEvent.change(screen.getByRole('combobox',{name:'Registre'}),{target:{value:'produits'}});
+ expect((screen.getByRole('button',{name:'Consulter maintenant'}) as HTMLButtonElement).disabled).toBe(false);
 });

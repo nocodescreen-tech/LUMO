@@ -1,3 +1,4 @@
+import {reportTheme as theme} from './reportTheme';
 import {readTicketFormat, type TicketFormat} from './ticketFormat';
 import { normalizeAmount, getEffectiveRate } from './currencyHelpers';
 
@@ -182,10 +183,10 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
           <title>${t(lang, 'Facture', 'Invoice')} #${invoiceNumber}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; }
             .invoice-box { max-width: 800px; margin: auto; }
             .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
-            .logo { font-size: 24px; font-weight: 800; color: #155E58; }
+            .logo { font-size: 24px; font-weight: 800; color: ${theme.accent}; }
             .title { font-size: 32px; font-weight: 800; text-align: right; }
             .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-bottom: 40px; }
             .info-block h4 { margin-bottom: 8px; color: #64748b; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
@@ -195,7 +196,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
             .total-section { display: flex; justify-content: flex-end; }
             .total-card { background: #f8fafc; padding: 24px; border-radius: 12px; width: 300px; }
             .total-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-            .grand-total { font-weight: 800; font-size: 24px; color: #155E58; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px; flex-direction: column; align-items: flex-end; gap: 4px; }
+            .grand-total { font-weight: 800; font-size: 24px; color: ${theme.accent}; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px; flex-direction: column; align-items: flex-end; gap: 4px; }
             @media print { body { padding: 0; } .no-print { display: none; } }
           </style>
         </head>
@@ -209,7 +210,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
                  <p style="color: #64748b;">${companyPhone}</p>
               </div>
               <div style="text-align: right;">
-                 <div class="title" style="font-size: 36px; font-weight: 900; color: #1e293b; letter-spacing: -1px;">${t(lang, 'FACTURE', 'INVOICE')}</div>
+                 <div class="title" style="font-size: 36px; font-weight: 900; color: ${theme.ink}; letter-spacing: -1px;">${t(lang, 'FACTURE', 'INVOICE')}</div>
                  <p style="color: #64748b; font-weight: 600; margin-top: 4px;">${t(lang, 'Paiement', 'Payment')}: ${paymentMethod}</p>
               </div>
             </div>
@@ -223,7 +224,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
               </div>
               <div class="info-block" style="text-align: right; background: #f8fafc; padding: 20px; border-radius: 12px;">
                 <h4>${t(lang, 'Détails de facturation', 'Billing details')}</h4>
-                <p style="font-weight: 600; color: #0f172a; margin-top: 4px;">${t(lang, 'N° Facture', 'Invoice No.')}: <span style="color: #155E58;">#${invoiceNumber}</span></p>
+                <p style="font-weight: 600; color: #0f172a; margin-top: 4px;">${t(lang, 'N° Facture', 'Invoice No.')}: <span style="color: ${theme.accent};">#${invoiceNumber}</span></p>
                 <p style="font-weight: 600; color: #0f172a;">${t(lang, 'Date', 'Date')}: ${formatPrintDate(invoiceData.date || invoiceData.createdAt || Date.now(), lang)}</p>
               </div>
             </div>
@@ -275,7 +276,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
                   <span>${t(lang, 'Sous-total', 'Subtotal')}</span>
                   <span>${formatAmount(total, invoiceData.currency)}</span>
                 </div>
-                <div class="total-row grand-total" style="background: #1e293b; color: white; margin: 16px -24px -24px; padding: 20px 24px; border-radius: 0 0 16px 16px;">
+                <div class="total-row grand-total" style="background: ${theme.ink}; color: white; margin: 16px -24px -24px; padding: 20px 24px; border-radius: 0 0 16px 16px;">
                   <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
                     <span style="font-size: 16px;">${t(lang, 'Net à Payer', 'Net to pay')}</span>
                     <span style="color: #4ade80;">${formatAmount(total, invoiceData.currency)}</span>
@@ -494,11 +495,11 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
           <title>${t(lang, 'Bilan Mensuel - LUMO', 'Monthly Report - LUMO')}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; background: #fff; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; background: #fff; }
             .report-box { max-width: 900px; margin: auto; border: 1px solid #e2e8f0; padding: 40px; border-radius: 20px; }
             .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
-            .title { font-size: 28px; font-weight: 800; color: #1e293b; }
-            .period { background: #f1f5f9; padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; color: #155E58; }
+            .title { font-size: 28px; font-weight: 800; color: ${theme.ink}; }
+            .period { background: #f1f5f9; padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; color: ${theme.accent}; }
             .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 40px; }
             .stat-card { padding: 24px; border-radius: 16px; border: 1px solid #f1f5f9; background: #f8fafc; }
             .stat-label { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 8px; }
@@ -508,7 +509,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
             th { text-align: left; padding: 12px; border-bottom: 2px solid #f1f5f9; color: #64748b; font-size: 12px; }
             td { padding: 12px; border-bottom: 1px solid #f1f5f9; font-size: 14px; font-weight: 600; }
             .section-title { font-size: 18px; font-weight: 800; margin-top: 40px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
-            .section-title::before { content: ""; width: 4px; height: 18px; background: #155E58; border-radius: 4px; }
+            .section-title::before { content: ""; width: 4px; height: 18px; background: ${theme.accent}; border-radius: 4px; }
             
             @media print {
               body { padding: 0; margin: 0; background: #fff; color: #000; }
@@ -539,7 +540,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
             </div>
             <div class="stat-card">
               <div class="stat-label">${t(lang, 'Bénéfice Net', 'Net Profit')}</div>
-              <div class="stat-value" style="color: #155E58;">${formatAmount(getMainAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), displayCurrency)}</div>
+              <div class="stat-value" style="color: ${theme.accent};">${formatAmount(getMainAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), displayCurrency)}</div>
               <div class="stat-sub">≈ ${formatAltAmount(getAltAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), altCurrency)}</div>
             </div>
           </div>
@@ -642,7 +643,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
           <title>${t(lang, 'Rapport de Caisse', 'Cash Session Report')} - ${esc(session?.id)}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; }
             .report-box { max-width: 800px; margin: auto; border: 1px solid #e2e8f0; padding: 40px; border-radius: 24px; }
             .header { text-align: center; margin-bottom: 40px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
             .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
@@ -651,7 +652,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
             .stat-value { font-size: 20px; font-weight: 800; color: #0f172a; }
             .stat-sub { font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 4px; }
             .detail-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f1f5f9; font-weight: 600; align-items: center; }
-            .total-box { margin-top: 30px; background: #1e293b; color: white; padding: 24px; border-radius: 16px; }
+            .total-box { margin-top: 30px; background: ${theme.ink}; color: white; padding: 24px; border-radius: 16px; }
             .diff-box { margin-top: 20px; padding: 16px; border-radius: 12px; text-align: center; font-weight: 800; }
           </style>
         </head>

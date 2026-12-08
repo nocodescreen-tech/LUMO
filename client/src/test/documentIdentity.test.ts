@@ -40,3 +40,15 @@ test('commercial documents retain the original merchant, with no name repeated i
  expect(times(doc.body.textContent,name)).toBe(1);
  expect(doc.querySelector('footer')?.textContent).not.toContain(name);
 });
+
+test('wide PDF reports switch to landscape and repeat the table headings',()=>{
+ const columns=Array.from({length:8},(_,i)=>({key:'c'+i,label:'Colonne '+(i+1)}));
+ const html=buildReportHtml([{c0:'Article A'},{c0:'Article B'}],{title:'Écritures',subtitle:'Journal filtré',user:{entreprise:seller},columns})!;
+ const doc=parse(html);
+ expect(html).toContain('size: A4 landscape');
+ expect(html).toContain('display: table-header-group');
+ expect(doc.querySelectorAll('thead th')).toHaveLength(8);
+ expect(doc.querySelector('.meta')?.textContent).toContain('2 ligne(s) exportée(s)');
+ expect(times(doc.body.textContent,'Journal filtré')).toBe(1);
+ expect(doc.querySelector('.badge')?.textContent).toBe('Rapport interne');
+});
