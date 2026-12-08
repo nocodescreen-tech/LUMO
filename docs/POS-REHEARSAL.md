@@ -16,3 +16,19 @@ Le test Chromium automatisé (`client/scripts/browser-smoke.mjs`) couvre l'inter
 2. Refaire avec **80 mm**. Choisir l’imprimante et la taille de papier dans la boîte du navigateur ou du système : LUMO n’imprime pas silencieusement et ne force pas un pilote d’impression.
 3. Depuis une vente confirmée, ouvrir **Aperçu du ticket** et vérifier numéro, lignes, total et devise. Ouvrir le même ticket depuis l’historique. Tester en USD et en CDF. Un crédit n’affiche pas de monnaie à rendre. Un ticket historique sans taux enregistré n’affiche pas de conversion inventée.
 4. Fermer puis rouvrir l’aperçu sans créer de vente ; vérifier le stock et la clôture de caisse. La recette locale en Chromium ne remplace pas l’essai d’une imprimante physique.
+
+## Circuit boutique complet : achats, stock, caisse et rapports
+
+Utiliser un espace fictif dédié, avec comptabilité CDF et un taux de 2 500 CDF par USD. Sur le candidat commercial, le scénario automatisé **commercial retail rehearsal** exécute les appels métier sur PostgreSQL et compare les écritures aux rapports. Pour la recette Render/Android, reprendre les mêmes chiffres dans l’interface :
+
+| Action | Stock attendu | Caisse attendue |
+| --- | ---: | ---: |
+| Ouvrir la caisse à 100 000 CDF, créer un article à 10 USD, stock 0 | 0 | 100 000 CDF |
+| Commander 4 unités à 4 USD, sans réception | 0 | 100 000 CDF |
+| Recevoir, sans régler | 4 | 100 000 CDF |
+| Régler l’achat de 16 USD | 4 | 60 000 CDF |
+| Vendre une unité à 25 000 CDF puis une à 10 USD | 2 | 110 000 CDF |
+| Rembourser la vente USD tant que sa caisse est ouverte | 3 | 85 000 CDF |
+| Compter et clôturer à 85 000 CDF | 3 | Aucun écart |
+
+Vérifier ensuite : une vente non remboursée pour 25 000 CDF, un coût de vente net de 10 000 CDF, et un résultat de 15 000 CDF pour ce scénario sans autres mouvements. Les flux de caisse sont nets de −15 000 CDF, ce qui rapproche le fonds d’ouverture du solde compté. Le test vérifie aussi l’absence de doublon en rejouant l’opération et refuse un second remboursement. Un remboursement après clôture est actuellement bloqué et doit passer par un rapprochement séparé ; ne pas le présenter comme pris en charge.

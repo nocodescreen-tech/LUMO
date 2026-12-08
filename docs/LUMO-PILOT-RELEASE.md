@@ -18,5 +18,5 @@ Aucune mise en ligne ni migration de données réelles tant que ces étapes bloq
 
 - [ ] Faire un test physique des rouleaux 58 et 80 mm et vérifier un ticket USD puis un ticket CDF sur Android.
 - [ ] Modifier le profil de facturation sur deux entreprises fictives. Vérifier que les nouveaux documents utilisent les coordonnées de la bonne entreprise et que les anciens PDF réimprimés conservent leur émetteur d’origine.
-- [ ] Valider le circuit achat → stock → vente → retour/remboursement → clôture → rapports dans le pilote avec des données fictives.
+- [ ] Rejouer dans le pilote le [circuit boutique complet](POS-REHEARSAL.md#circuit-boutique-complet--achats-stock-caisse-et-rapports), achat → stock → vente → remboursement → clôture → rapports. Le test automatisé PostgreSQL ne constitue pas la recette Android.
 - [ ] Faire valider les mentions et la numérotation par le responsable de la boutique avant usage réel. Le profil de facturation ne certifie pas fiscalement un document et ne modifie pas la séquence annuelle actuelle de l’entreprise.

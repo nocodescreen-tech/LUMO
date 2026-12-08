@@ -1237,6 +1237,87 @@ suite('Commercial PostgreSQL integration',()=>{
  process.env.LUMO_BACKUP_ACTIVE_KEY_ID='missing';expect(archive.ready()).toBe(false);expect(()=>archive.seal(payload)).toThrow();
  }finally{for(const n of names){if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}}
  });
+ test('commercial retail rehearsal reconciles purchase, stock, CDF and USD sale, refund, reports and cash close',async()=>{
+  const {StockMovement}=require('../models');
+  const owner=await User.create({
+   nom:'Boutique recette complète',email:'retail-rehearsal@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',
+   isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'retail-flow'}],
+   entreprise:{nom:'Boutique recette complète',devise:'CDF'},preferences:{exchangeRate:2500},
+  });
+  const auth='Bearer '+generateToken(owner.id,'retail-flow').accessToken;
+  const send=(verb,path,body)=>request(app)[verb](path).set('Authorization',auth).send(body);
+  const ok=async(verb,path,status,body)=>{
+   const res=await send(verb,path,body);
+   if(res.status!==status)throw Error(verb+' '+path+' expected '+status+', got '+res.status+': '+JSON.stringify(res.body).slice(0,500));
+   return res.body;
+  };
+  const get=path=>ok('get',path,200);
+  const item=await Product.create({nom:'Cahier de recette',prix:10,prixAchat:4,devise:'USD',stock:0,userId:owner.id});
+  const stock=async()=>Number((await item.reload()).stock);
+  const currentCash=async()=>Number((await get('/cash/current')).expectedBalance);
+  const session=(await ok('post','/cash/open',201,{openingBalance:100000})).data;
+  expect(await currentCash()).toBe(100000);
+
+  const order=(await ok('post','/purchases',201,{
+   numeroFacture:'DEMO-RETAIL-01',statut:'En attente',devise:'USD',montantTotal:16,operationId:'retail-order-0001',
+   articles:[{id:item.id,nom:item.nom,quantite:4,prixAchat:4}],
+  })).data;
+  expect(await stock()).toBe(0);expect(await currentCash()).toBe(100000);
+  const orderPath='/purchases/'+order.id;
+  await ok('put',orderPath,200,{statut:'Reçu'});await ok('put',orderPath,200,{statut:'Reçu'});
+  expect(await stock()).toBe(4);expect(await currentCash()).toBe(100000);
+  await ok('put',orderPath,200,{statut:'Payé'});await ok('put',orderPath,200,{statut:'Payé'});
+  expect(await stock()).toBe(4);expect(await currentCash()).toBe(60000);
+
+  const paidCDF=payload(item,1,25000,{devise:'CDF',montantRecu:25000,operationId:'retail-sale-cdf-001'});
+  const paidUSD=payload(item,1,10,{devise:'USD',montantRecu:10,operationId:'retail-sale-usd-001'});
+  const kept=(await ok('post','/sales',201,paidCDF)).data;
+  const reversed=(await ok('post','/sales',201,paidUSD)).data;
+  expect((await ok('post','/sales',200,paidUSD)).data.id).toBe(reversed.id);
+  expect(await stock()).toBe(2);expect(await currentCash()).toBe(110000);
+  expect((await get('/stats/dashboard')).data.summary).toMatchObject({totalSales:2,revenue:50000,revenueUSD:20});
+
+  // Change only the simulated current rate: both the refund and the report use original amounts.
+  await owner.update({preferences:{exchangeRate:2600}});
+  const refund='/sales/'+reversed.id+'/refund';
+  await ok('post',refund,200,{});await ok('post',refund,409,{});
+  expect(await stock()).toBe(3);expect(await currentCash()).toBe(85000);
+  expect((await get('/stats/dashboard')).data.summary).toMatchObject({totalSales:1,revenue:25000,revenueUSD:10});
+
+  const current=(await ok('post','/cash/close',200,{sessionId:session.id,branchKey:0,closingBalance:85000}));
+  expect(current.status).toBe('CLOSED');expect(Number(current.closingBalance)).toBe(85000);
+  expect(Number(current.expectedBalance)).toBe(85000);
+  expect(await get('/cash/current')).toBeNull();
+  await ok('post','/sales/'+kept.id+'/refund',409,{});
+  expect(await stock()).toBe(3);
+  const day=new Date(current.closingTime).toISOString().slice(0,10);
+  const range='?from='+day+'&to='+day;
+  const [income,flow]=await Promise.all([get('/finance/income-statement'+range),get('/finance/cash-flow'+range)]);
+  const cdf=income.data.rows.find(x=>x.currency==='CDF');
+  expect([Number(cdf.revenue),Number(cdf.costOfGoods),Number(cdf.recordedResult)]).toEqual([25000,10000,15000]);
+  const net=flow.data.rows.filter(x=>x.currency==='CDF').reduce((sum,x)=>sum+Number(x.inflow)-Number(x.outflow),0);
+  expect(Number(current.openingBalance)+net).toBe(Number(current.closingBalance));
+
+
+  const journal=(await get('/finance/journal?limit=100')).data.rows;
+  const entry=(event,ref)=>journal.filter(j=>j.event===event&&j.reference===String(ref));
+  for(const [event,ref,debitAccount,creditAccount,amount] of [
+   ['PURCHASE_RECEIPT',order.id,'INVENTORY','PAYABLE',40000],
+   ['PURCHASE_PAYMENT',order.id,'PAYABLE','CASH',40000],
+   ['SALE',kept.id,'CASH','REVENUE',25000],
+   ['SALE',reversed.id,'CASH','REVENUE',25000],
+   ['REFUND_SALE',reversed.id,'REVENUE','CASH',25000],
+   ['REFUND_SALE_COST',reversed.id,'INVENTORY','COST_OF_GOODS',10000],
+  ]){
+   const rows=entry(event,ref);expect(rows).toHaveLength(1);
+   expect(rows[0]).toMatchObject({debitAccount,creditAccount,currency:'CDF'});
+   expect(Number(rows[0].amount)).toBe(amount);
+  }
+  const movements=await StockMovement.findAll({where:{userId:owner.id,productId:item.id},order:[['id','ASC']]});
+  expect(movements.map(x=>[x.ancienStock,x.nouveauStock])).toEqual([[0,4],[4,3],[3,2],[2,3]]);
+  expect(await request(app).get('/finance/journal?reference='+reversed.id).set('Authorization','Bearer '+ta)
+    .then(r=>r.body.data.rows.some(row=>row.userId===owner.id))).toBe(false);
+ });
  test('revoked session denied',async()=>{
   const token=generateToken(b.id,'revoked').accessToken;
   const res=await request(app).get('/cash/current').set('Authorization','Bearer '+token);
