@@ -1,8 +1,8 @@
-import { PageSkeleton } from '../design-system/PageSkeleton';
+import './stats-responsive.css';
 import { LoadFailure } from '../design-system/LoadFailure';
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
-import { 
+import { motion, useReducedMotion } from 'framer-motion';
+import {
     Activity,
     TrendingUp,
     Download,
@@ -29,6 +29,7 @@ const Stats = () => {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [retry, setRetry] = useState(0);
+    const reducedMotion = useReducedMotion();
     const [period, setPeriod] = useState('7d');
 
     useEffect(() => {
@@ -38,7 +39,7 @@ const Stats = () => {
                 if(ctl.signal.aborted)return;
                 const resData = res.data;
                 const rawData = resData.success && resData.data ? resData.data : (resData.data || resData || {});
-                
+
                 // Ensure common array fields exist and are arrays
                 if (rawData) {
                     if (!Array.isArray(rawData.periodData)) rawData.periodData = [];
@@ -58,9 +59,8 @@ const Stats = () => {
 
     const monthlyLabels = data?.monthlyRevenue?.labels || [];
     const monthlyValues = data?.monthlyRevenue?.values || [];
-    const maxMonthly = Math.max(...monthlyValues, 1) * 1.2;
-    const barH = 200;
-    const barW = 600;
+    const monthlyAmounts = monthlyLabels.map((label: string, i: number) => ({label, value: convert(Number(monthlyValues[i]) || 0, 'CDF')}));
+    const maxMonthly = Math.max(1, ...monthlyAmounts.map(({value}: {value: number}) => Math.abs(value)));
 
     const stockData: { id: number; label: string; value: number }[] = data?.stockByCategory || [];
     const totalStock = stockData.reduce((s: number, c: { value: number }) => s + c.value, 0) || 1;
@@ -68,29 +68,28 @@ const Stats = () => {
     if (!loading && loadError) return <LoadFailure onRetry={() => setRetry(n => n + 1)} />;
     return (
         <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            className="lumo-stats"
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            style={{ display: 'flex', flexDirection: 'column', gap: '20px', paddingBottom: '32px' }}
         >
             {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <header className="lumo-stats-header">
                 <div>
                     <h1 className="title-xl"><span className="text-gradient">{t('statsTitle')}</span></h1>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>{t('statsSubtitle')}</p>
+                    <p>{t('statsSubtitle')}</p>
                 </div>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                    <select 
-                        value={period} 
+                <div className="lumo-stats-actions">
+                    <select
+                        value={period}
                         onChange={(e) => setPeriod(e.target.value)}
-                        className="glass" 
-                        style={{ padding: '10px 16px', borderRadius: '14px', fontSize: '0.9rem', fontWeight: '800', color: 'var(--text-main)', border: '1px solid var(--border)', background: 'var(--bg-main)', outline: 'none', cursor: 'pointer' }}
+                        aria-label={language === 'en' ? 'Statistics period' : 'Période des statistiques'}
                     >
                         <option value="today">{t('today')}</option>
                         <option value="7d">{t('last7Days')}</option>
                         <option value="30d">{t('last30Days')}</option>
                         <option value="1y">{t('last12Months')}</option>
                     </select>
-                    <button 
+                    <button
                         onClick={() => {
                        if (!data) return;
                         const isEn = language === 'en';
@@ -109,12 +108,14 @@ const Stats = () => {
                         ];
                         exportToPDF(exportData, isEn ? 'Advanced Statistics Report' : 'Statistiques Avancées', user);
                         }}
-                        className="btn-premium"
-                        style={{ background: 'var(--bg-card)', color: 'var(--text-main)' }}
+                        type="button"
+                        disabled={loading || !data}
+                        className="btn-premium secondary"
+                        aria-label={language === 'en' ? 'Export statistics as PDF' : 'Exporter les statistiques en PDF'}
                     >
-                        <Download size={18} /> PDF
+                        <Download size={18} aria-hidden="true" /> <span>PDF</span>
                     </button>
-                    <button 
+                    <button
                         onClick={() => {
                           if (!data) return;
                           const labelsMap: any = language === 'en'
@@ -122,30 +123,32 @@ const Stats = () => {
                             : { 'today': t('today'), '7d': t('last7days'), '30d': t('last30days'), '1y': t('last12months') };
                           generateMonthlyReport(data, { ...user, preferences: { ...(user?.preferences || {}), currency: displayCurrency } }, labelsMap[period]);
                         }}
+                        type="button"
+                        disabled={loading || !data}
                         className="btn-premium primary"
                     >
-                        <BarChart3 size={18} /> {t('generateMonthlyReport')}
+                        <BarChart3 size={18} aria-hidden="true" /> <span>{t('generateMonthlyReport')}</span>
                     </button>
                 </div>
-            </div>
+            </header>
 
             {loading ? (
                 <div style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Loader2 size={48} className="animate-spin" style={{ color: 'var(--primary)', opacity: 0.5 }} />
                 </div>
             ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+                <div className="lumo-stats-sections">
 
                     {/* Row 1 : Line chart + Donut */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '24px' }}>
+                    <div className="lumo-stats-grid lumo-stats-grid--performance">
 
                         {/* Ventes selon période */}
-                        <div className="premium-card" style={{ padding: '28px', borderRadius: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
+                        <div className="premium-card lumo-stats-card">
+                            <div className="lumo-stats-card-heading">
                                 <div>
-                                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                                    <h2>
                                         {period === 'today' ? t('performanceToday') : period === '30d' ? t('performance30d') : period === '1y' ? t('performanceYear') : t('performance7d')}
-                                    </h3>
+                                    </h2>
                                     <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                                             <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: 'var(--primary)' }}></div> {t('revenueLabel')}
@@ -155,7 +158,7 @@ const Stats = () => {
                                 </div>
                                 <Activity size={20} color="var(--primary)" />
                             </div>
-                            <div style={{ height: '250px' }}>
+                            <div className="lumo-stats-chart">
                                 {data?.periodData?.length > 0 ? (
                                     <DashboardCharts
                                         salesData={data.periodData.map((d: any) => ({
@@ -165,7 +168,8 @@ const Stats = () => {
                                             revenue: convert(d.revenue || d.total || 0, 'CDF'),
                                             total: convert(d.revenue || d.total || 0, 'CDF')
                                         }))}
-                                        period={period} 
+                                        period={period}
+                                        responsive
                                     />
                                 ) : (
                                     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)' }}>
@@ -177,10 +181,10 @@ const Stats = () => {
                         </div>
 
                         {/* Répartition du stock par catégorie */}
-                        <div className="premium-card" style={{ padding: '28px', borderRadius: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
+                        <div className="premium-card lumo-stats-card">
+                            <div className="lumo-stats-card-heading">
                                 <div>
-                                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{t('stockByCategory')}</h3>
+                                    <h2>{t('stockByCategory')}</h2>
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>{t('stockDistribution')}</p>
                                 </div>
                                 <Package size={20} color="var(--success)" />
@@ -196,15 +200,15 @@ const Stats = () => {
                                         const pct = Math.round((cat.value / totalStock) * 100);
                                         return (
                                             <div key={i}>
-                                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                                                <div className="lumo-stats-metric">
                                                     <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>{cat.label}</span>
                                                     <span style={{ fontWeight: 800, fontSize: '0.85rem', color: COLORS[i % COLORS.length] }}>{cat.value} {t('units')} · {pct}%</span>
                                                 </div>
                                                 <div style={{ height: '8px', borderRadius: '99px', backgroundColor: 'var(--bg-main)', overflow: 'hidden' }}>
                                                     <motion.div
-                                                        initial={{ width: 0 }}
+                                                        initial={reducedMotion ? false : { width: 0 }}
                                                         animate={{ width: `${pct}%` }}
-                                                        transition={{ duration: 1, delay: i * 0.1 }}
+                                                        transition={{ duration: reducedMotion ? 0 : 0.5, delay: reducedMotion ? 0 : i * 0.06 }}
                                                         style={{ height: '100%', borderRadius: '99px', backgroundColor: COLORS[i % COLORS.length] }}
                                                     />
                                                 </div>
@@ -217,13 +221,13 @@ const Stats = () => {
                     </div>
 
                     {/* Row 2 : Produits les plus vendus & Revenu mensuel */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '24px' }}>
-                        
+                    <div className="lumo-stats-grid lumo-stats-grid--revenue">
+
                         {/* Produits les plus vendus */}
-                        <div className="premium-card" style={{ padding: '28px', borderRadius: '24px' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
+                        <div className="premium-card lumo-stats-card">
+                            <div className="lumo-stats-card-heading">
                                 <div>
-                                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{t('topProducts')}</h3>
+                                    <h2>{t('topProducts')}</h2>
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>{t('bestSellers')}</p>
                                 </div>
                                 <TrendingUp size={20} color="var(--primary)" />
@@ -236,15 +240,15 @@ const Stats = () => {
                             ) : (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                                     {data.topProducts.map((p: any, i: number) => (
-                                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                        <div key={i} className="lumo-stats-ranked">
                                             <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: 'var(--primary-glow)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: '0.9rem' }}>
                                                 {i + 1}
                                             </div>
-                                            <div style={{ flex: 1 }}>
-                                                <h4 style={{ margin: 0, fontWeight: 700, fontSize: '0.95rem' }}>{p.nom}</h4>
+                                            <div className="lumo-stats-ranked-label">
+                                                <strong>{p.nom}</strong>
                                                 <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.8rem' }}>{p.quantite} {t('unitsSold')}</p>
                                             </div>
-                                            <div style={{ fontWeight: 900, color: 'var(--text-main)', textAlign: 'right' }}>
+                                            <div className="lumo-stats-ranked-amount">
                                                 <div>{getDisplayAmount(p.revenu, 'CDF', displayCurrency, exchangeRate).main}</div>
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 'normal' }}>
                                                     ≈ {getDisplayAmount(p.revenu, 'CDF', displayCurrency, exchangeRate).sub}
@@ -257,70 +261,33 @@ const Stats = () => {
                         </div>
 
                         {/* Revenu mensuel (barres) */}
-                    <div className="premium-card" style={{ padding: '28px', borderRadius: '24px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
+                    <div className="premium-card lumo-stats-card">
+                        <div className="lumo-stats-card-heading">
                             <div>
-                                <h3 style={{ fontSize: '1.2rem', fontWeight: 800 }}>{t('monthlyRevenue')}</h3>
+                                <h2>{t('monthlyRevenue')}</h2>
                                 <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '4px' }}>{t('monthlyRevenueSubtitle')} {displayCurrency}</p>
                             </div>
                             <TrendingUp size={20} color="var(--warning)" />
                         </div>
 
-                        {monthlyValues.every((v: number) => v === 0) ? (
+                        {monthlyAmounts.every(({value}: {value: number}) => value === 0) ? (
                             <div style={{ height: '250px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', color: 'var(--text-muted)' }}>
                                 <BarChart3 size={48} style={{ opacity: 0.15 }} />
                                 <p style={{ fontWeight: 700 }}>{t('noSalesRecorded')}</p>
                             </div>
                         ) : (
-                            <div style={{ overflowX: 'auto' }}>
-                                <svg viewBox={`0 0 ${barW} ${barH + 50}`} style={{ width: '100%', minWidth: 'min(400px, 100%)' }}>
-                                    <defs>
-                                        <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.9" />
-                                            <stop offset="100%" stopColor="var(--secondary)" stopOpacity="0.5" />
-                                        </linearGradient>
-                                    </defs>
-
-                                    {/* Grid lines */}
-                                    {[0, 0.25, 0.5, 0.75, 1].map(f => (
-                                        <line key={f} x1={0} y1={barH * (1 - f)} x2={barW} y2={barH * (1 - f)}
-                                            stroke="var(--border)" strokeWidth={1} strokeDasharray="4 4"
-                                        />
-                                    ))}
-
-                                    {/* Bars */}
-                                    {monthlyLabels.map((label: string, i: number) => {
-                                        const segW = barW / monthlyLabels.length;
-                                        const bW = segW * 0.5;
-                                        const xPos = segW * i + segW / 2 - bW / 2;
-                                        const val = monthlyValues[i] || 0;
-                                        const convertedVal = convert(val, 'CDF');
-                                        const maxMonthlyConverted = Math.max(...monthlyValues.map((v: number) => convert(v, 'CDF')), 1) * 1.2;
-                                        const bH = Math.max((convertedVal / maxMonthlyConverted) * barH, convertedVal > 0 ? 4 : 0);
-                                        return (
-                                            <g key={i}>
-                                                <motion.rect
-                                                    initial={{ height: 0, y: barH }}
-                                                    animate={{ height: bH, y: barH - bH }}
-                                                    transition={{ duration: 0.8, delay: i * 0.07 }}
-                                                    x={xPos} width={bW} rx={6}
-                                                    fill="url(#barGrad)"
-                                                />
-                                                <text x={xPos + bW / 2} y={barH + 20} textAnchor="middle"
-                                                    fill="var(--text-muted)" fontSize="11" fontWeight="700">
-                                                    {label}
-                                                </text>
-                                                {val > 0 && (
-                                                    <text x={xPos + bW / 2} y={barH - bH - 6} textAnchor="middle"
-                                                        fill="var(--text-main)" fontSize="10" fontWeight="800">
-                                                        {Math.round(convertedVal).toLocaleString()}
-                                                    </text>
-                                                )}
-                                            </g>
-                                        );
-                                    })}
-                                </svg>
-                            </div>
+                            <ul className="lumo-stats-months">
+                                {monthlyAmounts.map(({label,value}: {label: string; value: number}, i: number) => (
+                                    <li key={i}>
+                                        <div className="lumo-stats-metric">
+                                            <span>{label}</span><strong>{format(value)}</strong>
+                                        </div>
+                                        <div className="lumo-stats-track" aria-hidden="true">
+                                            <span className={value < 0 ? 'is-negative' : undefined} style={{width: `${Math.abs(value) / maxMonthly * 100}%`}} />
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
                         )}
                     </div>
 

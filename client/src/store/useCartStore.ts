@@ -1,4 +1,4 @@
-import { variantCartKey, variantMode, type VariantMode } from '../utils/productVariants';
+import { variantCartKey, variantGroups, variantMode, variantRows, type VariantChoice, type VariantMode, type VariantSource } from '../utils/productVariants';
 import { create } from 'zustand';
 import { normalizeAmount } from '../utils/currencyHelpers';
 
@@ -18,9 +18,12 @@ interface CartItem {
   cartId: string; // composite key: id + variant values string
 }
 
+type EditConfigurationResult = 'saved' | 'missing' | 'serials' | 'unavailable' | 'price';
+
 interface CartState {
   cart: CartItem[];
   addToCart: (product: any, globalCurrency?: string, exchangeRate?: number, selectedVariantes?: { nom: string; valeur: string }[]) => void;
+  editConfiguration: (cartId: string, product: VariantSource & {id: number}, choices: VariantChoice[]) => EditConfigurationResult;
   removeFromCart: (cartId: string) => void;
   updateQuantity: (cartId: string, qte: number) => void;
   clearCart: () => void;
@@ -72,6 +75,28 @@ export const useCartStore = create<CartState>((set, get) => ({
         cartId
       }] });
     }
+  },
+  editConfiguration: (cartId, product, choices) => {
+    const {cart} = get();
+    const line = cart.find(item => item.cartId === cartId && item.id === product.id);
+    if (!line) return 'missing';
+    if (line.serialInput?.trim()) return 'serials';
+    const rows = variantRows(product);
+    const mode = variantMode(product);
+    const groups = variantGroups(rows);
+    const valid = mode === 'options'
+      ? groups.length > 0 && choices.length === groups.length &&
+        groups.every(group => choices.some(choice => choice.nom === group.nom && group.options.includes(choice.valeur)))
+      : choices.length === 1 && rows.some(row => row.nom === choices[0].nom && row.valeur === choices[0].valeur);
+    if (!valid) return 'unavailable';
+    const nextId = variantCartKey(product.id, choices);
+    const target = cart.find(item => item.cartId === nextId && item.cartId !== cartId);
+    if (target && (target.prixOriginal !== line.prixOriginal || target.deviseOriginal !== line.deviseOriginal ||
+        target.prix !== line.prix || target.serialTracked !== line.serialTracked || target.variantMode !== mode)) return 'price';
+    set({cart: target
+      ? cart.filter(item => item.cartId !== cartId).map(item => item === target ? {...item, quantite: item.quantite + line.quantite} : item)
+      : cart.map(item => item === line ? {...item, cartId: nextId, selectedVariantes: choices.map(choice => ({...choice})), variantMode: mode} : item)});
+    return 'saved';
   },
   removeFromCart: (cartId) => {
     set({ cart: get().cart.filter(item => item.cartId !== cartId) });

@@ -21,7 +21,8 @@ import {
     Zap,
     Download,
     Layers,
-    ScanLine
+    ScanLine,
+    Pencil
 } from 'lucide-react';
 import { useTranslation } from '../hooks/useTranslation';
 const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'));
@@ -55,7 +56,7 @@ const POS = () => {
     const [deposit,setDeposit]=useState('');
     const [dueOn,setDueOn]=useState('');
     const isCreditPayment=/crédit|credit|dette/i.test(paymentMethod);
-    const { cart, addToCart, removeFromCart, updateQuantity, clearCart, getTotal,setSerialInput } = useCartStore();
+    const { cart, addToCart, removeFromCart, updateQuantity, clearCart, getTotal,setSerialInput, editConfiguration } = useCartStore();
     const { currency, user, exchangeRate: storeRate, enabledModules, checkAuth } = useAuthStore();
     const [warehouseId,setWarehouseId]=useState('');
     const staffMode=!!user&&!['admin','superadmin'].includes(user.role);
@@ -104,6 +105,9 @@ const POS = () => {
     const [openingBalance, setOpeningBalance] = useState('0');
     // Variant state
     const [selectedProductForVariants, setSelectedProductForVariants] = useState<any>(null);
+    const [editingCartId, setEditingCartId] = useState<string | null>(null);
+    const editingLine = cart.find(item => item.cartId === editingCartId);
+    const editingProduct = editingLine ? products.find(product => product.id === editingLine.id) : null;
     const [showCameraModal, setShowCameraModal] = useState(false);
     const [openingCash, setOpeningCash] = useState(false);
     const [cashCheckFailed,setCashCheckFailed]=useState(false);
@@ -124,7 +128,7 @@ const POS = () => {
         init();
     }, []);
 
-    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
+    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
     useEffect(()=>{void fetchProducts(warehouseId);return()=>{catalogRequest.current++}},[warehouseId,user?.id]);
     const [showClientModal, setShowClientModal] = useState(false);
     const [allClients, setAllClients] = useState<any[]>([]);
@@ -160,7 +164,7 @@ const POS = () => {
         // ── Hardware USB/HID Barcode Scanner Listener ────────────────────────────
         // USB HID scanners send keystrokes very fast (<30ms/char), terminated by Enter.
         // This distinguishes them from human typing (>100ms between keystrokes).
-        if (!enabledModules.includes('barcode')) return;
+        if (!enabledModules.includes('barcode') || editingCartId) return;
 
         let barcodeBuffer = '';
         let lastKeyTime = Date.now();
@@ -212,7 +216,7 @@ const POS = () => {
             window.removeEventListener('keydown', handleKeyDown);
             if (bufferTimer) clearTimeout(bufferTimer);
         };
-    }, [enabledModules]);
+    }, [enabledModules, editingCartId]);
 
     const processBarcode = (code: string) => {
         // Nettoyage agressif du code
@@ -276,7 +280,7 @@ const POS = () => {
                 list.push(...rows);pages=Number(data.data.pagination?.pages||1);page++;
                 if(pages>200)throw new Error('Catalogue trop volumineux pour ce POS');
             }while(page<=pages);
-            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
+            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);setEditingCartId(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
         }catch(e){if(run===catalogRequest.current){setProducts([]);setCatalogError(true);toast.error(t('errorLoadingProducts'));}}
         finally{if(run===catalogRequest.current)setLoading(false)}
     };
@@ -285,6 +289,7 @@ const POS = () => {
     const filteredProducts = React.useMemo(() => searchPosCatalog(catalogIndex, searchTerm), [catalogIndex, searchTerm]);
 
     const handleProductClick = (product: any) => {
+            if (editingCartId) return;
             if(Number(product.stock)<=cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)){toast.error(language==='fr'?'Stock disponible insuffisant':'Insufficient available stock');return;}
             if (variantRows(product).length) setSelectedProductForVariants(product);
             else addToCart(product, currency, liveRate);
@@ -603,7 +608,7 @@ const POS = () => {
                                     <div style={{ width: '64px', height: '64px', borderRadius: '14px', backgroundColor: 'var(--primary-glow)', flexShrink: 0, overflow: 'hidden' }}>
                                         {item.image ? <img src={item.image} alt={item.nom} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}><Package size={24} /></div>}
                                     </div>
-                                    <div style={{ flex: 1 }}>
+                                    <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                                         <h4 style={{ fontWeight: 800, margin: '0 0 2px 0' }}>{item.nom}</h4>
                                         {item.serialTracked&&<label style={{display:'grid',gap:4,fontSize:12,margin:'8px 0'}}>Numéros de série ({item.quantite})<textarea aria-label={'Numéros de série '+item.nom} rows={Math.min(4,item.quantite)} value={item.serialInput||''} onChange={e=>setSerialInput(item.cartId,e.target.value)} placeholder="Un numéro par ligne" maxLength={101000} style={{width:'100%',minWidth:0,padding:8,border:'1px solid var(--border)',borderRadius:8,background:'var(--bg-card)',color:'var(--text-main)'}}/></label>}
                                         {item.selectedVariantes && item.selectedVariantes.length > 0 && (
@@ -617,6 +622,18 @@ const POS = () => {
                                                     )}
                                                 </div>
                                             ))
+                                        )}
+                                        {Boolean(item.selectedVariantes?.length) && products.some(product => product.id === item.id && variantRows(product).length > 0) && (
+                                            <button type="button" className="pos-cart-config-edit" disabled={loading || hasPendingSale(user?.id)}
+                                                onClick={() => {
+                                                    if (item.serialInput?.trim()) {
+                                                        toast.error(language === 'fr' ? 'Retire d’abord les numéros de série de cette ligne, puis ressaisis ceux de la bonne configuration.' : 'Remove the serial numbers from this line first, then enter the ones for the correct configuration.');
+                                                        return;
+                                                    }
+                                                    setEditingCartId(item.cartId);
+                                                }}>
+                                                <Pencil size={14} aria-hidden="true" />{language === 'fr' ? 'Modifier la configuration' : 'Edit configuration'}
+                                            </button>
                                         )}
                                         <div>
                                             <p style={{ fontWeight: 800, color: 'var(--primary)', margin: 0, fontSize: '0.9rem' }}>
@@ -737,6 +754,27 @@ const POS = () => {
                 onAdd={choices => {
                     addToCart(selectedProductForVariants, currency, liveRate, choices);
                     setSelectedProductForVariants(null);
+                }}
+            />}
+
+            {editingLine && editingProduct && <ProductVariantPicker
+                key={editingLine.cartId}
+                product={editingProduct}
+                language={language}
+                price={displayCartItemPrice(editingLine)}
+                remaining={0}
+                edit={{choices: editingLine.selectedVariantes ?? [], quantity: editingLine.quantite}}
+                onClose={() => setEditingCartId(null)}
+                onAdd={choices => {
+                    if (loading || hasPendingSale(user?.id)) return;
+                    const result = editConfiguration(editingLine.cartId, editingProduct, choices);
+                    if (result !== 'saved') {
+                        toast.error(result === 'price'
+                            ? (language === 'fr' ? 'Cette configuration est déjà dans le panier avec un prix ou un suivi différent.' : 'This configuration is already in the cart with different pricing or tracking.')
+                            : (language === 'fr' ? 'La configuration ne peut plus être modifiée. Vérifie la ligne et le catalogue.' : 'This configuration can no longer be edited. Check the line and catalog.'));
+                        return;
+                    }
+                    setEditingCartId(null);
                 }}
             />}
 

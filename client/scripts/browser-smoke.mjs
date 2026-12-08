@@ -22,7 +22,7 @@ let sessionFixture=[
 ];
 let refundWrites=0;
 const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T12:00:00Z',articles:[{nom:'Article de recette',prixUnitaire:10,quantite:1}]};
-let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false;
+let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false,statsScenario=false;
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
@@ -89,6 +89,15 @@ const server=createServer(async(req,res)=>{
    if(!body.operationId||body.reason!=='Retour accepté' || body.confirmLateRefund!==true)return send(409,{message:'Confirmation manquante'});
    historicalRefundSale.statut='Remboursée';
    return send(200,{success:true,data:historicalRefundSale});
+  }
+  if(statsScenario&&role==='admin'&&endpoint==='stats/analytics'){
+   const period=new URL(req.url,'http://127.0.0.1').searchParams.get('period');
+   return send(200,{success:true,data:{
+    periodData:period==='today'?[{date:'2026-12-08',revenue:80000}]:[{date:'2026-12-07',revenue:47000},{date:'2026-12-08',revenue:80000}],
+    stockByCategory:[{id:1,label:'Accessoires et pièces de rechange',value:9},{id:2,label:'Papeterie',value:24},{id:3,label:'Électronique',value:30}],
+    topProducts:[{nom:longProductName,quantite:900,revenu:880000000}],
+    monthlyRevenue:{labels:['Juil.','Août','Sept.','Oct.','Nov.','Déc.'],values:[80000,43000,49000,200000000,-15000,127000]}
+   }});
   }
   if(onboardingScenario&&role==='admin'){
    if(endpoint==='stats/dashboard')return send(200,{success:true,data:{summary:{totalSales:onboardingRecordedSales,totalProducts:0},recentSales:[]}});
@@ -262,6 +271,39 @@ try{
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  await wait(()=>evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='none'`));
  results.push({route:'/activities',width:412,checks:'page fade, drawer fade and Escape, focus restoration and reduced motion passed'});
+ // Statistics: readable phone cards, period changes and visible export actions.
+ const beforeStatsModules=modulePlan;
+ modulePlan={...modulePlan,configured:true,enabled:[...new Set([...modulePlan.enabled,'analytics'])]};
+ statsScenario=true;
+ await call('Page.navigate',{url:origin+'/stats'});
+ await wait(()=>evaluate(`document.querySelectorAll('.lumo-stats-card h2').length===4 && !!document.querySelector('.lumo-stats-chart svg')`)).catch(async error=>{throw Error(error.message+' '+JSON.stringify(await evaluate(`({path:location.pathname, headings:[...document.querySelectorAll('h1,h2')].map(el=>el.textContent), text:document.body.innerText.slice(-600)})`))+' '+JSON.stringify(requests.slice(-12)))});
+ for(const width of [320,360,412,768,1440]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:width<600});
+  await wait(()=>evaluate(`innerWidth===${width} && Math.abs(document.querySelector('.lumo-stats-chart svg').viewBox.baseVal.width-document.querySelector('.lumo-stats-chart svg').getBoundingClientRect().width)<2`));
+  const error=await evaluate(`(() => {
+    const root=document.querySelector('.lumo-stats');
+    if(document.documentElement.scrollWidth>innerWidth+2 || root.scrollWidth>root.clientWidth+2) return 'Statistics overflow';
+    const boxes=[...root.querySelectorAll('.lumo-stats-card')].map(el=>el.getBoundingClientRect());
+    const controls=[...root.querySelectorAll('.lumo-stats-actions button,.lumo-stats-actions select')];
+    if(controls.length!==3||controls.some(el=>{const b=el.getBoundingClientRect();return b.left<0||b.right>innerWidth+1||b.height<44||el.disabled}))return 'Statistics control clipped or disabled';
+    if(boxes.some(b=>b.left<0||b.right>innerWidth+1))return 'Statistics card clipped';
+    if(${width}<=768 && boxes.some((b,i)=>i>0&&b.top<boxes[i-1].bottom-1))return 'Mobile cards do not stack';
+    if(${width}===1440 && boxes[0].top!==boxes[1].top)return 'Desktop statistics grid missing';
+    if(!root.querySelector('.lumo-stats-ranked-label').textContent.includes('EXTRALONGUE') || !root.querySelector('.lumo-stats-months .is-negative'))return 'Sample results missing';
+    const chart=root.querySelector('.lumo-stats-chart svg'), rect=chart.getBoundingClientRect();
+    if(${width}<=412 && (rect.height<195 || Math.abs(chart.viewBox.baseVal.width-rect.width)>2)) return 'Chart still scales down its labels';
+    return '';
+  })()`);
+  if(error)throw Error(error+' at '+width+'px');
+  if(width===360||width===1440){
+   const capture=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+   await writeFile(path.join(out,'stats-'+width+'.png'),Buffer.from(capture.data,'base64'));
+  }
+  results.push({route:'/stats',width,checks:'cards, report actions, readable date chart, and no horizontal clipping',synthetic:true});
+ }
+ await evaluate(`(()=>{const select=document.querySelector('.lumo-stats-actions select');select.value='today';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-stats .dc-chart-detail select')?.options.length===2`));
+ statsScenario=false;modulePlan=beforeStatsModules;
  // Direct Settings links must honor their destination and device display toggles must persist.
  role='admin';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
@@ -449,6 +491,27 @@ try{
  await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
  await wait(()=>evaluate(`document.querySelector('.pc-cart').innerText.includes('Familial') && document.querySelector('.pc-cart').innerText.includes('Fine')`));
  results.push({route:'/pos',width:412,scenario:'attribute search, complete variant selection, no overflow, selection retained in cart',synthetic:true});
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('.pos-variant-picker')`));
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Familial"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Grosse"]').click()`);
+ await wait(()=>evaluate(`!document.querySelector('.pos-variant-footer button').disabled`));
+ await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
+ await wait(()=>evaluate(`document.querySelectorAll('.pos-cart-config-edit').length===2`));
+ await evaluate(`document.querySelector('.pos-cart-config-edit').click()`);
+ await wait(()=>evaluate(`document.querySelector('.pos-variant-choice input[value="Fine"]')?.checked`));
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Grosse"]').click()`);
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape'});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape'});
+ await wait(()=>evaluate(`!document.querySelector('.pos-variant-picker') && document.querySelector('.pc-cart').innerText.includes('Fine')`));
+ await evaluate(`document.querySelector('.pos-cart-config-edit').click();`);
+ await wait(()=>evaluate(`document.querySelector('.pos-variant-choice input[value="Fine"]')?.checked`));
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Grosse"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
+ await wait(()=>evaluate(`!document.querySelector('.pos-variant-picker') && document.querySelectorAll('.pos-cart-config-edit').length===1`));
+ const edited=await evaluate(`(() => {const cart=document.querySelector('.pc-cart');return cart.innerText.includes('Grosse') && !cart.innerText.includes('Fine') && [...cart.querySelectorAll('span')].some(el=>el.innerText==='2') && document.documentElement.scrollWidth <= innerWidth+2;})()`);
+ if(!edited)throw Error('Variant edit lost quantity, selected options, or mobile layout');
+ results.push({route:'/pos',width:412,scenario:'edit basket configuration, prefill, cancel without changes, and merge quantity',synthetic:true});
  await call('Page.reload');
  await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
  await evaluate(`document.querySelector('.lumo-pos-product').click()`);

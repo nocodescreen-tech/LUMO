@@ -46,3 +46,7 @@ Dans **Produits → Modifier → Sélection en caisse**, choisir **Choix par car
 Si le vendeur ne propose que des associations précises (par exemple 3 Go avec un GPU intégré, 8 Go avec une carte dédiée), utiliser **Choix d’une configuration enregistrée** et saisir une ligne complète par association réelle. Les fiches préexistantes gardent ce mode tant qu’on ne le change pas. Prix et stock restent communs à la référence ; pour des stocks ou prix distincts, créer des références d’article séparées. Aucun changement des données historiques ni aucune migration.
 
 La recherche du POS accepte aussi les caractéristiques et le code-barres. Exemple : `8gb GTX 1650` trouve les fiches qui proposent effectivement ces choix ; dans le mode « configuration enregistrée », les critères doivent appartenir à la même configuration. Tapez le code-barres complet, zéros initiaux inclus. Une recherche ne présélectionne aucune option.
+
+### Corriger une configuration dans le panier
+
+Depuis la ligne, ouvrir **Modifier la configuration**. Les choix enregistrés encore au catalogue sont présélectionnés. Annuler doit laisser le panier intact. Enregistrer doit conserver la quantité et le prix unitaire. Deux lignes de même configuration, même prix et même suivi peuvent se regrouper ; une ligne portant déjà des numéros de série doit être vidée de ces numéros avant d'être modifiée, puis les numéros corrects doivent être saisis. Tester également avec tout le stock déjà représenté dans le panier. Aucune modification du stock ni de la vente n'est envoyée par cette action.

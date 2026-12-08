@@ -1,0 +1,37 @@
+.lumo-stats{display:grid;min-width:0;gap:clamp(16px,2vw,24px);padding-bottom:32px}
+.lumo-stats-header{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:14px 24px;min-width:0}
+.lumo-stats-header .title-xl{margin:0;line-height:1.15}
+.lumo-stats-header p{margin:6px 0 0;color:var(--text-muted);font-size:.95rem;line-height:1.45}
+.lumo-stats-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0;max-width:100%}
+.lumo-stats .lumo-stats-actions button,.lumo-stats-actions select{min-height:44px;min-width:0;max-width:100%;margin:0}
+.lumo-stats .lumo-stats-actions button{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;font-size:.86rem;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.lumo-stats-actions svg,.lumo-stats-card-heading svg{flex:none}
+.lumo-stats-actions select,.lumo-stats .dc-chart-detail select{width:auto;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);color:var(--text-main);font:inherit}
+.lumo-stats-actions :focus-visible,.lumo-stats .dc-chart-detail select:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.lumo-stats-sections,.lumo-stats-grid{display:grid;min-width:0;gap:clamp(12px,2vw,24px)}
+.lumo-stats-grid--performance{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+.lumo-stats-grid--revenue{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr)}
+.lumo-stats .lumo-stats-card{min-width:0;padding:clamp(14px,2.1vw,26px);border-radius:16px;overflow-wrap:anywhere}
+.lumo-stats-card-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+.lumo-stats-card-heading h2{margin:0;font-size:clamp(1rem,1.8vw,1.2rem);font-weight:750;line-height:1.3}
+.lumo-stats-chart,.lumo-stats-chart>div{min-width:0}
+.lumo-stats .dc-chart-detail{display:grid;gap:6px;margin-top:8px;color:var(--text-muted);font-size:.88rem}
+.lumo-stats .dc-chart-detail select{min-width:0;width:100%;min-height:44px}
+.lumo-stats-metric{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;margin-bottom:5px}
+.lumo-stats-metric>:last-child{text-align:end;font-variant-numeric:tabular-nums}
+.lumo-stats-ranked{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:start;gap:4px 10px}
+.lumo-stats-ranked-amount{text-align:end;font-weight:800;font-variant-numeric:tabular-nums}
+.lumo-stats-months{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.lumo-stats-track{height:6px;border-radius:999px;background:var(--bg-main);overflow:hidden}
+.lumo-stats-track span{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.lumo-stats-track span.is-negative{background:var(--danger)}
+@media(max-width:1050px){
+  .lumo-stats-grid--performance,.lumo-stats-grid--revenue{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+  .lumo-stats-header{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  .lumo-stats-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr)}
+  .lumo-stats-actions select{grid-column:1/-1;width:100%}
+  .lumo-stats-ranked{grid-template-columns:32px minmax(0,1fr)}
+  .lumo-stats-ranked-amount{grid-column:2;text-align:start;display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+}
