@@ -1378,6 +1378,33 @@ suite('Commercial PostgreSQL integration',()=>{
  process.env.LUMO_BACKUP_ACTIVE_KEY_ID='missing';expect(archive.ready()).toBe(false);expect(()=>archive.seal(payload)).toThrow();
  }finally{for(const n of names){if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}}
  });
+ test('checkout families keep catalog references and sale stock completely independent',async()=>{
+  const ctrl=require('../controllers/productController');
+  app.post('/sku-rehearsal',protect,checkPermission('products.add'),ctrl.createProduct);
+  app.put('/sku-rehearsal/:id',protect,checkPermission('products.edit'),ctrl.updateProduct);
+  const A={nom:'Pavilion 3 Go Intel',prix:180,stock:4,devise:'USD',categorie:'Informatique',codeBarre:'000986310',
+    metadata:{posFamilyName:' HP  Pavilion 7 ',warranty:'fixture'},variantes:[]};
+  const B={...A,nom:'Pavilion 8 Go GTX 1650',prix:260,stock:1,codeBarre:'000986320',metadata:{posFamilyName:'HP Pavilion 7'}};
+  const first=await post('/sku-rehearsal',A),second=await post('/sku-rehearsal',B);
+  expect([first.status,second.status]).toEqual([201,201]);
+  const x=first.body.data,y=second.body.data;
+  expect(x.id).not.toBe(y.id);
+  expect(x.metadata).toEqual({posFamilyName:'HP Pavilion 7',warranty:'fixture'});
+  expect(y.codeBarre).toBe('000986320');
+  expect((await post('/sku-rehearsal',{...B,codeBarre:'000986330',metadata:{posFamilyName:77}})).status).toBe(400);
+  await post('/cash/open',{openingBalance:100000});
+  const saleA=await post('/sales',payload(x,1,180)), saleB=await post('/sales',payload(y,1,260));
+  expect([saleA.status,saleB.status]).toEqual([201,201]);
+  const afterA=await Product.findByPk(x.id),afterB=await Product.findByPk(y.id);
+  expect([Number(afterA.stock),Number(afterB.stock)]).toEqual([3,0]);
+  const rowB=await Sale.findByPk(saleB.body.data.id);
+  expect(Number(rowB.montantTotal)).toBe(260);
+  expect(rowB.articles[0]).toMatchObject({id:y.id,nom:B.nom});
+  expect((await post('/sales',payload(y,1,260))).status).toBe(409);
+  const unlinked=await put('/sku-rehearsal/'+x.id,{nom:A.nom,prix:A.prix,categorie:A.categorie,metadata:{posFamilyName:'',warranty:'fixture'}});
+  expect(unlinked.status).toBe(200);
+  expect(unlinked.body).toMatchObject({id:x.id,codeBarre:A.codeBarre,stock:3,metadata:{posFamilyName:'',warranty:'fixture'}});
+ });
  test('POS variant selection persists a catalog-verified snapshot and rejects a stale choice without stock change',async()=>{
   const owner=await User.create({nom:'Recette configuration',email:'variant-rehearsal@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'variant-flow'}],entreprise:{nom:'Recette configuration',devise:'CDF'},preferences:{exchangeRate:2500}});
   const auth='Bearer '+generateToken(owner.id,'variant-flow').accessToken;

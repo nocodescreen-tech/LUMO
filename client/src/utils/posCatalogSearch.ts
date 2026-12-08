@@ -1,3 +1,4 @@
+import {familyName} from './posFamilies';
 import { variantMode, variantRows, type VariantSource } from './productVariants';
 
 type SearchableProduct = VariantSource & { nom: string; categorie?: string; codeBarre?: string };
@@ -17,7 +18,7 @@ function tokenize(value: string) {
 
 export function indexPosCatalog<T extends SearchableProduct>(products: T[]): SearchEntry<T>[] {
   return products.map(product => {
-    const base = tokenize([product.nom, product.categorie].filter(Boolean).join(' '));
+    const base = tokenize([product.nom, product.categorie, familyName(product.metadata)].filter(Boolean).join(' '));
     const variants = variantRows(product);
     const tokensByVariant = variants.map(row => tokenize(row.nom + ' ' + row.valeur));
     const documents = variantMode(product) === 'options'

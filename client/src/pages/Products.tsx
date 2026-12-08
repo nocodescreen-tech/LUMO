@@ -1,3 +1,5 @@
+import PosFamilyField from '../components/common/PosFamilyField';
+import {familyName} from '../utils/posFamilies';
 import './inventory-commercial.css';
 import {variantMode} from '../utils/productVariants';
 import { PageSkeleton } from '../design-system/PageSkeleton';
@@ -670,6 +672,7 @@ const Products = () => {
     });
   };
 
+  const posFamilies = Array.from(new Set<string>(allProducts.map(product=>familyName(product.metadata)).filter(Boolean))).sort((a,b)=>a.localeCompare(b));
   const totalProducts = allProducts.length;
   const lowStockCount = allProducts.filter((p: any) => p.stock < (p.stockAlerte ?? 5)).length;
   const outOfStockCount = allProducts.filter((p: any) => p.stock <= 0).length;
@@ -932,6 +935,8 @@ const Products = () => {
                       {canDo('products.edit') && (
                         <button
                           onClick={() => { setSelectedProduct({ ...p, metadata: p.metadata || {} }); setShowEditModal(true); }}
+                          title={language==='en'?'Edit':'Modifier'}
+                          aria-label={language==='en'?'Edit':'Modifier'}
                           className="glass btn-hover"
                           style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                         >
@@ -1187,11 +1192,13 @@ const Products = () => {
             <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px', display: 'block', marginLeft: '4px' }}>Prix de Vente ({newProduct.devise})</label>
             <div style={{ position: 'relative' }}>
               <TrendingUp style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--success)', opacity: 0.5 }} size={18} />
-              <input type="number" required readOnly={calc.active} value={isNaN(newProduct.prixVente) ? '' : newProduct.prixVente} onChange={(e) => setNewProduct({ ...newProduct, prixVente: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--success)', fontSize: '0.95rem', fontWeight: '800', outline: 'none' }} />
+              <input type="number" required step="0.01" min="0" readOnly={calc.active} value={isNaN(newProduct.prixVente) ? '' : newProduct.prixVente} onChange={(e) => setNewProduct({ ...newProduct, prixVente: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--success)', fontSize: '0.95rem', fontWeight: '800', outline: 'none' }} />
             </div>
           </div>
 
           <div style={{ gridColumn: '1 / -1' }}>
+            <PosFamilyField value={typeof newProduct.metadata?.posFamilyName==='string'?newProduct.metadata.posFamilyName:''} options={posFamilies} language={language}
+              onChange={value=>setNewProduct({...newProduct,metadata:{...newProduct.metadata,posFamilyName:value}})} />
             <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px', display: 'block', marginLeft: '4px' }}>{t('variantsLabel')}</label>
             <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{variantMode(newProduct) === 'options' ? t('variantsHint')
                 : (language === 'en' ? 'One row per saved configuration. Put all of its specifications in the second field.' : 'Une ligne par configuration réelle. Indique toutes ses caractéristiques dans le second champ.')}</p>
@@ -1407,7 +1414,7 @@ const Products = () => {
               <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px', display: 'block', marginLeft: '4px' }}>Seuil d'Alerte</label>
               <div style={{ position: 'relative' }}>
                 <AlertTriangle style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--warning)', opacity: 0.5 }} size={18} />
-                <input type="number" required value={selectedProduct.stockAlerte} onChange={(e) => setSelectedProduct({ ...selectedProduct, stockAlerte: parseInt(e.target.value) })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1rem', fontWeight: '700', outline: 'none' }} />
+                <input type="number" required value={selectedProduct.stockAlerte ?? 5} onChange={(e) => setSelectedProduct({ ...selectedProduct, stockAlerte: parseInt(e.target.value) })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1rem', fontWeight: '700', outline: 'none' }} />
               </div>
             </div>
 
@@ -1415,7 +1422,7 @@ const Products = () => {
               <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px', display: 'block', marginLeft: '4px' }}>Prix d'Achat ({selectedProduct?.devise || currency})</label>
               <div style={{ position: 'relative' }}>
                 <TrendingDown style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--danger)', opacity: 0.5 }} size={18} />
-                <input type="number" required readOnly={calc.active} value={isNaN(selectedProduct.prixAchat) ? '' : selectedProduct.prixAchat} onChange={(e) => setSelectedProduct({ ...selectedProduct, prixAchat: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '700', outline: 'none' }} />
+                <input type="number" step="0.01" min="0" readOnly={calc.active} value={selectedProduct.prixAchat ?? ''} onChange={(e) => setSelectedProduct({ ...selectedProduct, prixAchat: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '700', outline: 'none' }} />
               </div>
             </div>
 
@@ -1423,12 +1430,14 @@ const Products = () => {
               <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px', display: 'block', marginLeft: '4px' }}>Prix de Vente ({selectedProduct?.devise || currency})</label>
               <div style={{ position: 'relative' }}>
                 <TrendingUp style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--success)', opacity: 0.5 }} size={18} />
-                <input type="number" required readOnly={calc.active} value={isNaN(selectedProduct.prix) ? '' : (selectedProduct.prix || '')} onChange={(e) => setSelectedProduct({ ...selectedProduct, prix: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--success)', fontSize: '0.95rem', fontWeight: '800', outline: 'none' }} />
+                <input type="number" required step="0.01" min="0" readOnly={calc.active} value={selectedProduct.prix ?? ''} onChange={(e) => setSelectedProduct({ ...selectedProduct, prix: parseFloat(e.target.value) || 0 })} style={{ width: '100%', padding: '14px 16px 14px 44px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', backgroundColor: calc.active ? 'rgba(0,0,0,0.05)' : 'var(--bg-main)', color: 'var(--success)', fontSize: '0.95rem', fontWeight: '800', outline: 'none' }} />
               </div>
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px', display: 'block', marginLeft: '4px' }}>{t('variantsLabel')}</label>
+              <PosFamilyField value={typeof selectedProduct.metadata?.posFamilyName==='string'?selectedProduct.metadata.posFamilyName:''} options={posFamilies} language={language}
+              onChange={value=>setSelectedProduct({...selectedProduct,metadata:{...selectedProduct.metadata,posFamilyName:value}})} />
+            <label style={{ fontSize: '0.75rem', fontWeight: '800', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px', display: 'block', marginLeft: '4px' }}>{t('variantsLabel')}</label>
               <p style={{ margin: '0 0 12px 4px', fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>{variantMode(selectedProduct) === 'options' ? t('variantsHint')
                 : (language === 'en' ? 'One row per saved configuration. Put all of its specifications in the second field.' : 'Une ligne par configuration réelle. Indique toutes ses caractéristiques dans le second champ.')}</p>
             <label style={{display:'grid', gap:5, marginBottom:12, fontSize:'.85rem', fontWeight:700}}>

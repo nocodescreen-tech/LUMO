@@ -1,4 +1,5 @@
 const { pick,fail }=require('../utils/transactionSafety');
+const {normalizePosFamily}=require('../utils/posFamilyMetadata');
 const inventory=require('../utils/inventoryService');
 const Product = require('../models/Product');
 const {sequelize}=require('../config/database');
@@ -71,6 +72,7 @@ exports.createProduct = async (req, res, next) => {
     if (typeof productData.metadata === 'string') {
       try { productData.metadata = JSON.parse(productData.metadata); } catch (e) { productData.metadata = {}; }
     }
+    if (Object.hasOwn(productData,'metadata')) productData.metadata = normalizePosFamily(productData.metadata);
     if (req.file) {
       productData.image = await uploadImage(req.file.buffer, 'products', req.file.mimetype);
     }
@@ -103,13 +105,14 @@ exports.updateProduct = async (req, res, next) => {
       updateData.prix = updateData.prixVente;
     }
     delete updateData.prixVente;
-    if (!updateData.codeBarre) updateData.codeBarre = null;
+    if (Object.hasOwn(updateData,'codeBarre')&&!updateData.codeBarre) updateData.codeBarre = null;
     if (typeof updateData.variantes === 'string') {
       try { updateData.variantes = JSON.parse(updateData.variantes); } catch (e) { updateData.variantes = []; }
     }
     if (typeof updateData.metadata === 'string') {
       try { updateData.metadata = JSON.parse(updateData.metadata); } catch (e) { updateData.metadata = {}; }
     }
+    if (Object.hasOwn(updateData,'metadata')) updateData.metadata = normalizePosFamily(updateData.metadata);
     if (req.file) {
       updateData.image = await uploadImage(req.file.buffer, 'products', req.file.mimetype);
     }
@@ -168,6 +171,7 @@ exports.createBulkProducts = async (req, res, next) => {
       }
       delete productData.prixVente;
       productData.devise = normalizeCurrency(productData.devise);
+      if (Object.hasOwn(productData,'metadata')) productData.metadata = normalizePosFamily(productData.metadata);
       return {
         ...productData,
         userId: tenantId,

@@ -58,3 +58,9 @@ Depuis la ligne, ouvrir **Modifier la configuration**. Les choix enregistrés en
 - Rejouer sur Android avec la caméra, puis avec un lecteur HID, en utilisant des codes fictifs. Annuler le scanner pendant une lecture et vérifier qu'aucune ligne tardive n'apparaît.
 - Dans Statistiques, à 2 500 CDF/USD, vérifier un montant de 8 125 CDF : l'écran et les deux impressions doivent le présenter comme 3,25 USD en affichage USD. Excel doit contenir un nombre utilisable dans une formule et non du texte, sous un en-tête USD. Revenir en CDF et vérifier que le nombre reste 8 125, pas 3,25.
 - Vérifier le nom de l'entreprise une seule fois dans chaque en-tête PDF et dans l'en-tête de chaque feuille. Les dates des statistiques sont en UTC. Les essais sur fichiers et navigateur ne remplacent pas un test avec une imprimante physique.
+
+### Références avec stock, prix et code-barres séparés
+
+Dans **Produits**, crée deux fiches : « HP Pavilion 7 · 3 Go Intel » (180 USD, 4 unités, code `000410`) et « HP Pavilion 7 · 8 Go GTX 1650 » (260 USD, 1 unité, code `000420`). Dans les deux fiches, saisis `HP Pavilion 7` dans **Famille en caisse (facultatif)**. La caisse affiche une carte commune, puis la liste des références, chacune avec son propre prix et son stock pour l'emplacement courant. Le scan exact ajoute la référence concernée sans imposer le sélecteur de famille ; si la fiche a aussi des options internes, celles-ci doivent toujours être choisies.
+
+Vends une unité 8 Go : le reçu doit distinguer la référence, cette fiche doit passer de 1 à 0 et l'autre doit rester à 4. Une seconde vente de la même référence doit être refusée. Effacer le nom de famille remet uniquement la fiche concernée en mode autonome ; cela ne déplace ni son stock, ni son prix, ni son code, ni ses ventes. Il n'y a ni migration de base ni conversion automatique des anciennes variantes.

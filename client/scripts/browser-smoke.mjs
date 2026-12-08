@@ -25,6 +25,12 @@ const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500
 let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false,statsScenario=false;
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
+let familyScenario=false,familyWrites=0;
+const familyRows=[
+ {id:41,nom:'Portable 3 Go Intel',categorie:'Informatique',codeBarre:'000410',devise:'CDF',prix:180000,stock:4,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
+ {id:42,nom:'Portable 8 Go NVIDIA GTX 1650',categorie:'Informatique',codeBarre:'000420',devise:'CDF',prix:290000,stock:1,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
+ {id:43,nom:'Portable 16 Go RTX',categorie:'Informatique',codeBarre:'000430',devise:'CDF',prix:340000,stock:0,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]}
+];
 const server=createServer(async(req,res)=>{
  try{
  const pathname=new URL(req.url,'http://127.0.0.1').pathname;
@@ -109,6 +115,15 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
+  if(familyScenario&&['admin','caissier'].includes(role)&&endpoint==='products'&&req.method==='GET')
+   return send(200,{success:true,data:{data:familyRows,branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(familyScenario&&role==='admin'&&endpoint==='products/42'&&req.method==='PUT'){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=Buffer.concat(chunks).toString();
+   if(!body.includes('"posFamilyName":"Pavilion Recette Édition"')||!body.includes('000420')||!body.includes('290000'))return send(400,{message:'Unexpected family update'});
+   familyWrites++;familyRows[1].metadata.posFamilyName='Pavilion Recette Édition';
+   return send(200,familyRows[1]);
+  }
   if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',codeBarre:'00077',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,metadata:{posVariantMode:'options'},variantes:[{nom:'Format',valeur:'Petit, Familial'},{nom:'Mouture',valeur:'Fine, Grosse'}]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
   if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
@@ -672,6 +687,40 @@ try{
  await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
  await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Fine') && [...document.querySelectorAll('[data-sonner-toast]')].some(el=>el.textContent.includes('Café de Matadi')&&el.textContent.includes('ajouté'))`));
  results.push({route:'/pos',width:412,checks:'exact leading-zero lookup, unknown code and unavailable stock do not add, configuration confirmed before success',synthetic:true});
+ familyScenario=true;
+ await call('Page.navigate',{url:origin+'/pos?family-fixture=1'});
+ await wait(()=>evaluate(`document.querySelectorAll('.pc-family-card').length===1 && document.querySelector('.pc-family-card')?.innerText.includes('3 références')`));
+ await evaluate(`document.querySelector('.lumo-pos-toolbar input[type=search]').focus()`);
+ await call('Input.insertText',{text:'8gb GTX 1650'});
+ await wait(()=>evaluate(`document.querySelectorAll('.pc-family-card').length===1`));
+ await evaluate(`document.querySelector('.pc-family-card').click()`);
+ await wait(()=>evaluate(`document.querySelectorAll('.pos-family-picker button').length===3`));
+ const badFamily=await evaluate(`(() => {
+  const pane=document.querySelector('.pos-family-picker'),rows=[...pane.querySelectorAll('button')];
+  if(!rows[0]?.innerText.includes('8 Go')||!rows[0]?.innerText.includes('290')||!rows[0]?.innerText.includes('1 en stock'))return 'Wrong preferred reference price or stock';
+  if(!rows.some(row=>row.innerText.includes('3 Go')&&row.innerText.includes('180')&&row.innerText.includes('4 en stock')))return 'Other reference disappeared';
+  if(!rows.some(row=>row.innerText.includes('16 Go')&&row.disabled&&row.innerText.includes('Épuisé')))return 'Unavailable SKU can be picked';
+  if(pane.getBoundingClientRect().right>innerWidth+1||document.documentElement.scrollWidth>innerWidth+2)return 'Family selector overflows';
+  return '';
+ })()`);
+ if(badFamily)throw Error(badFamily);
+ await evaluate(`document.querySelector('.pos-family-picker button').click()`);
+ await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('8 Go') && document.querySelector('[aria-label="Augmenter la quantité"]')?.disabled`));
+ await scanManual('000410');
+ await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('3 Go') && document.querySelector('#lumo-pos-cart')?.innerText.includes('8 Go') && !document.querySelector('.pos-family-picker')`));
+ if(await evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('16 Go')`))throw Error('Wrong family reference added');
+ results.push({route:'/pos',width:412,checks:'single family card, query match first, independent price/stock, out-of-stock blocked, exact barcode adds its own SKU',synthetic:true});
+ role='admin';
+ await call('Page.navigate',{url:origin+'/products?family-fixture=1'});
+ await wait(()=>evaluate(`!document.querySelector('.lumo-modal') && !![...document.querySelectorAll('tr,article.ic-card')].find(e=>e.textContent.includes('8 Go') && e.querySelector('button[title="Modifier"]'))`));
+ await evaluate(`[...document.querySelectorAll('tr,article.ic-card')].find(e=>e.textContent.includes('8 Go') && e.querySelector('button[title="Modifier"]')).querySelector('button[title="Modifier"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.ic-pos-family-field input')?.value==='Pavilion Recette'`));
+ await evaluate(`(()=>{const input=document.querySelector('.ic-pos-family-field input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Pavilion Recette Édition'); input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ await evaluate(`document.querySelector('.ic-pos-family-field input').form.requestSubmit()`);
+ await wait(()=>familyWrites===1);
+ await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
+ results.push({route:'/products',width:412,checks:'editing the family keeps SKU price and barcode in the product form request',synthetic:true});
+ familyScenario=false;
  role='admin';
  modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};
  await call('Page.navigate',{url:origin+'/'});

@@ -30,6 +30,8 @@ import api from '../api/axios';
 import { hasPendingSale, postFinancial } from '../api/financialOperation';
 import TicketPreview from '../components/common/TicketPreview';
 import ProductVariantPicker from '../components/common/ProductVariantPicker';
+import PosFamilyPicker from '../components/common/PosFamilyPicker';
+import {availableUnits,groupPosCatalog} from '../utils/posFamilies';
 import { variantRows } from '../utils/productVariants';
 import { indexPosCatalog, searchPosCatalog } from '../utils/posCatalogSearch';
 import { resolvePosBarcode } from '../utils/posBarcode';
@@ -106,6 +108,7 @@ const POS = () => {
     const [openingBalance, setOpeningBalance] = useState('0');
     // Variant state
     const [selectedProductForVariants, setSelectedProductForVariants] = useState<any>(null);
+    const [selectedFamilyKey,setSelectedFamilyKey]=useState<string | null>(null);
     const [editingCartId, setEditingCartId] = useState<string | null>(null);
     const editingLine = cart.find(item => item.cartId === editingCartId);
     const editingProduct = editingLine ? products.find(product => product.id === editingLine.id) : null;
@@ -128,7 +131,7 @@ const POS = () => {
         init();
     }, []);
 
-    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
+    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
     useEffect(()=>{void fetchProducts(warehouseId);return()=>{catalogRequest.current++}},[warehouseId,user?.id]);
     const [showClientModal, setShowClientModal] = useState(false);
     const [allClients, setAllClients] = useState<any[]>([]);
@@ -164,7 +167,7 @@ const POS = () => {
         // ── Hardware USB/HID Barcode Scanner Listener ────────────────────────────
         // USB HID scanners send keystrokes very fast (<30ms/char), terminated by Enter.
         // This distinguishes them from human typing (>100ms between keystrokes).
-        if (!enabledModules.includes('barcode') || editingCartId || selectedProductForVariants || showCameraModal || showCashModal || showClientModal || loading) return;
+        if (!enabledModules.includes('barcode') || editingCartId || selectedProductForVariants || selectedFamilyKey || showCameraModal || showCashModal || showClientModal || loading) return;
 
         let barcodeBuffer = '';
         let lastKeyTime = Date.now();
@@ -217,7 +220,7 @@ const POS = () => {
             window.removeEventListener('keydown', handleKeyDown);
             if (bufferTimer) clearTimeout(bufferTimer);
         };
-    }, [enabledModules, editingCartId, selectedProductForVariants, showCameraModal, showCashModal, showClientModal, loading]);
+    }, [enabledModules, editingCartId, selectedProductForVariants, selectedFamilyKey, showCameraModal, showCashModal, showClientModal, loading]);
 
     const checkCashSession = async (branch=cashBranchRef.current) => {
         const run=++cashRequest.current;
@@ -231,7 +234,7 @@ const POS = () => {
 
     const fetchProducts = async (location=warehouseId) => {
         const run=++catalogRequest.current;
-        setLoading(true);setCatalogError(false);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setCheckingSession(true);setShowCashModal(false);
+        setLoading(true);setSelectedFamilyKey(null);setCatalogError(false);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setCheckingSession(true);setShowCashModal(false);
         try {
             const list:any[]=[];let page=1,pages=1;let branch:number|null=null;let assigned:{actor:number;id:number|null;name:string|null}|null=null;
             do{
@@ -244,7 +247,7 @@ const POS = () => {
                 list.push(...rows);pages=Number(data.data.pagination?.pages||1);page++;
                 if(pages>200)throw new Error('Catalogue trop volumineux pour ce POS');
             }while(page<=pages);
-            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);setEditingCartId(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
+            if(run===catalogRequest.current){if(assigned){if(staffLocationRef.current&&staffLocationRef.current.id!==assigned.id){clearCart();setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);toast.error('Affectation modifiée : panier réinitialisé.');}staffLocationRef.current=assigned;setStaffLocation(assigned);}setProducts(list.map(p=>({...p,stock:Number(p.availableStock??p.unallocatedStock??p.stock)})));cashBranchRef.current=branch;setCashBranch(branch);void checkCashSession(branch);}
         }catch(e){if(run===catalogRequest.current){setProducts([]);setCatalogError(true);toast.error(t('errorLoadingProducts'));}}
         finally{if(run===catalogRequest.current)setLoading(false)}
     };
@@ -252,12 +255,15 @@ const POS = () => {
     const catalogIndex = React.useMemo(() => indexPosCatalog(products), [products]);
     const filteredProducts = React.useMemo(() => searchPosCatalog(catalogIndex, searchTerm), [catalogIndex, searchTerm]);
 
+    const catalogCards = React.useMemo(() => groupPosCatalog(products,filteredProducts),[products,filteredProducts]);
+    const activeFamily = catalogCards.find(card=>card.kind==='family' && card.key===selectedFamilyKey);
+    const productsById = React.useMemo(()=>new Map<number,any>(products.map(product=>[product.id,product])),[products]);
+    const remainingFor = (product: any) => availableUnits(product,cart);
     const insufficientStock = () => toast.error(language === 'en' ? 'Insufficient available stock' : 'Stock disponible insuffisant');
 
     const handleProductClick = (product: any): 'added' | 'configuration' | 'blocked' => {
         if (editingCartId || selectedProductForVariants || loading || catalogError) return 'blocked';
-        const quantity = useCartStore.getState().cart.filter(item => item.id === product.id).reduce((sum,item) => sum + item.quantite,0);
-        if (!Number.isFinite(Number(product.stock)) || Number(product.stock) <= quantity) {
+        if (availableUnits(product,useCartStore.getState().cart) <= 0) {
             insufficientStock();
             return 'blocked';
         }
@@ -308,7 +314,7 @@ const POS = () => {
         };
 
     const displayPrice = (product: any) => {
-        const rawPrice = product.prixVente || product.prix || 0;
+        const rawPrice = product.prixVente ?? product.prix ?? 0;
         const productDevise = product.devise || currency;
         const rate = liveRate;
         if (productDevise === currency) {
@@ -321,7 +327,7 @@ const POS = () => {
     };
 
     const displayOriginalPrice = (product: any) => {
-        const rawPrice = product.prixVente || product.prix || 0;
+        const rawPrice = product.prixVente ?? product.prix ?? 0;
         const productDevise = product.devise || currency;
         if (productDevise === currency) return null;
         return `${Number(rawPrice).toLocaleString()} ${productDevise}`;
@@ -527,8 +533,20 @@ const POS = () => {
                         description={['Vérifiez le catalogue, le stock et l’emplacement de vente.','Check the catalogue, stock and sale location.']}
                         action={user?.role==='admin'||user?.permissions?.includes('products')?{to:'/products',label:['Voir les produits','View products']}:undefined}/>
                       :<div className="lumo-pos-empty"><Package size={32}/><p>{language==='fr'?'Aucun résultat pour cette recherche':'No matching items'}</p></div>)}
-                    {filteredProducts.map((product) => (
-                        <motion.button
+                    {catalogCards.map((card) => {
+                        if(card.kind==='family'){
+                            const visual=card.products.find(product=>product.image)?.image;
+                            const count=card.products.length;
+                            return <motion.button key={card.key} type="button" className="premium-card lumo-pos-product pc-family-card"
+                                onClick={()=>setSelectedFamilyKey(card.key)} whileTap={{scale:0.98}}>
+                                <span className="pc-product-visual">{visual?<img src={visual} alt="" loading="lazy" decoding="async"/>:<Layers size={34} aria-hidden="true"/>}</span>
+                                <span className="pc-product-name">{card.name}</span>
+                                <span className="pc-family-caption">{count} {language==='en'?'references':'références'}</span>
+                                <span className="pc-family-action">{language==='en'?'View prices and stock':'Voir les prix et stocks'}<ChevronRight size={16} aria-hidden="true" /></span>
+                            </motion.button>;
+                        }
+                        const {product}=card;
+                        return <motion.button
                             type="button"
                             key={product.id}
                             whileHover={{ y: -1 }}
@@ -566,8 +584,8 @@ const POS = () => {
                             {product.stock <= 5 && (
                                 <div style={{ position: 'absolute', top: '24px', right: '24px', backgroundColor: 'var(--danger)', color: 'white', padding: '4px 8px', borderRadius: '8px', fontSize: '0.7rem', fontWeight: 800 }}>{language==='fr'?'Stock faible':'Low stock'}</div>
                             )}
-                        </motion.button>
-                    ))}
+                        </motion.button>;
+                    })}
                 </div>
                 <button type="button" className="lumo-pos-cart-jump btn-premium primary" onClick={()=>document.getElementById('lumo-pos-cart')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}><ShoppingCart size={18}/>{language==='fr'?'Voir le panier':'View cart'} <span className="pc-cart-count" key={cart.reduce((n,item)=>n+item.quantite,0)}>{cart.reduce((n,item)=>n+item.quantite,0)}</span> · {getSaleTotal().toLocaleString()} {saleCurrency}</button>
             </div>
@@ -644,7 +662,14 @@ const POS = () => {
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--bg-main)', padding: '6px', borderRadius: '14px', border: '1px solid var(--border)' }}>
                                         <button onClick={() => updateQuantity(item.cartId, Math.max(1, item.quantite - 1))} style={{ border: 'none', background: 'none', color: 'var(--text-main)', cursor: 'pointer' }}><Minus size={16} /></button>
                                         <span style={{ fontWeight: 800, minWidth: '24px', textAlign: 'center' }}>{item.quantite}</span>
-                                        <button onClick={() => updateQuantity(item.cartId, item.quantite + 1)} style={{ border: 'none', background: 'none', color: 'var(--text-main)', cursor: 'pointer' }}><Plus size={16} /></button>
+                                        <button type="button" aria-label={language==='en'?'Increase quantity':'Augmenter la quantité'}
+                                            disabled={!productsById.has(item.id)||remainingFor(productsById.get(item.id))<=0}
+                                            onClick={() => {
+                                                const latest=useCartStore.getState().cart;
+                                                const line=latest.find(row=>row.cartId===item.cartId);
+                                                const product=productsById.get(item.id);
+                                                if(line&&product&&availableUnits(product,latest)>0)updateQuantity(line.cartId,line.quantite+1);
+                                            }} style={{ border: 'none', background: 'none', color: 'var(--text-main)', cursor: 'pointer' }}><Plus size={16} /></button>
                                     </div>
                                     <button onClick={() => removeFromCart(item.cartId)} style={{ border: 'none', background: 'none', color: 'var(--danger)', opacity: 0.5, cursor: 'pointer' }}><X size={20} /></button>
                                 </motion.div>
@@ -744,6 +769,14 @@ const POS = () => {
 
             </div>
 
+            {activeFamily?.kind==='family' && <PosFamilyPicker name={activeFamily.name} language={language}
+                products={[...activeFamily.matches,...activeFamily.products.filter(product=>!activeFamily.matches.includes(product))]}
+                price={displayPrice} remaining={remainingFor} onClose={()=>setSelectedFamilyKey(null)}
+                onPick={product=>{
+                    setSelectedFamilyKey(null);
+                    if(handleProductClick(product)==='added')toast.success(t('posProductAdded').replace('{name}',product.nom));
+                }}
+            />}
             {selectedProductForVariants && <ProductVariantPicker
                 key={selectedProductForVariants.id}
                 product={selectedProductForVariants}
