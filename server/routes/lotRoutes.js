@@ -5,11 +5,25 @@ const {sequelize}=require('../config/database');
 const {sendResponse}=require('../utils/response');
 const {invalidateCache}=require('../utils/cache');
 const lots=require('../utils/lotService');
+const {expiryWindow,EXPIRY_NOTICE_DAYS}=require('../utils/expiryWindow');
 const pageOf=q=>({page:Math.max(1,Math.min(100000,parseInt(q.page)||1)),limit:Math.max(1,Math.min(100,parseInt(q.limit)||25))});
-router.get('/',async(req,res,next)=>{try{const {page,limit}=pageOf(req.query),where={userId:req.user.tenantId};if(req.query.expiry==='expired')where.expiresOn={[Op.lt]:lots.today()};if(req.query.expiry==='soon'){const d=new Date(lots.today()+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+30);where.expiresOn={[Op.between]:[lots.today(),d.toISOString().slice(0,10)]};}if(req.query.expiry)where.quantity={[Op.gt]:0};
+router.get('/',async(req,res,next)=>{try{
+ const {page,limit}=pageOf(req.query),where={userId:req.user.tenantId};
+ const {today,tomorrow,limit:deadline}=expiryWindow(lots.today());
+ const filter=req.query.expiry;
+ if(['expired','today','near','soon'].includes(filter)){
+  if(filter==='expired')where.expiresOn={[Op.lt]:today};
+  if(filter==='today')where.expiresOn=today;
+  if(filter==='near'||filter==='soon')where.expiresOn={[Op.between]:[filter==='near'?tomorrow:today,deadline]};
+  where.quantity={[Op.gt]:0};
+  // Same scope as the alert: active products of the same tenant, never deleted catalogue items.
+  where.productId={[Op.in]:sequelize.literal('(SELECT p.id FROM "Products" p WHERE p."userId"="InventoryLot"."userId" AND p."deletedAt" IS NULL)')};
+ }
  if(typeof req.query.q==='string'&&req.query.q.trim())where.code={[Op.iLike]:'%'+req.query.q.trim().slice(0,80)+'%'};
  const r=await InventoryLot.findAndCountAll({where,order:[[sequelize.literal('"expiresOn" ASC NULLS LAST')],['createdAt','ASC'],['id','ASC']],limit,offset:(page-1)*limit});
- const products=await Product.findAll({where:{userId:req.user.tenantId,id:r.rows.map(x=>x.productId)},attributes:['id','nom']});return sendResponse(res,200,{rows:r.rows.map(x=>({...x.toJSON(),productName:products.find(p=>p.id===x.productId)?.nom})),total:r.count,page,limit,today:lots.today()},'Lots');
+ const products=await Product.findAll({where:{userId:req.user.tenantId,id:r.rows.map(x=>x.productId)},attributes:['id','nom']});
+ const names=new Map(products.map(p=>[p.id,p.nom]));
+ return sendResponse(res,200,{rows:r.rows.map(x=>({...x.toJSON(),productName:names.get(x.productId)})),total:r.count,page,limit,today,expiryUntil:deadline,noticeDays:EXPIRY_NOTICE_DAYS},'Lots');
 }catch(e){next(e)}});
 router.get('/movements',async(req,res,next)=>{try{const {page,limit}=pageOf(req.query),where={userId:req.user.tenantId};if(req.query.lotId)where.lotId=Number(req.query.lotId);const r=await LotMovement.findAndCountAll({where,order:[['id','DESC']],limit,offset:(page-1)*limit});return sendResponse(res,200,{rows:r.rows,total:r.count,page,limit},'Traçabilité');}catch(e){next(e)}});
 router.get('/reorder',async(req,res,next)=>{try{const {page,limit}=pageOf(req.query),uid=req.user.tenantId;

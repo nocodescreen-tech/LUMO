@@ -3,6 +3,7 @@ const {sequelize}=require('../config/database');
 const {Op}=require('sequelize');
 const {fail,currency}=require('./transactionSafety');
 const {today}=require('./lotService');
+const {expiryWindow,EXPIRY_NOTICE_DAYS}=require('./expiryWindow');
 const budget=require('./budgetService');
 const workspaceModules=require('./workspaceModules');
 const moduleFor={EXPENSE_QUEUE:'expenseApprovals',PERSONAL_EXPENSE:'expenseApprovals',BUDGET:'budgets',RECEIVABLE:'receivables',LEAVE_QUEUE:'leave',PERSONAL_LEAVE:'leave'};
@@ -11,7 +12,6 @@ const owner=u=>u.role==='admin'&&!u.parentId;
 const has=(u,p)=>Array.isArray(u.permissions)&&u.permissions.includes(p);
 function categories(u){if(owner(u))return ['STOCK','EXPENSE_QUEUE','BUDGET','RECEIVABLE','LEAVE_QUEUE','EXPIRY','ACCESS'];if(!u.parentId)return [];return [...(has(u,'expenses.review')?['EXPENSE_QUEUE']:[]),...(has(u,'expenses.request')?['PERSONAL_EXPENSE']:[]),'PERSONAL_LEAVE'];}
 function visibility(u){return {userId:u.id,archivedAt:null,[Op.or]:[{category:null},{category:{[Op.in]:categories(u)}}]};}
-const dayPlus=(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10);
 const emit=id=>{try{global.io?.to('user_'+id).emit('notification',{refresh:true})}catch(_){}};
 async function expiryDrafts(userId,uid,date,transaction){
  const drafts=[];
@@ -28,11 +28,11 @@ async function expiryDrafts(userId,uid,date,transaction){
        row_number() OVER(PARTITION BY stage ORDER BY expiry,id) AS position FROM candidates
     )
     SELECT product,code,expiry,stage,total FROM ranked WHERE position<=3 ORDER BY stage,position
-   `,{replacements:{uid,date,limit:dayPlus(date,30)},transaction});
+   `,{replacements:{uid,date,limit:expiryWindow(date).limit},transaction});
    const stages={
     expired:['Lots périmés','date dépassée','ERROR'],
     today:['Lots qui expirent aujourd’hui','date limite aujourd’hui','ERROR'],
-    near:['Lots proches de la péremption','date limite dans les 30 jours','WARNING'],
+    near:['Lots proches de la péremption','date limite dans les '+EXPIRY_NOTICE_DAYS+' jours','WARNING'],
    };
    for(const [stage,[title,detail,priority]] of Object.entries(stages)){
     const sample=lots.filter(l=>l.stage===stage);
@@ -42,7 +42,7 @@ async function expiryDrafts(userId,uid,date,transaction){
     const rest=count-sample.length;
     drafts.push({userId,category:'EXPIRY',dedupeKey:'EXPIRY:'+date+':'+stage,titre:title,contenu:
       count+' lot(s) avec du stock restant, '+detail+' : '+names.join(' ; ')+(rest>0?' ; + '+rest+' autre(s)':'')+'.',
-      type:priority,targetPath:'/inventory?tab=lots',lu:false});
+      type:priority,targetPath:'/inventory?tab=lots&expiry='+stage,lu:false});
    }
  return drafts;
 }
@@ -94,7 +94,7 @@ async function scan(userId,{force=false}={}){
   }
   if(available.has('RECEIVABLE')){const n=await Receivable.count({where:{userId:uid,balance:{[Op.gt]:0},dueOn:{[Op.lt]:date}},transaction:t});daily('RECEIVABLE',n,'Créances clients échues',n+' créance(s) non réglée(s) dont la date limite est passée.','WARNING','/receivables');}
   if(available.has('LEAVE_QUEUE')){const n=await LeaveRequest.count({where:{userId:uid,status:'PENDING'},transaction:t});daily('LEAVE_QUEUE',n,'Demandes de congé en attente',n+' demande(s) de congé à examiner.','INFO','/leave');}
-  if(available.has('EXPIRY'))items.push(...await expiryDrafts(userId,uid,date,t));
+  if(available.has('EXPIRY')&&u.isVerified&&u.isAdminValidated)items.push(...await expiryDrafts(userId,uid,date,t));
   if(available.has('ACCESS')){const [r]=await sequelize.query(`SELECT count(*)::integer AS n FROM "AccessRevisions" WHERE "userId"=:uid AND kind='UPDATE' AND ("createdAt" AT TIME ZONE 'Africa/Kinshasa')::date=CAST(:date AS date)`,{replacements:{uid,date},transaction:t});daily('ACCESS',r[0].n,'Droits d’accès modifiés',r[0].n+' modification(s) administrative(s) aujourd’hui. Consultez le journal des accès.','INFO','/access-governance');}
   for(const [category,table,eventTable,staffCol,path] of [['PERSONAL_EXPENSE','ExpenseRequests','ExpenseRequestEvents','requesterId','/expense-approvals'],['PERSONAL_LEAVE','LeaveRequests','LeaveEvents','staffId','/leave']]){
    if(!available.has(category))continue;

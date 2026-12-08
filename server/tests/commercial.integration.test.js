@@ -910,10 +910,38 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(notices).toHaveLength(3);
   expect(notices.map(x=>x.contenu).join(' ')).toContain('Jus de gingembre');
   expect(notices.map(x=>x.contenu).join(' ')).not.toMatch(/JUS-EMPTY|JUS-FAR|JUS-UNKNOWN|OTHER-BUSINESS/);
-  expect(notices.find(x=>x.contenu.includes('JUS-TODAY'))).toMatchObject({type:'ERROR',titre:'Lots qui expirent aujourd’hui',targetPath:'/inventory?tab=lots'});
+  expect(notices.find(x=>x.contenu.includes('JUS-TODAY'))).toMatchObject({type:'ERROR',titre:'Lots qui expirent aujourd’hui',targetPath:'/inventory?tab=lots&expiry=today'});
   expect(notices.find(x=>x.contenu.includes('JUS-NEAR'))?.type).toBe('WARNING');
   await service.preferences(account.id,['EXPIRY']);
   expect(await service.scanExpiry(account.id,{date:'2099-06-11'})).toEqual({created:0});
+ });
+ test('expiry cron links to three exact live lot filters with stock and tenant isolation',async()=>{
+  const {InventoryLot,Notification}=require('../models'),lotService=require('../utils/lotService');
+  const {expiryWindow}=require('../utils/expiryWindow');
+  const cron=require('../cron/notificationCron');
+  const today=lotService.today(),{tomorrow,limit}=expiryWindow(today);
+  const offset=(date,n)=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
+  const owner=await User.create({nom:'Expiry route owner',email:'expiry-route-fixture@example.invalid',motDePasse:'TestOnlyPassword123!',
+   role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'expiry-route'}],entreprise:{nom:'Expiry test',devise:'CDF'}});
+  const product=await Product.create({nom:'Stock fictif',prix:500,stock:9,userId:owner.id});
+  const removed=await Product.create({nom:'Produit archivé',prix:500,stock:1,userId:owner.id});
+  await InventoryLot.bulkCreate([
+   ['PASSE',offset(today,-1),1,product.id],['CE-JOUR',today,1,product.id],['DEMAIN',tomorrow,1,product.id],['LIMITE-30',limit,1,product.id],
+   ['HORS-DELAI',offset(limit,1),1,product.id],['VIDE',today,0,product.id],['ARCHIVE',today,1,removed.id],['INCONNU',null,1,product.id],
+  ].map(([code,expiresOn,quantity,productId])=>({code,expiresOn,quantity,productId,userId:owner.id,locationKey:0})));
+  await removed.destroy();
+  await InventoryLot.create({code:'AUTRE-ENTREPRISE',expiresOn:today,quantity:1,userId:b.id,productId:pb.id,locationKey:0});
+  await cron.run('expiry');
+  await cron.run('expiry');
+  const notices=await Notification.findAll({where:{userId:owner.id,category:'EXPIRY'}});
+  expect(notices.map(n=>n.targetPath).sort()).toEqual(['expired','near','today'].map(stage=>'/inventory?tab=lots&expiry='+stage));
+  const token=generateToken(owner.id,'expiry-route').accessToken;
+  const read=stage=>request(app).get('/inventory/lots').query({expiry:stage}).set('Authorization','Bearer '+token);
+  for(const [stage,expected] of [['expired',['PASSE']],['today',['CE-JOUR']],['near',['DEMAIN','LIMITE-30']],['soon',['CE-JOUR','DEMAIN','LIMITE-30']]]){
+   const response=await read(stage);expect(response.status).toBe(200);
+   expect(response.body.data).toMatchObject({today,expiryUntil:limit,total:expected.length});
+   expect(response.body.data.rows.map(row=>row.code)).toEqual(expected);
+  }
  });
  test('CRM assignment, versioning and financial targets use tenant-scoped journal data',async()=>{
  const {Opportunity,OpportunityEvent,SalesTarget}=require('../models'),url='/workspace/crm';

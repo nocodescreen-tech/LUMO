@@ -25,7 +25,7 @@ const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500
 let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false,statsScenario=false;
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
-let familyScenario=false,familyWrites=0;
+let familyScenario=false,familyWrites=0,expiryScenario=false,expiryMarkRead=0;
 const familyRows=[
  {id:41,nom:'Portable 3 Go Intel',categorie:'Informatique',codeBarre:'000410',devise:'CDF',prix:180000,stock:4,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
  {id:42,nom:'Portable 8 Go NVIDIA GTX 1650',categorie:'Informatique',codeBarre:'000420',devise:'CDF',prix:290000,stock:1,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
@@ -82,6 +82,19 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/test'&&role==='admin'&&req.method==='POST'){
    const created=!notificationTest;notificationTest=true;
    return send(200,{data:{created,available:true}});
+  }
+  if(expiryScenario&&role==='admin'){
+   if(endpoint==='notifications/center')return send(200,{data:{rows:[{id:9001,titre:'Lots qui expirent aujourd’hui',contenu:'Le lot EXPIRE-MAINTENANT a une unité restante.',category:'EXPIRY',type:'ERROR',lu:false,targetPath:'/inventory?tab=lots&expiry=today',createdAt:'2026-12-08T12:00:00Z'}],total:1,unread:1}});
+   if(endpoint==='notifications/9001/read'&&req.method==='PUT'){expiryMarkRead++;return send(200,{data:{updated:1}});}
+   if(endpoint==='workspace/context')return send(200,{data:{organization:{id:1,name:'Synthétique'}}});
+   if(endpoint==='workspace/branches'||endpoint==='workspace/warehouses')return send(200,{data:[]});
+   if(endpoint==='inventory/lots'){
+    const filter=new URL(req.url,'http://127.0.0.1').searchParams.get('expiry');
+    const rows=filter==='near'?[{id:901,productId:1,productName:'Lait fictif',code:'EXPIRE-BIENTÔT',locationKey:0,quantity:3,expiresOn:'2026-12-11'}]:
+     [{id:900,productId:1,productName:'Lait fictif',code:'EXPIRE-MAINTENANT',locationKey:0,quantity:1,expiresOn:'2026-12-08'}];
+    if(!['near','today'].includes(filter))return send(400,{message:'Unexpected filter'});
+    return send(200,{data:{rows,total:1,page:1,today:'2026-12-08',expiryUntil:'2027-01-07',noticeDays:30}});
+   }
   }
   if(endpoint==='notifications/center'&&role==='admin'){
    const rows=notificationTest?[{id:2001,titre:'Notification de test',contenu:'Essai interne',type:'INFO',lu:false,createdAt:'2026-12-08T12:00:00Z'}]:[];
@@ -729,6 +742,18 @@ try{
  await wait(()=>evaluate(`document.querySelector('.lumo-ai-access-copy')?.textContent.includes('module Assistant IA est désactivé') &&
    document.querySelector('.lumo-ai-access-copy a')?.getAttribute('href')==='/settings#modules'`));
  results.push({route:'/',width:412,checks:'assistant bubble is visible with module disabled and links to activation; no provider call'});
+ expiryScenario=true;
+ await call('Page.navigate',{url:origin+'/notifications?expiry-fixture=1'});
+ await wait(()=>evaluate(`document.body.innerText.includes('Le lot EXPIRE-MAINTENANT')`));
+ if(!await clickText('Voir les lots concernés'))throw Error('Expiry link not available');
+ await wait(()=>evaluate(`location.pathname==='/inventory' && new URLSearchParams(location.search).get('expiry')==='today' &&
+  document.querySelector('[aria-label="Péremption"]')?.value==='today' && !!document.querySelector('.lot-expiry-status') && document.body.innerText.includes('EXPIRE-MAINTENANT')`));
+ if(expiryMarkRead!==1||!await evaluate(`document.querySelector('.lot-expiry-status')?.innerText.includes('Expire aujourd’hui')`))throw Error('Notification did not open the today filter');
+ await evaluate(`(()=>{const select=document.querySelector('[aria-label="Péremption"]');select.value='near';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`new URLSearchParams(location.search).get('expiry')==='near' && document.body.innerText.includes('EXPIRE-BIENTÔT') && !document.body.innerText.includes('EXPIRE-MAINTENANT')`));
+ if(await evaluate('document.documentElement.scrollWidth>innerWidth+2'))throw Error('Filtered inventory overflows the mobile page');
+ results.push({route:'/inventory?tab=lots&expiry=today',width:412,checks:'notification marks read and selects the lots due today; near-expiry filter updates the URL and list',synthetic:true});
+ expiryScenario=false;
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{
