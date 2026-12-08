@@ -1318,6 +1318,59 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(await request(app).get('/finance/journal?reference='+reversed.id).set('Authorization','Bearer '+ta)
     .then(r=>r.body.data.rows.some(row=>row.userId===owner.id))).toBe(false);
  });
+ test('late cash refund uses the live till, historical journal, owner confirmation and once-only stock return',async()=>{
+  const {Activite}=require('../models');
+  async function account(email,role,parentId,sessionId,permissions=[]){
+   const row=await User.create({nom:'Refund fixture',email,motDePasse:'TestOnlyPassword123!',role,parentId,permissions,
+    isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}],entreprise:{nom:'Remboursement démo',devise:'CDF'},preferences:{exchangeRate:2500}});
+   return {row,auth:'Bearer '+generateToken(row.id,sessionId).accessToken};
+  }
+  const owner=await account('refund-closed-owner@example.com','admin',null,'refund-closed-owner');
+  const staff=await account('refund-closed-staff@example.com','caissier',owner.row.id,'refund-closed-staff',['sales.refund']);
+  const send=(path,body,auth=owner.auth)=>request(app).post(path).set('Authorization',auth).send(body);
+  const item=await Product.create({nom:'Remboursement démo',prix:10,prixAchat:4,devise:'USD',stock:2,userId:owner.row.id});
+  const initial=await send('/cash/open',{openingBalance:100000});
+  expect(initial.status).toBe(201);
+  const origin=initial.body.data.id;
+  const sold=await send('/sales',payload(item,1,10,{operationId:'closed-refund-sale-01'}));
+  expect(sold.status).toBe(201);
+  const saleId=sold.body.data.id,path='/sales/'+saleId+'/refund';
+  expect((await send('/cash/close',{sessionId:origin,closingBalance:125000})).status).toBe(200);
+  const fixed=(await CashSession.findByPk(origin)).toJSON();
+  await owner.row.update({preferences:{exchangeRate:2600}});
+  const input={confirmLateRefund:true,reason:'Retour client et espèces remises',operationId:'closed-refund-run-01'};
+  expect((await send(path,input)).status).toBe(409); // No till is open.
+  const branch=await send('/workspace/branches',{name:'Autre caisse de recette',code:'REFUND-OTHER'});
+  expect(branch.status).toBe(201);
+  const wrongBranch=await send('/cash/open',{openingBalance:70000,branchKey:branch.body.data.id});
+  expect(wrongBranch.status).toBe(201);
+  expect((await send(path,input)).status).toBe(409);
+  expect(Number((await CashSession.findByPk(wrongBranch.body.data.id)).expectedBalance)).toBe(70000);
+
+  const small=await send('/cash/open',{openingBalance:1000});
+  expect(small.status).toBe(201);expect((await send(path,input)).status).toBe(409); // Not enough cash.
+  expect((await send('/cash/close',{sessionId:small.body.data.id,closingBalance:1000})).status).toBe(200);
+  const current=await send('/cash/open',{openingBalance:60000});
+  expect(current.status).toBe(201);
+  expect((await send(path,{})).status).toBe(409);
+  expect((await send(path,{...input,reason:'  '})).status).toBe(400);
+  expect((await send(path,input,staff.auth)).status).toBe(403);
+  expect(Number((await item.reload()).stock)).toBe(1);
+  const replies=await Promise.all([send(path,input),send(path,input)]);
+  expect(replies.map(r=>r.status)).toEqual([200,200]);
+  expect((await send(path,{...input,reason:'Motif différent'})).status).toBe(409);
+  expect((await send(path,{...input,operationId:'closed-refund-run-02'})).status).toBe(409);
+  expect(Number((await item.reload()).stock)).toBe(2);
+  const opened=await CashSession.findByPk(current.body.data.id);
+  expect(opened.toJSON()).toMatchObject({totalSales:'0.00',totalExpenses:'25000.00',expectedBalance:'35000.00'});
+  expect((await CashSession.findByPk(origin)).toJSON()).toEqual(fixed);
+  const journal=await JournalEntry.findAll({where:{userId:owner.row.id,event:'REFUND_SALE',reference:String(saleId)}});
+  expect(journal).toHaveLength(1);expect(journal[0].toJSON()).toMatchObject({amount:'25000.00',currency:'CDF',cashSessionId:opened.id,debitAccount:'REVENUE',creditAccount:'CASH'});
+  expect(await Activite.count({where:{shopId:owner.row.id,type:'REMBOURSEMENT'}})).toBe(1);
+  const audit=await Activite.findOne({where:{shopId:owner.row.id,type:'REMBOURSEMENT'}});
+  expect(audit.description).toContain('caisse #'+origin+' → caisse #'+opened.id+' · '+input.reason);
+  expect((await send('/cash/close',{sessionId:opened.id,closingBalance:35000})).status).toBe(200);
+ });
  test('revoked session denied',async()=>{
   const token=generateToken(b.id,'revoked').accessToken;
   const res=await request(app).get('/cash/current').set('Authorization','Bearer '+token);

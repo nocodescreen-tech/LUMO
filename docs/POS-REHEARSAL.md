@@ -31,4 +31,10 @@ Utiliser un espace fictif dédié, avec comptabilité CDF et un taux de 2 500 CD
 | Rembourser la vente USD tant que sa caisse est ouverte | 3 | 85 000 CDF |
 | Compter et clôturer à 85 000 CDF | 3 | Aucun écart |
 
-Vérifier ensuite : une vente non remboursée pour 25 000 CDF, un coût de vente net de 10 000 CDF, et un résultat de 15 000 CDF pour ce scénario sans autres mouvements. Les flux de caisse sont nets de −15 000 CDF, ce qui rapproche le fonds d’ouverture du solde compté. Le test vérifie aussi l’absence de doublon en rejouant l’opération et refuse un second remboursement. Un remboursement après clôture est actuellement bloqué et doit passer par un rapprochement séparé ; ne pas le présenter comme pris en charge.
+Vérifier ensuite : une vente non remboursée pour 25 000 CDF, un coût de vente net de 10 000 CDF, et un résultat de 15 000 CDF pour ce scénario sans autres mouvements. Les flux de caisse sont nets de −15 000 CDF, ce qui rapproche le fonds d’ouverture du solde compté. Le test vérifie aussi l’absence de doublon en rejouant l’opération et refuse un second remboursement. Un remboursement après clôture est bloqué s’il n’y a pas de nouvelle caisse ouverte dans la même succursale.
+
+### Remboursement d’une vente provenant d’une caisse déjà clôturée
+
+Le propriétaire peut enregistrer un **remboursement intégral en espèces** depuis l’historique des ventes, avec un motif. LUMO ne remet pas l’argent : il enregistre l’opération, l’écriture inverse et la remise en stock. Le montant comptable reprend la vente d’origine, même si le taux courant a changé. La caisse de vente clôturée n’est pas modifiée. La sortie est enregistrée dans une caisse ouverte de la même succursale et de même devise comptable ; sans caisse ou sans fonds suffisants, l’opération est refusée. Le remboursement des ventes à crédit reste hors de ce circuit.
+
+Recette : fermer une caisse à 125 000 CDF après une vente de 10 USD au taux 2 500, ouvrir une autre caisse de la même succursale à 60 000 CDF, changer le taux courant à 2 600 et enregistrer le retour. Vérifier : caisse d’origine à 125 000 CDF, nouvelle caisse à 35 000 CDF, un seul retour en stock et une seule sortie de 25 000 CDF. Rejouer la demande avec la même référence d’opération ne modifie ni le stock ni la caisse.

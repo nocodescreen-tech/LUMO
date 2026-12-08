@@ -91,3 +91,8 @@
 .lumo-module-option[data-enabled="true"] .lumo-module-icon{background:var(--primary-glow);color:var(--primary)}
 .lumo-module-option[data-enabled="false"] .lumo-module-icon{background:var(--bg-main);color:var(--text-muted)}
 @media(max-width:530px){.lumo-module-family{padding:8px}.lumo-module-option{padding:9px;gap:8px}.lumo-module-icon{width:29px;height:29px}}
+
+.sale-refund-form{display:grid;gap:12px}
+.sale-refund-form p{margin:0;color:var(--text-muted);line-height:1.5}
+.sale-refund-form [role=alert]{color:var(--danger)}
+.sale-refund-form button{min-height:44px}

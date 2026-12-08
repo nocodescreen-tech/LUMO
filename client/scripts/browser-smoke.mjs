@@ -20,6 +20,8 @@ let sessionFixture=[
  {id:'a'.repeat(64),current:true,device:'Android',browser:'Chrome',createdAt:'2026-12-08T12:00:00Z'},
  {id:'b'.repeat(64),current:false,device:'Windows',browser:'Firefox',createdAt:'2026-12-08T09:00:00Z'},
 ];
+let refundWrites=0;
+const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T12:00:00Z',articles:[{nom:'Article de recette',prixUnitaire:10,quantite:1}]};
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
@@ -78,6 +80,14 @@ const server=createServer(async(req,res)=>{
    return send(200,{data:{rows,total:rows.length,unread:rows.length}});
   }
   if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
+  if(endpoint==='sales'&&role==='admin'&&req.method==='GET')return send(200,{success:true,data:{data:[historicalRefundSale]}});
+  if(endpoint==='sales/7701/refund'&&role==='admin'&&req.method==='POST'){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=JSON.parse(Buffer.concat(chunks).toString());refundWrites++;
+   if(!body.operationId||body.reason!=='Retour accepté' || body.confirmLateRefund!==true)return send(409,{message:'Confirmation manquante'});
+   historicalRefundSale.statut='Remboursée';
+   return send(200,{success:true,data:historicalRefundSale});
+  }
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
@@ -436,6 +446,24 @@ try{
  const paper=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(path.join(out,'pos-ticket-preview-58mm.png'),Buffer.from(paper.data,'base64'));
  results.push({route:'/pos',width:412,checks:'sample print test, device-local 58 mm persistence, confirmed CDF receipt preview, no extra write'});
+ role='admin';
+ await call('Page.navigate',{url:origin+'/sales'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-sale-actions="7701"]')`));
+ await evaluate(`document.querySelector('[data-sale-actions="7701"]').click()`);
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Rembourser')`));
+ if(!await clickText('Rembourser'))throw Error('Refund dialog was not reachable');
+ await wait(()=>evaluate(`document.querySelector('.sale-refund-form button[type=submit]')?.disabled===true`));
+ await evaluate(`(() => {
+   const reason=document.querySelector('.sale-refund-form textarea');
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(reason,'Retour accepté');
+   reason.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('.sale-refund-form input[type=checkbox]').click();
+ })()`);
+ await wait(()=>evaluate(`document.querySelector('.sale-refund-form button[type=submit]')?.disabled===false`));
+ if(!await clickText('Enregistrer le remboursement'))throw Error('Could not confirm the cash refund');
+ await wait(()=>evaluate(`!document.querySelector('.sale-refund-form') && document.body.innerText.includes('Remboursée')`));
+ if(refundWrites!==1)throw Error('Duplicate or missing cash refund request');
+ results.push({route:'/sales',width:412,checks:'refund confirmation and reason, one write; history shows refunded'});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{

@@ -34,6 +34,7 @@ import { getEffectiveRate } from '../utils/currencyHelpers';
 import { useTranslation } from '../hooks/useTranslation';
 import api from '../api/axios';
 import { toast } from 'sonner';
+import SaleRefundDialog from './SaleRefundDialog';
 import TicketPreview from '../components/common/TicketPreview';
 import { generateInvoice } from '../utils/printHelpers';
 import Modal from '../components/common/Modal';
@@ -71,6 +72,7 @@ const Sales = () => {
     const [loadError, setLoadError] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [refundSale,setRefundSale]=useState<Sale|null>(null);
     const [ticketSale,setTicketSale]=useState<Sale|null>(null);
     const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
     const [showFilters, setShowFilters] = useState(false);
@@ -194,24 +196,10 @@ const Sales = () => {
             }
         });
     };
-    const handleRefund = async (sale: any) => {
-        if(String(sale.statut||'').toLowerCase().includes('rembours')||!(user?.role==='admin'||user?.permissions?.includes('sales.refund')))return;
-
-        setConfirmModal({
-            isOpen: true,
-            title: t('refundSaleTitle'),
-            message: t('refundSaleMessage'),
-            onConfirm: async () => {
-                try {
-                    await api.post(`/sales/${sale.id}/refund`);
-                    toast.success(t('saleRefunded'));
-                    fetchSales();
-                } catch (error: any) {
-                    toast.error(error.response?.data?.message || t('refundFailed'));
-                }
-            }
-        });
-    };
+    const canRefund = (sale:Sale) => !String(sale.statut||'').toLowerCase().includes('rembours')
+        && ['cash','espèces','especes'].includes(String(sale.methodePaiement||'').trim().toLowerCase())
+        && (user?.role==='admin'||user?.permissions?.includes('sales.refund'));
+    const handleRefund = (sale:Sale) => { if(canRefund(sale))setRefundSale(sale); };
 
     const handleExportExcel = async () => {
         if (filteredSales.length === 0) return toast.error(t('noDataToExport'));
@@ -460,6 +448,7 @@ const Sales = () => {
                                                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', position: 'relative' }}>
                                                     <button
                                                         onClick={(e) => { e.stopPropagation(); setActionMenuId(actionMenuId === sale.id ? null : sale.id); }}
+                                                        aria-label={(user?.preferences?.language==='en'?'Actions for sale #':'Actions de la vente #')+sale.id} aria-expanded={actionMenuId===sale.id} data-sale-actions={sale.id}
                                                         className="btn-hover"
                                                         style={{ width: '46px', height: '46px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-main)', cursor: 'pointer', border: '1.5px solid var(--border)', background: 'var(--bg-main)' }}
                                                     >
@@ -498,7 +487,7 @@ const Sales = () => {
                                                                 >
                                                                     <Zap size={16} color="var(--warning)" /> {t('receipt')}
                                                                 </button>
-                                                                {!String(sale.statut||'').toLowerCase().includes('rembours')&&(user?.role==='admin'||user?.permissions?.includes('sales.refund')) && (
+                                                                {canRefund(sale) && (
                                                                     <button
                                                                         onClick={() => { handleRefund(sale); setActionMenuId(null); }}
                                                                         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: '12px', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--secondary)', fontWeight: 700, borderRadius: '10px' }}
@@ -713,6 +702,9 @@ const Sales = () => {
                 title={confirmModal.title}
                 message={confirmModal.message}
             />
+            {refundSale&&<SaleRefundDialog key={refundSale.id} id={refundSale.id} amount={refundSale.montantTotal}
+                currency={refundSale.devise||currency} owner={user?.role==='admin'} onClose={()=>setRefundSale(null)}
+                onSuccess={()=>{setRefundSale(null);toast.success(t('saleRefunded'));void fetchSales();}}/>}
             {ticketSale&&<TicketPreview sale={ticketSale} user={user} onClose={()=>setTicketSale(null)}/>}
         </div>
     );
