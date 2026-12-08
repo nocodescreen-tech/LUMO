@@ -1306,6 +1306,42 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(oversized.status).toBe(422);
   expect(oversized.body).not.toHaveProperty('data');
  });
+ test('catalogue export applies literal filters to all rows and keeps staff scope and cost permissions',async()=>{
+  const actor=(email,role,parentId,permissions=[])=>User.create({nom:'Catalogue fictif',email:email+'@example.invalid',motDePasse:'TestOnlyPassword123!',
+    role,parentId,permissions,isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'catalogue-export'}]});
+  const owner=await actor('catalog-owner','admin',null), cashier=await actor('catalog-cashier','caissier',owner.id,['products','products.export','products.view_purchase_price']);
+  const restricted=await actor('catalog-restricted','vendeur',owner.id,['products','products.add']);
+  const get=(path,query={},user=owner)=>request(app).get(path).set('Authorization','Bearer '+generateToken(user.id,'catalogue-export').accessToken).query(query);
+  const {Organization,Branch,Warehouse,WarehouseBalance,StaffAssignment}=require('../models');
+  const org=await Organization.create({ownerId:owner.id,name:'Catalogue export',currency:'CDF'});
+  const branch=await Branch.create({organizationId:org.id,name:'Catalogue branch',code:'CAT'});
+  const wh=await Warehouse.create({organizationId:org.id,branchId:branch.id,name:'Dépôt catalogue',code:'CAT-WH'});
+  const product={userId:owner.id,nom:'Article %_',categorie:'Tech',prix:42,prixAchat:22,devise:'USD',stock:10,stockAlerte:5,metadata:{posFamilyName:'HP test',privateNote:'omit this'}};
+  const [target]=await Product.bulkCreate([{...product,codeBarre:'00078421'},...Array.from({length:110},(_,i)=>({...product,nom:'Article %_ '+i})),
+    {...product,nom:'Article XX'},{...product,categorie:'Autre'},{...product,stock:0},{...product,userId:b.id},
+    {...product,deletedAt:new Date()}],{hooks:false});
+  const filters={search:'%_',category:'Tech',stock:'OK',sort:'stock'};
+  const full=await get('/products/export',filters);
+  expect(full.status).toBe(200);expect(full.headers['cache-control']).toContain('no-store');
+  expect(full.body.data).toMatchObject({allRows:true,total:111,includesCost:true,stockScope:'recorded-global'});
+  expect(full.body.data.rows.find(row=>row.id===target.id)).toMatchObject({codeBarre:'00078421',prixAchat:'22.00',devise:'USD',family:'HP test',stock:10});
+  expect(full.body.data.rows.some(row=>Object.hasOwn(row,'metadata')||Object.hasOwn(row,'userId'))).toBe(false);
+  const padded=target.id<10000?String(target.id).padStart(5,'0'):String(target.id);
+  expect((await get('/products/export',{search:'#'+padded})).body.data.rows.some(row=>row.id===target.id)).toBe(true);
+  expect((await get('/products/export',filters,restricted)).status).toBe(403);
+  expect((await get('/products/export',{warehouseId:wh.id},cashier)).status).toBe(400);
+  expect((await get('/products/export',{stock:'UNKNOWN'})).status).toBe(400);
+  await StaffAssignment.create({userId:owner.id,staffId:cashier.id,actorId:owner.id,warehouseId:wh.id,branchId:branch.id,reason:'Export test'});
+  await WarehouseBalance.create({userId:owner.id,organizationId:org.id,warehouseId:wh.id,productId:target.id,quantity:3});
+  const scoped=await get('/products/export',{...filters,stock:'LOW'},cashier);
+  expect(scoped.status).toBe(200);
+  expect(scoped.body.data).toMatchObject({allRows:true,total:1,includesCost:false,stockScope:'available-location',warehouseName:'Dépôt catalogue'});
+  expect(scoped.body.data.rows[0]).toMatchObject({id:target.id,stock:3});
+  expect(scoped.body.data.rows[0]).not.toHaveProperty('prixAchat');
+  for(let i=0;i<5001;i+=250)await Product.bulkCreate(Array.from({length:Math.min(250,5001-i)},()=>({...product,categorie:'Volume',stock:0})),{hooks:false});
+  const refused=await get('/products/export',{category:'Volume'});
+  expect(refused.status).toBe(422);expect(refused.body).not.toHaveProperty('data');
+ });
  test('public form rejects invalid payloads and limits analytics collection',async()=>{
  expect((await request(app).post('/contact').send({nom:'Test',email:'invalid',message:'Hello'})).status).toBe(400);
  expect((await request(app).post('/contact').send({nom:'x'.repeat(121),email:'test@example.com',message:'Hello'})).status).toBe(400);

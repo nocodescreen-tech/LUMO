@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getProducts, createProduct, updateProduct, deleteProduct, createBulkProducts, previewProductImport, confirmProductImport } = require('../controllers/productController');
+const { getProducts, exportCatalog, createProduct, updateProduct, deleteProduct, createBulkProducts, previewProductImport, confirmProductImport } = require('../controllers/productController');
 const { protect, authorize, checkPermission } = require('../middleware/authMiddleware');
 
 const allowProductImport = (req, res, next) => {
@@ -38,6 +38,7 @@ const { cacheMiddleware } = require('../utils/cache');
  *               items: { $ref: '#/components/schemas/Product' }
  */
 router.get('/', protect, checkPermission('products'), getProducts);
+router.get('/export', protect, checkPermission('products'), checkPermission('products.export'), exportCatalog);
 
 /**
  * @swagger

@@ -19,3 +19,10 @@
 .ic-import-error{border:1px solid var(--danger);padding:.7rem;border-radius:8px;color:var(--danger)}
 .ic-import-review footer{display:flex;justify-content:flex-end;gap:.55rem;flex-wrap:wrap}
 @media(max-width:480px){.ic-import-review footer button{flex:1 1 130px;min-height:44px}}
+
+.ic-export{display:grid;gap:1rem}
+.ic-export label{display:grid;gap:.35rem;font-weight:650}
+.ic-export select{border:1px solid var(--border);background:var(--bg-main);color:var(--text-main);border-radius:var(--radius-sm);min-height:44px;padding:.5rem .75rem;width:100%}
+.ic-export p{margin:0;color:var(--text-muted);line-height:1.5}
+.ic-export .ic-export-error{color:var(--danger,#b91c1c)}
+.ic-export button{justify-self:start;min-height:44px}

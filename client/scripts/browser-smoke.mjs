@@ -175,6 +175,13 @@ const server=createServer(async(req,res)=>{
    }
    throw Error('Unexpected bulk product write');
   }
+  if(familyScenario&&role==='admin'&&endpoint==='products/export'&&req.method==='GET'){
+   const filters=new URL(req.url,'http://127.0.0.1').searchParams;
+   if(filters.get('category')!=='Informatique'||filters.get('stock')!=='ALL'||filters.get('sort')!=='name')
+    return send(400,{message:'Catalogue filters not preserved'});
+   const rows=[...familyRows.map(r=>({...r,family:r.metadata.posFamilyName})),{...familyRows[0],id:99,codeBarre:'000099',nom:'Hors page export catalogue',devise:'USD'}];
+   return send(200,{data:{allRows:true,rows,total:rows.length,includesCost:true,stockScope:'recorded-global',warehouseName:null}});
+  }
   if(familyScenario&&['admin','caissier'].includes(role)&&endpoint==='products'&&req.method==='GET')
    return send(200,{success:true,data:{data:familyRows,branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(familyScenario&&role==='admin'&&endpoint==='products/42'&&req.method==='PUT'){
@@ -987,6 +994,34 @@ try{
  await wait(()=>familyWrites===1);
  await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
  results.push({route:'/products',width:412,checks:'editing the family keeps SKU price and barcode in the product form request',synthetic:true});
+ await evaluate(`(()=>{const el=document.querySelector('.ic-filters label:nth-child(2) select');el.value='Informatique';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const openCatalog=async()=>{
+  await evaluate(`document.querySelector('[data-catalog-export]').click()`);
+  await wait(()=>evaluate(`!!document.querySelector('[data-catalog-export-confirm]')`));
+  if(await evaluate(`document.querySelector('.ic-export').getBoundingClientRect().right>innerWidth+1`))throw Error('Catalogue export dialog overflows');
+ };
+ const changeCatalog=(idx,value)=>evaluate(`(()=>{const el=document.querySelectorAll('.ic-export select')[${idx}];el.value=${JSON.stringify(value)};el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const readCatalog=async range=>{
+  await openCatalog();await changeCatalog(0,range);
+  const x=await evaluate(`(async()=>{
+   const prev=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;let blob;
+   URL.createObjectURL=function(v){blob=v;return prev.call(URL,v);};
+   HTMLAnchorElement.prototype.click=function(){if(!this.download)click.call(this);};
+   try {document.querySelector('[data-catalog-export-confirm]').click();for(let i=0;i<50&&!blob;i++)await new Promise(r=>setTimeout(r,100));return blob?btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer()))):'';}
+   finally{URL.createObjectURL=prev;HTMLAnchorElement.prototype.click=click;}
+  })()`);
+  if(!x)throw Error('Catalogue workbook missing');
+  await wait(()=>evaluate(`!document.querySelector('[data-catalog-export-confirm]')`));
+  const wb=XLSX.read(Buffer.from(x,'base64'),{type:'buffer'});
+  return XLSX.utils.sheet_to_json(wb.Sheets.Catalogue,{header:1,defval:null});
+ };
+ const catalogPage=await readCatalog('page'),catalogAll=await readCatalog('all');
+ if(catalogPage.some(r=>r.includes('000099'))||!catalogAll.some(r=>r.includes('000099')&&r.includes('USD'))||
+   !catalogPage.some(r=>r.includes('000420')&&r.includes(290000)))throw Error('Catalogue scope, numeric price, native currency or zeroes lost');
+ await openCatalog();await changeCatalog(1,'pdf');
+ const catalogPrint=await evaluate(`(async()=>{document.querySelectorAll('iframe[title=print]').forEach(e=>e.remove());document.querySelector('[data-catalog-export-confirm]').click();for(let i=0;i<40;i++){const frame=document.querySelector('iframe[title=print]');if(frame?.contentDocument?.body?.textContent){const text=frame.contentDocument.body.textContent;frame.remove();return text;}await new Promise(r=>setTimeout(r,50));}return '';})()`);
+ if(!catalogPrint.includes('000099')||!catalogPrint.includes('Stock global enregistré')||!catalogPrint.includes('Informatique')||catalogPrint.split('Synthetic company').length!==2)throw Error('Catalogue print missing rows, filter or company header');
+ results.push({route:'/products',width:412,checks:'Excel and printable PDF across loaded/all results, filters, barcodes, original currencies and unique company header',synthetic:true});
  const wbImport=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wbImport,XLSX.utils.aoa_to_sheet([['Instructions']]),'Instructions');
  XLSX.utils.book_append_sheet(wbImport,XLSX.utils.aoa_to_sheet([

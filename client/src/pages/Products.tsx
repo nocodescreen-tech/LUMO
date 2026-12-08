@@ -40,9 +40,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
-import { saveBlob } from '../utils/exportUtils';
-import { exportToPDF } from '../utils/reportPDF';
+import { saveBlob,exportStyledWorkbook } from '../utils/exportUtils';
+import { generateReportPDF } from '../utils/reportPDF';
 
+import {catalogColumns,catalogLine,type CatalogRow} from '../utils/catalogExport';
 import { BUSINESS_TYPES } from '../constants/businessTypes';
 import { useTranslation } from '../hooks/useTranslation';
 import { normalizeAmount, getEffectiveRate } from '../utils/currencyHelpers';
@@ -147,32 +148,58 @@ const Products = () => {
   };
 
 
-  const handleExportExcel = () => {
-    const activityType = normalizeActivityType(user?.typeActivite);
-    const businessFields = BUSINESS_TYPES[activityType]?.fields || [];
+  const [catalogExportOpen,setCatalogExportOpen]=useState(false);
+  const [catalogRange,setCatalogRange]=useState<'page'|'all'>('all');
+  const [catalogFormat,setCatalogFormat]=useState<'xlsx'|'pdf'>('xlsx');
+  const [catalogBusy,setCatalogBusy]=useState(false);
+  const [catalogError,setCatalogError]=useState('');
+  const [catalogContext,setCatalogContext]=useState<{location:string|null;scope:'available-location'|'recorded-global'|null}>({location:null,scope:null});
+  const catalogLock=React.useRef(false);
 
-    const dataToExport = products.map((p: any) => {
-      const baseRow: Record<string, any> = {
-        Reference: p.id,
-        Nom: p.nom,
-        Categorie: p.categorie,
-        Stock: p.stock,
-        PrixVente: p.prix,
-        PrixAchat: p.prixAchat,
-        Devise: p.devise || currency,
-        DatePeremption: p.datePeremption ? new Date(p.datePeremption).toLocaleDateString() : ''
-      };
-
-      businessFields.forEach((field) => {
-        const val = p?.metadata?.[field.name];
-        baseRow[getFieldLabel(field)] = typeof val === 'boolean'
-          ? (val ? (language === 'en' ? 'Yes' : 'Oui') : (language === 'en' ? 'No' : 'Non'))
-          : (val ?? '');
-      });
-
-      return baseRow;
-    });
-    exportToPDF(dataToExport, language === 'en' ? 'Products Report' : 'Rapport des Produits', user);
+  const handleCatalogExport=async()=>{
+    if(catalogLock.current||!canDo('products.export')||loading||loadError)return;
+    const fr=language!=='en', L=(f:string,e:string)=>fr?f:e;
+    const actorId=user?.id;
+    catalogLock.current=true;setCatalogBusy(true);setCatalogError('');
+    try{
+      let rows:CatalogRow[]=currentItems.map(p=>({...p,family:familyName(p.metadata)}));
+      let costs=!!user&&!['caissier','vendeur'].includes(user.role)&&canDo('products.view_purchase_price');
+      let location=catalogContext.location;
+      let stockScope=catalogContext.scope;
+      if(catalogRange==='all'){
+        const {data}=await api.get('/products/export',{params:{search:searchTerm.trim(),category:categoryFilter,stock:stockFilter,sort}});
+        const report=data?.data;
+        if(report?.allRows!==true||!Array.isArray(report.rows)||report.total!==report.rows.length||
+          typeof report.includesCost!=='boolean'||!['available-location','recorded-global'].includes(report.stockScope))
+          throw new Error(L('Réponse incomplète. Aucun fichier partiel créé.','Incomplete response. No partial file created.'));
+        rows=report.rows;costs=report.includesCost;location=report.warehouseName;stockScope=report.stockScope;
+      }
+      if(useAuthStore.getState().user?.id!==actorId)return;
+      if(!rows.length)throw new Error(L('Aucun produit ne correspond à ces filtres.','No products match these filters.'));
+      const cols=catalogColumns(fr,costs), body=rows.map(row=>catalogLine(row,costs));
+      const title=L('Catalogue et stock','Catalogue and stock');
+      const range=catalogRange==='all'?L('Toutes les références filtrées','All matching items'):L('Page affichée','Current page')+' '+currentPage;
+      const stockTitle=stockScope==='available-location'?L('Disponible à l’emplacement : ','Available at: ')+(location||L('Stock central','Central stock')):stockScope==='recorded-global'?L('Stock global enregistré','Recorded overall stock'):L('Stock affiché','Displayed stock');
+      const status=({ALL:L('Tous les états','All statuses'),OUT:L('Rupture','Out of stock'),LOW:L('Stock faible','Low stock'),OK:L('Disponible au seuil','Available above threshold')} as Record<string,string>)[stockFilter];
+      const scope=[range,stockTitle,categoryFilter||L('Toutes catégories','All categories'),status,searchTerm.trim()].filter(Boolean).join(' · ');
+      const note=L('Prix dans la devise enregistrée, sans conversion. Une ligne par référence, pas par lot.','Prices remain in their recorded currency. One row per item, not per lot.');
+      if(catalogFormat==='xlsx'){
+        await exportStyledWorkbook([{name:L('Catalogue','Catalogue'),title,headers:cols.map(c=>c.label),rows:body,scope},
+          {name:L('Périmètre','Scope'),headers:[L('Repère','Field'),L('Valeur','Value')],
+            rows:[[L('Export','Export'),range],[L('Stock','Stock'),stockTitle],[L('Catégorie','Category'),categoryFilter||L('Toutes','All')],
+              [L('État','Status'),status],[L('Recherche','Search'),searchTerm.trim()],[L('Références','Items'),rows.length],[L('Note','Note'),note]]}],
+          'LUMO-catalogue-'+(catalogRange==='all'?'complet':'page')+'-'+new Date().toISOString().slice(0,10));
+      }else{
+        generateReportPDF(body.map(values=>Object.fromEntries(cols.map((col,i)=>[col.key,values[i]]))),
+          {title,subtitle:scope,user:{...user,preferences:{...user?.preferences,language}},columns:cols,footerNote:note});
+      }
+      setCatalogExportOpen(false);
+    }catch(error:any){
+      const tooLarge=error.response?.status===422;
+      setCatalogError(tooLarge?L('Plus de 5 000 références. Affinez les filtres. Aucun fichier partiel créé.','More than 5,000 items. Narrow the filters. No partial file created.'):
+        error.response?L('Export impossible. Vérifiez vos filtres et vos droits, puis réessayez.','Export failed. Check your filters and permissions, then retry.'):
+        error.message||L('Export indisponible.','Export unavailable.'));
+    }finally{catalogLock.current=false;setCatalogBusy(false);}
   };
 
   const handleDownloadTemplate = async () => {
@@ -429,6 +456,7 @@ const Products = () => {
         else if (data && Array.isArray(data.products)) productsList = data.products;
       }
 
+      setCatalogContext({location:resData?.data?.warehouseName??null,scope:resData?.data?.stockScope??null});
       setAllProducts(productsList);
       setProducts(productsList);
             setLoadError(false);
@@ -714,11 +742,32 @@ const Products = () => {
           </button>
           </>
           )}
-          {(canDo('products.export') || canDo('products.add')) && (
-          <button onClick={handleExportExcel} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }}>
-            <Download size={18} /> {t('report')}
+          {canDo('products.export') && (
+          <button data-catalog-export disabled={loading} onClick={()=>{setCatalogError('');setCatalogExportOpen(true);}} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }}>
+            <Download size={18} /> {language==='en'?'Export':'Exporter'}
           </button>
           )}
+          <Modal isOpen={catalogExportOpen} onClose={()=>{if(!catalogBusy)setCatalogExportOpen(false);}}
+            title={language==='en'?'Export catalogue and stock':'Exporter le catalogue et le stock'}>
+            <form className="ic-export" aria-busy={catalogBusy} onSubmit={e=>{e.preventDefault();void handleCatalogExport();}}>
+              <label>{language==='en'?'Scope':'Périmètre'}
+                <select disabled={catalogBusy} value={catalogRange} onChange={e=>setCatalogRange(e.target.value==='page'?'page':'all')}>
+                  <option value="all">{language==='en'?'All matching items':'Toutes les références filtrées'}</option>
+                  <option value="page">{language==='en'?'Current page only':'Seulement la page affichée'}</option>
+                </select>
+              </label>
+              <label>Format
+                <select disabled={catalogBusy} value={catalogFormat} onChange={e=>setCatalogFormat(e.target.value==='pdf'?'pdf':'xlsx')}>
+                  <option value="xlsx">Excel (.xlsx)</option><option value="pdf">{language==='en'?'PDF / Print':'PDF / Impression'}</option>
+                </select>
+              </label>
+              <p>{language==='en'?'Current search, category and stock filters apply. Full export: up to 5,000 items.':'La recherche, la catégorie et l’état du stock sont conservés. Export complet : 5 000 références maximum.'}</p>
+              {catalogError&&<p className="ic-export-error" role="alert">{catalogError}</p>}
+              <button data-catalog-export-confirm type="submit" className="btn-premium primary" disabled={catalogBusy||catalogRange==='page'&&!currentItems.length}>
+                <Download size={16}/>{catalogBusy?(language==='en'?'Preparing…':'Préparation…'):(language==='en'?'Export':'Exporter')}
+              </button>
+            </form>
+          </Modal>
           <button onClick={fetchProducts} className="glass btn-hover" style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '1px solid var(--border)' }}>
             <RefreshCw size={18} />
           </button>

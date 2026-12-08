@@ -16,6 +16,21 @@ const normalizeCurrency = (currency) => {
   return normalized === 'USD' ? 'USD' : 'CDF';
 };
 
+const {Transaction}=require('sequelize');
+const staffScope=require('../utils/staffScope');
+const {reportPaging,reportCoverage}=require('../utils/accountingExport');
+const canReadCost=user=>!['caissier','vendeur'].includes(user.role)&&
+  (['admin','superadmin'].includes(user.role)||(user.permissions||[]).includes('products.view_purchase_price'));
+
+const catalogStockSql=wh=>{
+    const locationSql=wh?'COALESCE((SELECT SUM(w.quantity) FROM "WarehouseBalances" w WHERE w."userId"="Product"."userId" AND w."productId"="Product".id AND w."warehouseId"='+Number(wh.id)+'),0)':'("Product".stock - COALESCE((SELECT SUM(w.quantity) FROM "WarehouseBalances" w WHERE w."userId"="Product"."userId" AND w."productId"="Product".id),0))';
+
+    const lotSql='CASE WHEN EXISTS(SELECT 1 FROM "InventoryLots" l WHERE l."userId"="Product"."userId" AND l."productId"="Product".id) THEN COALESCE((SELECT SUM(l.quantity) FROM "InventoryLots" l WHERE l."userId"="Product"."userId" AND l."productId"="Product".id AND l."locationKey"='+Number(wh?.id||0)+' AND (l."expiresOn" IS NULL OR l."expiresOn">=(now() AT TIME ZONE \'Africa/Kinshasa\')::date)),0) ELSE '+locationSql+' END';
+    const serialTrackedSql='EXISTS(SELECT 1 FROM "SerialUnits" s WHERE s."userId"="Product"."userId" AND s."productId"="Product".id)';
+    const availableSql='CASE WHEN '+serialTrackedSql+' THEN (SELECT COUNT(*) FROM "SerialUnits" s WHERE s."userId"="Product"."userId" AND s."productId"="Product".id AND s."locationKey"='+Number(wh?.id||0)+" AND s.status='AVAILABLE') ELSE "+lotSql+' END';
+    return {availableSql,serialTrackedSql};
+};
+
 exports.getProducts = async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
@@ -23,11 +38,7 @@ exports.getProducts = async (req, res, next) => {
     const { limit: l, offset } = getPagination(Math.max(1,Math.min(100000,parseInt(page)||1)),Math.max(1,Math.min(100,parseInt(limit)||10)));
     if(req.query.warehouseId!=null&&!req.user.parentId&&req.user.role!=='admin')throw fail('Sélection d’entrepôt réservée au propriétaire',403);
     const wh=await require('../utils/staffScope').resolve(req.user,req.query.warehouseId,undefined,{read:true});
-    const locationSql=wh?'COALESCE((SELECT SUM(w.quantity) FROM "WarehouseBalances" w WHERE w."userId"="Product"."userId" AND w."productId"="Product".id AND w."warehouseId"='+Number(wh.id)+'),0)':'("Product".stock - COALESCE((SELECT SUM(w.quantity) FROM "WarehouseBalances" w WHERE w."userId"="Product"."userId" AND w."productId"="Product".id),0))';
-
-    const lotSql='CASE WHEN EXISTS(SELECT 1 FROM "InventoryLots" l WHERE l."userId"="Product"."userId" AND l."productId"="Product".id) THEN COALESCE((SELECT SUM(l.quantity) FROM "InventoryLots" l WHERE l."userId"="Product"."userId" AND l."productId"="Product".id AND l."locationKey"='+Number(wh?.id||0)+' AND (l."expiresOn" IS NULL OR l."expiresOn">=(now() AT TIME ZONE \'Africa/Kinshasa\')::date)),0) ELSE '+locationSql+' END';
-    const serialTrackedSql='EXISTS(SELECT 1 FROM "SerialUnits" s WHERE s."userId"="Product"."userId" AND s."productId"="Product".id)';
-    const availableSql='CASE WHEN '+serialTrackedSql+' THEN (SELECT COUNT(*) FROM "SerialUnits" s WHERE s."userId"="Product"."userId" AND s."productId"="Product".id AND s."locationKey"='+Number(wh?.id||0)+" AND s.status='AVAILABLE') ELSE "+lotSql+' END';
+    const {availableSql,serialTrackedSql}=catalogStockSql(wh);
     const data = await Product.findAndCountAll({
       where: { userId: tenantId },
       attributes:{include:[[sequelize.literal('(\"Product\".stock - COALESCE((SELECT SUM(w.quantity) FROM \"WarehouseBalances\" w WHERE w.\"userId\"=\"Product\".\"userId\" AND w.\"productId\"=\"Product\".id),0))'),'unallocatedStock'],[sequelize.literal(availableSql),'availableStock'],[sequelize.literal(serialTrackedSql),'serialTracked']]},
@@ -37,7 +48,7 @@ exports.getProducts = async (req, res, next) => {
     });
 
     // Sécurité : masquer le prix d'achat pour les caissiers
-    if (['caissier','vendeur'].includes(req.user.role)||(!['admin','superadmin'].includes(req.user.role)&&!(req.user.permissions||[]).includes('products.view_purchase_price'))) {
+    if (!canReadCost(req.user)) {
       data.rows = data.rows.map(p => {
         const product = p.get({ clone: true });
         delete product.prixAchat;
@@ -46,11 +57,57 @@ exports.getProducts = async (req, res, next) => {
     }
 
     if(req.user.parentId)data.rows=data.rows.map(p=>{const row=p.toJSON?p.toJSON():p;delete row.unallocatedStock;row.stock=Number(row.availableStock);return row;});
-    const response = {...getPagingData(data, page, l),warehouseId:wh?.id??null,warehouseName:wh?.name??null,branchKey:wh?.branchId??0};
+    const response = {...getPagingData(data, page, l),warehouseId:wh?.id??null,warehouseName:wh?.name??null,branchKey:wh?.branchId??0,stockScope:req.user.parentId?'available-location':'recorded-global'};
     sendResponse(res, 200, response, 'Produits récupérés avec succès');
   } catch (error) {
     next(error);
   }
+};
+
+// Export is read-only and uses the same visible stock and actor scope as GET /products.
+exports.exportCatalog=async(req,res,next)=>{
+  try{
+    const q=req.query;
+    const fields=['search','category','stock','sort'];
+    if(Object.keys(q).some(k=>!fields.includes(k))||fields.some(k=>q[k]!=null&&(typeof q[k]!=='string'||q[k].length>255||q[k].includes(String.fromCharCode(0)))))
+      throw fail('Filtres du catalogue invalides.');
+    const {stock='ALL',sort='name',category=''}=q,search=(q.search||'').trim().toLowerCase().replace(/^#/,'');
+    if(!['ALL','OUT','LOW','OK'].includes(stock)||!['name','stock','new'].includes(sort))throw fail('Filtres du catalogue invalides.');
+    const pager=reportPaging({scope:'all'});
+    const result=await sequelize.transaction({isolationLevel:Transaction.ISOLATION_LEVELS.REPEATABLE_READ},async transaction=>{
+      const u=req.user,wh=await staffScope.resolve(u,undefined,transaction,{read:true});
+      const stockSql=u.parentId?catalogStockSql(wh).availableSql:'"Product".stock';
+      const quantity=sequelize.literal('COALESCE('+stockSql+',0)');
+      const threshold=sequelize.literal('COALESCE("Product"."stockAlerte",5)');
+      const rules=[];
+      if(search){
+        const idText=sequelize.cast(sequelize.col('Product.id'),'text');
+        const paddedId=sequelize.literal(`CASE WHEN "Product".id < 10000 THEN LPAD("Product".id::text,5,'0') ELSE "Product".id::text END`);
+        rules.push({[Op.or]:[...['nom','categorie','codeBarre'].map(k=>sequelize.col('Product.'+k)),idText,paddedId].map(c=>
+          sequelize.where(sequelize.fn('strpos',sequelize.fn('LOWER',c),search),{[Op.gt]:0})
+        )});
+      }
+      if(stock==='OUT')rules.push(sequelize.where(quantity,{[Op.lte]:0}));
+      if(stock==='LOW'||stock==='OK'){
+        rules.push(sequelize.where(quantity,{[Op.gt]:0}));
+        rules.push(sequelize.where(quantity,stock==='LOW'?Op.lt:Op.gte,threshold));
+      }
+      const includesCost=canReadCost(u);
+      const rows=await Product.findAll({
+        where:{userId:u.tenantId,...(category?{categorie:category}:{}),[Op.and]:rules},
+        raw:true,transaction,limit:pager.limit,order:[['id','DESC']],
+        attributes:['id','nom','categorie','codeBarre','unite','prix','devise','stockAlerte',
+          [quantity,'stock'],[sequelize.literal(`"Product".metadata->>'posFamilyName'`),'family'],
+          ...(includesCost?['prixAchat']:[])],
+      });
+      const coverage=reportCoverage(rows,pager);
+      const collator=new Intl.Collator('fr');
+      rows.sort((a,b)=>(sort==='stock'?Number(a.stock)-Number(b.stock):sort==='new'?0:collator.compare(a.nom,b.nom))||b.id-a.id);
+      return {...coverage,rows:rows.map(row=>({...row,stock:Number(row.stock)})),includesCost,stockScope:u.parentId?'available-location':'recorded-global',warehouseName:wh?.name??null};
+    });
+    res.set('Cache-Control','private, no-store');
+    sendResponse(res,200,result,'Export du catalogue préparé');
+  }catch(error){next(error);}
 };
 
 exports.createProduct = async (req, res, next) => {
