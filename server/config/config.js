@@ -1,4 +1,5 @@
 require('dotenv').config();
+const { postgresTls } = require('./postgresTls');
 
 module.exports = {
   development: {
@@ -25,10 +26,7 @@ module.exports = {
     port: process.env.DB_PORT,
     dialect: 'postgres',
     dialectOptions: {
-      ssl: {
-        require: true,
-        rejectUnauthorized: false
-      }
+      ssl: postgresTls()
     }
   }
 };

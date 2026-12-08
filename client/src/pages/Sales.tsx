@@ -34,10 +34,14 @@ import { getEffectiveRate } from '../utils/currencyHelpers';
 import { useTranslation } from '../hooks/useTranslation';
 import api from '../api/axios';
 import { toast } from 'sonner';
-import { generateInvoice, generateTicket } from '../utils/printHelpers';
+import SaleRefundDialog from './SaleRefundDialog';
+import TicketPreview from '../components/common/TicketPreview';
+import { generateInvoice } from '../utils/printHelpers';
 import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { exportToPDF } from '../utils/reportPDF';
+import {exportStyledWorkbook} from '../utils/exportUtils';
+import {reportNumber} from '../utils/styledWorkbook';
 
 interface Sale {
     id: number;
@@ -70,6 +74,8 @@ const Sales = () => {
     const [loadError, setLoadError] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [refundSale,setRefundSale]=useState<Sale|null>(null);
+    const [ticketSale,setTicketSale]=useState<Sale|null>(null);
     const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
     const [showFilters, setShowFilters] = useState(false);
     const [filterDate, setFilterDate] = useState('');
@@ -154,10 +160,7 @@ const Sales = () => {
         generateInvoice(sale, user);
     };
 
-    const handlePrintTicket = (sale: any) => {
-        toast.success(t('printReceiptToast'));
-        generateTicket(sale, user);
-    };
+    const handlePrintTicket = (sale: Sale) => setTicketSale(sale);
 
     const deleteSale = async (id: number) => {
         setConfirmModal({
@@ -195,40 +198,33 @@ const Sales = () => {
             }
         });
     };
-    const handleRefund = async (sale: any) => {
-        if(String(sale.statut||'').toLowerCase().includes('rembours')||!(user?.role==='admin'||user?.permissions?.includes('sales.refund')))return;
-
-        setConfirmModal({
-            isOpen: true,
-            title: t('refundSaleTitle'),
-            message: t('refundSaleMessage'),
-            onConfirm: async () => {
-                try {
-                    await api.post(`/sales/${sale.id}/refund`);
-                    toast.success(t('saleRefunded'));
-                    fetchSales();
-                } catch (error: any) {
-                    toast.error(error.response?.data?.message || t('refundFailed'));
-                }
-            }
-        });
-    };
+    const canRefund = (sale:Sale) => !String(sale.statut||'').toLowerCase().includes('rembours')
+        && ['cash','espèces','especes'].includes(String(sale.methodePaiement||'').trim().toLowerCase())
+        && (user?.role==='admin'||user?.permissions?.includes('sales.refund'));
+    const handleRefund = (sale:Sale) => { if(canRefund(sale))setRefundSale(sale); };
 
     const handleExportExcel = async () => {
         if (filteredSales.length === 0) return toast.error(t('noDataToExport'));
 
-        const rows = filteredSales.map(s => ({
-            [t('salesExcelReference')]: s.id,
-            [t('salesExcelCustomer')]: s.clientInfo?.nom || t('walkInCustomer'),
-            [t('date')]: new Date(s.createdAt).toLocaleDateString(),
-            [t('salesExcelPaymentMethod')]: s.methodePaiement,
-            [t('salesExcelItems')]: s.articles?.length || 0,
-            [t('salesExcelOriginalAmount')]: `${s.montantTotal} ${s.devise}`,
-            [t('salesExcelNormalizedAmount')]: `${getNormalizedAmount(s)} ${currency}`,
-            [t('salesExcelRate')]: s.tauxChange || '', Statut:s.statut||'Non renseigné'
-        }));
-
-        try{const X=await import('xlsx'),wb=X.utils.book_new();X.utils.book_append_sheet(wb,X.utils.json_to_sheet(rows),'Ventes');X.utils.book_append_sheet(wb,X.utils.aoa_to_sheet([['Périmètre','Historique filtré parmi les ventes chargées uniquement'],['Montants convertis','Indicatifs ; taux historique ou taux de repli'],['Date du filtre',filterDate||'Toutes dates chargées'],['Fuseau du filtre','Africa/Kinshasa'],['Statut',saleStatus||'Tous']]),'Périmètre');X.writeFile(wb,'LUMO-ventes-'+new Date().toISOString().slice(0,10)+'.xlsx');toast.success(t('excelExportSuccess'))}catch{toast.error('Export Excel indisponible')}
+        const fr=user?.preferences?.language!=='en';
+        const headers=[t('salesExcelReference'),t('salesExcelCustomer'),t('date'),t('salesExcelPaymentMethod'),t('salesExcelItems'),
+          fr?'Montant d’origine':'Original amount',fr?'Devise d’origine':'Original currency',fr?'Montant indicatif':'Indicative amount',
+          fr?'Devise d’affichage':'Display currency',t('salesExcelRate'),fr?'Statut':'Status'];
+        const rows=filteredSales.map(s=>[
+          s.id,s.clientInfo?.nom||t('walkInCustomer'),new Date(s.createdAt),s.methodePaiement,s.articles?.length||0,
+          reportNumber(s.montantTotal),s.devise||user?.entreprise?.devise||'CDF',reportNumber(getNormalizedAmount(s)),currency,reportNumber(s.tauxChange),s.statut||'—',
+        ]);
+        try{
+          await exportStyledWorkbook([
+            {name:fr?'Ventes':'Sales',title:fr?'Rapport des ventes':'Sales report',headers,rows,
+              scope:[filterDate||(fr?'Dates chargées':'Loaded dates'),saleStatus||(fr?'Tous statuts':'All statuses'),fr?'Historique filtré':'Filtered history'].join(' · ')},
+            {name:fr?'Périmètre':'Scope',headers:[fr?'Repère':'Field',fr?'Valeur':'Value'],rows:[
+              [fr?'Périmètre':'Coverage',fr?'Ventes filtrées parmi les lignes chargées.':'Filtered sales within the loaded rows.'],
+              [fr?'Conversion':'Conversion',fr?'Montants indicatifs au taux historique ou de repli.':'Indicative amounts at the historical or fallback rate.'],
+              [fr?'Fuseau du filtre':'Date filter timezone','Africa/Kinshasa'],[fr?'Statut':'Status',saleStatus||'—'],
+            ]}
+          ],'LUMO-ventes-'+new Date().toISOString().slice(0,10));toast.success(t('excelExportSuccess'));
+        }catch{toast.error(fr?'Export Excel indisponible':'Excel export unavailable');}
     };
 
     const filteredSales = sales.filter(s => {
@@ -461,6 +457,7 @@ const Sales = () => {
                                                 <div style={{ display: 'flex', gap: '10px', justifyContent: 'flex-end', position: 'relative' }}>
                                                     <button
                                                         onClick={(e) => { e.stopPropagation(); setActionMenuId(actionMenuId === sale.id ? null : sale.id); }}
+                                                        aria-label={(user?.preferences?.language==='en'?'Actions for sale #':'Actions de la vente #')+sale.id} aria-expanded={actionMenuId===sale.id} data-sale-actions={sale.id}
                                                         className="btn-hover"
                                                         style={{ width: '46px', height: '46px', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-main)', cursor: 'pointer', border: '1.5px solid var(--border)', background: 'var(--bg-main)' }}
                                                     >
@@ -499,7 +496,7 @@ const Sales = () => {
                                                                 >
                                                                     <Zap size={16} color="var(--warning)" /> {t('receipt')}
                                                                 </button>
-                                                                {!String(sale.statut||'').toLowerCase().includes('rembours')&&(user?.role==='admin'||user?.permissions?.includes('sales.refund')) && (
+                                                                {canRefund(sale) && (
                                                                     <button
                                                                         onClick={() => { handleRefund(sale); setActionMenuId(null); }}
                                                                         style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '10px', padding: '12px', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--secondary)', fontWeight: 700, borderRadius: '10px' }}
@@ -714,6 +711,10 @@ const Sales = () => {
                 title={confirmModal.title}
                 message={confirmModal.message}
             />
+            {refundSale&&<SaleRefundDialog key={refundSale.id} id={refundSale.id} amount={refundSale.montantTotal}
+                currency={refundSale.devise||currency} owner={user?.role==='admin'} onClose={()=>setRefundSale(null)}
+                onSuccess={()=>{setRefundSale(null);toast.success(t('saleRefunded'));void fetchSales();}}/>}
+            {ticketSale&&<TicketPreview sale={ticketSale} user={user} onClose={()=>setTicketSale(null)}/>}
         </div>
     );
 };

@@ -1,12 +1,17 @@
 const router=require('express').Router();
 const rateLimit=require('express-rate-limit');
 const c=require('../controllers/aiController');
+const threshold=require('../ai/productThresholdAction');
+const {protectBrowserMutation}=require('../middleware/sessionOrigin');
 const {createFeedback}=require('../controllers/feedbackController');
 const {protect,authorize}=require('../middleware/authMiddleware');
 const owner=[protect,authorize('admin')];
 const limiter=(max,keyGenerator)=>rateLimit({windowMs:60000,max,standardHeaders:true,legacyHeaders:false,...(keyGenerator?{keyGenerator}:{}),message:{message:'Trop de requêtes, réessayez dans une minute.'}});
 const privateLimit=limiter(12,req=>String(req.user.id)),publicLimit=limiter(8);
+router.post('/actions/product-threshold/preview',...owner,protectBrowserMutation,privateLimit,threshold.preview);
+router.post('/actions/product-threshold/confirm',...owner,protectBrowserMutation,limiter(5,req=>String(req.user.id)),threshold.apply);
 router.get('/insights',...owner,privateLimit,c.getAIInsights);
+router.get('/registers',...owner,privateLimit,c.getRegisters);
 router.post('/chat',...owner,privateLimit,c.chatAI);
 router.get('/chat/history',...owner,c.getChatHistory);
 router.delete('/chat/history',...owner,privateLimit,c.clearHistory);

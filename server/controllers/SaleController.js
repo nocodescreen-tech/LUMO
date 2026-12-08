@@ -319,35 +319,66 @@ exports.updateSale = async (req, res, next) => {
 exports.refundSale=async(req,res,next)=>{
  try{
  const userId=req.user.tenantId;
- const sale=await sequelize.transaction(async transaction=>{
-  const {User,CashSession}=require('../models');
+ const result=await sequelize.transaction(async transaction=>{
+  const {User,CashSession,JournalEntry,Activite}=require('../models');
+  const cashScope=require('../utils/cashScope');
   const owner=await User.findByPk(userId,{transaction,lock:transaction.LOCK.UPDATE});if(!owner)throw fail('Entreprise introuvable',404);
   const row=await Sale.findOne({where:{id:req.params.id,userId},transaction,lock:transaction.LOCK.UPDATE});if(!row)throw fail('Vente introuvable',404);
   if(req.user.parentId)await require('../utils/staffScope').resolve(req.user,row.warehouseId,transaction);
+  const prior=await ledger.replay(req,'sale.refund',transaction);
+  if(prior)return {row,replayed:true};
   if(isRefundedStatus(row.statut))throw fail('Vente déjà remboursée',409);
-  const rate=Number(row.tauxChange);if(!Number.isFinite(rate)||rate<=0)throw fail('Taux historique manquant; rapprochement nécessaire',409);
-  const amount=convertCurrency(Number(row.montantTotal)-Number(row.remise||0),normalizeCurrency(row.devise),normalizeCurrency(owner.entreprise?.devise),rate);
+  const rate=Number(row.tauxChange);if(!Number.isFinite(rate)||rate<=0)throw fail('Taux historique manquant ; rapprochement nécessaire',409);
   if(creditMethod(row.methodePaiement)||row.statut==='Dette')throw fail('Remboursement crédit indisponible avant rapprochement des créances',409);
   if(!isCash(row.methodePaiement))throw fail('Moyen de paiement non pris en charge',409);
-  const session=await CashSession.findOne({where:{userId,id:row.cashSessionId,status:'OPEN'},transaction,lock:transaction.LOCK.UPDATE});
-  if(session&&req.user.parentId&&session.branchKey!==await require('../utils/cashScope').resolve(req.user,undefined,transaction))throw fail('Caisse de remboursement hors affectation',403);
-  if(!row.accountingCurrency||row.accountingCurrency!==normalizeCurrency(owner.entreprise?.devise))throw fail('Vente historique: rapprochement comptable nécessaire',409);
-  ledger.assertSessionCurrency(session,row.accountingCurrency);
-  if(!session||row.cashSessionId!==session.id||new Date(row.createdAt)<new Date(session.openingTime))throw fail('Le remboursement d’une vente d’une ancienne caisse nécessite un mouvement comptable dédié',409);
-  if(Number(session.expectedBalance)<amount||Number(session.totalSales)<amount)throw fail('Rapprochement de caisse nécessaire avant remboursement',409);
+  if(!row.accountingCurrency||row.accountingCurrency!==normalizeCurrency(owner.entreprise?.devise))throw fail('Vente historique : rapprochement comptable nécessaire',409);
+  const origin=await CashSession.findOne({where:{userId,id:row.cashSessionId},transaction,lock:transaction.LOCK.UPDATE});
+  if(!origin||new Date(row.createdAt)<new Date(origin.openingTime))throw fail('Caisse d’origine introuvable ou incompatible',409);
+  ledger.assertSessionCurrency(origin,row.accountingCurrency);
+  if(req.user.parentId&&origin.branchKey!==await cashScope.resolve(req.user,undefined,transaction))throw fail('Caisse de remboursement hors affectation',403);
+  const late=origin.status==='CLOSED';
+  if(late&&(!origin.closingTime||new Date(row.createdAt)>new Date(origin.closingTime)))throw fail('Chronologie de la caisse d’origine incompatible',409);
+  const input=req.body||{};
+  const reason=typeof input.reason==='string'?input.reason.trim():'';
+  if(input.reason!==undefined&&(!reason||reason.length>250||/[\x00-\x1f\x7f]/.test(reason)))throw fail('Motif invalide (250 caractères maximum)');
+  let session=origin;
+  if(late){
+   if(req.user.role!=='admin'||req.user.parentId)throw fail('Remboursement après clôture réservé au propriétaire',403);
+   if(input.confirmLateRefund!==true||!reason||(!input.operationId&&!req.get('Idempotency-Key')))throw fail('Caisse d’origine clôturée : confirmation, motif et référence d’opération requis',409);
+   session=await cashScope.open(userId,origin.branchKey,transaction);
+   if(!session||session.id===origin.id||!origin.closingTime||new Date(session.openingTime)<new Date(origin.closingTime))throw fail('Ouvrez d’abord une nouvelle caisse dans la même succursale',409);
+   ledger.assertSessionCurrency(session,row.accountingCurrency);
+  }else if(origin.status!=='OPEN')throw fail('Caisse d’origine indisponible',409);
+  const originals=await JournalEntry.findAll({where:{userId,reference:String(row.id),event:{[Op.in]:['SALE','SALE_COST']}},transaction});
+  const sales=originals.filter(entry=>entry.event==='SALE');
+  const expected=round(convertCurrency(Number(row.montantTotal)-Number(row.remise||0),normalizeCurrency(row.devise),row.accountingCurrency,rate),row.accountingCurrency);
+  if(sales.length!==1&&!(sales.length===0&&expected===0&&!late))throw fail('Écriture d’origine manquante ou ambiguë',409);
+  const entry=sales[0],amount=entry?Number(entry.amount):0;
+  if(entry&&(entry.currency!==row.accountingCurrency||entry.debitAccount!=='CASH'||entry.creditAccount!=='REVENUE'||entry.cashSessionId!==origin.id||!Number.isFinite(amount)||amount!==expected))throw fail('Écriture d’origine incompatible ; rapprochement nécessaire',409);
+  if(Number(session.expectedBalance)<amount||(!late&&Number(session.totalSales)<amount))throw fail('Solde de caisse insuffisant pour le remboursement',409);
   const articles=safeParseArticles(row.articles);if(!articles.length)throw fail('Articles historiques indisponibles',409);
   const wh=await inventory.warehouse(userId,row.warehouseId,transaction);
   for(const item of articles){const product=await Product.findOne({where:{id:item.id,userId},transaction,lock:transaction.LOCK.UPDATE});if(!product)throw fail('Produit historique introuvable',409);product.stockUpdateRaison='Remboursement Vente';product.stock=Number(product.stock)+Number(item.quantite);await product.save({transaction});await inventory.change(product,wh,Number(item.quantite),transaction);}
   await lots.refund(req,row,transaction);
-  const activeRepair=await require('../models').RepairOrder.findOne({where:{userId,saleId:row.id,status:{[require('sequelize').Op.notIn]:['DELIVERED','CANCELLED']}},transaction});if(activeRepair)throw fail('Un dossier SAV actif doit être clôturé avant remboursement',409);
+  const activeRepair=await require('../models').RepairOrder.findOne({where:{userId,saleId:row.id,status:{[Op.notIn]:['DELIVERED','CANCELLED']}},transaction});if(activeRepair)throw fail('Un dossier SAV actif doit être clôturé avant remboursement',409);
   await serials.refund(req,row,transaction);
-  session.totalSales=Number(session.totalSales)-amount;session.expectedBalance=Number(session.expectedBalance)-amount;await session.save({transaction});
-  const original=await require('../models').JournalEntry.findAll({where:{userId,reference:String(row.id),event:{[Op.in]:['SALE','SALE_COST']}},transaction});
-  if(!original.some(e=>e.event==='SALE')&&amount>0)throw fail('Écriture originale manquante',409);
-  for(const entry of original)await ledger.post(req,transaction,{event:'REFUND_'+entry.event,reference:row.id,debit:entry.creditAccount,credit:entry.debitAccount,amount:Number(entry.amount),devise:entry.currency,rate,session:entry.event==='SALE'?session:null});
-  row.statut='Remboursée';await row.save({transaction});return row;
+  if(late)session.totalExpenses=round(Number(session.totalExpenses)+amount,session.currency);
+  else session.totalSales=round(Number(session.totalSales)-amount,session.currency);
+  session.expectedBalance=round(Number(session.expectedBalance)-amount,session.currency);
+  await session.save({transaction});
+  for(const original of originals)await ledger.post(req,transaction,{event:'REFUND_'+original.event,reference:row.id,debit:original.creditAccount,credit:original.debitAccount,amount:Number(original.amount),devise:original.currency,rate,session:original.event==='SALE'?session:null});
+  row.statut='Remboursée';await row.save({transaction});
+  if(late||reason)await Activite.create({
+   type:'REMBOURSEMENT',module:'Ventes',source:'Ventes',shopId:userId,UserId:req.user.id,userNom:req.user.nom,
+   description:'Vente #'+row.id+' · caisse #'+origin.id+(late?' → caisse #'+session.id:'')+' · '+reason,
+  },{transaction});
+  await ledger.remember(req,'sale.refund',row.id,transaction);
+  return {row,replayed:false,audited:late||!!reason};
  });
- await invalidateCache('stats');await invalidateCache('products');await logActivite(req.user.id,'REMBOURSEMENT',`Remboursement vente #${sale.id}`,'Ventes',userId);
- return require('../utils/response').sendResponse(res,200,publicSale(sale,req.user),'Vente remboursée et stock restitué');
+ if(!result.replayed){
+  await invalidateCache('stats');await invalidateCache('products');
+  if(!result.audited)await logActivite(req.user.id,'REMBOURSEMENT','Remboursement vente #'+result.row.id,'Ventes',userId);
+ }
+ return require('../utils/response').sendResponse(res,200,publicSale(result.row,req.user),'Vente remboursée et stock restitué');
  }catch(e){next(e)}
 };

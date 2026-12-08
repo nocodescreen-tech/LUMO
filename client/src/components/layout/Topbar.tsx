@@ -6,8 +6,6 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from '../../hooks/useTranslation';
 import ConfirmModal from '../common/ConfirmModal';
 import api from '../../api/axios';
-import { io } from 'socket.io-client';
-import { toast } from 'sonner';
 
 // ─── Search removed per request ───────────────────────────────────────────────
 
@@ -45,28 +43,7 @@ const Topbar = () => {
             fetchNotifications();
             const interval = setInterval(fetchNotifications, 60000);
 
-            // Connexion WebSocket pour notifications temps réel
-            const socketUrl = (import.meta as any).env.VITE_API_BASE_URL?.replace('/api', '') || window.location.origin;
-            const socket = io(socketUrl);
-
-            // IMPORTANT: join with tenantId, not user.id
-            // Notifications are emitted to room `user_${tenantId}` (the shop owner's ID)
-            const roomId = (user as any).tenantId || user.id;
-            socket.emit('join', roomId);
-
-            socket.on('notification', (newNotif: any) => {
-                setNotifications(prev => [newNotif, ...prev]);
-                // Déclenchement du Toast visuel
-                toast.info(newNotif.titre, {
-                    description: newNotif.contenu || newNotif.message,
-                    duration: 5000,
-                });
-            });
-
-            return () => {
-                clearInterval(interval);
-                socket.disconnect();
-            };
+            return () => clearInterval(interval);
         }
     }, [user]);
 

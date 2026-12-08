@@ -1,3 +1,4 @@
+import {reportTheme as theme} from './reportTheme';
 import { normalizeAmount, getDisplayAmount, getEffectiveRate } from './currencyHelpers';
 import { openPrintWindow, writeAndPrint } from './printHelpers';
 
@@ -135,7 +136,7 @@ const formatCell = (val: any, col: ReportColumn, opts: ReportOptions, lang: Lang
   return esc(val);
 };
 
-export const generateReportPDF = (data: any[], opts: ReportOptions) => {
+export const buildReportHtml = (data: any[], opts: ReportOptions) => {
   const lang = getLang(opts.user);
   const rows = Array.isArray(data) ? data : [];
   if (!rows.length) return;
@@ -146,21 +147,14 @@ export const generateReportPDF = (data: any[], opts: ReportOptions) => {
   const rate = getEffectiveRate();
   const entreprise = opts.user?.entreprise || {};
 
-  const printWindow = openPrintWindow(
-    lang,
-    "Le navigateur a bloqué l'ouverture du rapport. Veuillez autoriser les pop-ups pour ce site.",
-    'The browser blocked report opening. Please allow pop-ups for this site.',
-  );
-  if (!printWindow) return;
-
   const altCurrency = displayCurrency === 'CDF' ? 'USD' : 'CDF';
 
   const logo = entreprise.logo
     ? `<img src="${esc(entreprise.logo)}" alt="Logo" style="height:64px;width:64px;object-fit:contain;border-radius:14px;border:1px solid #e2e8f0;padding:6px;background:#fff;"/>`
-    : `<div style="width:64px;height:64px;border-radius:14px;background:#155E58;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:24px;">${esc((entreprise.nom || 'L').charAt(0).toUpperCase())}</div>`;
+    : '';
 
   const headerRows = [
-    entreprise.nom && `<div style="font-size:22px;font-weight:900;color:#0f172a;letter-spacing:-0.5px;">${esc(entreprise.nom)}</div>`,
+    `<div style="font-size:22px;font-weight:900;color:#0f172a;letter-spacing:-0.5px;">${esc(entreprise.nom || 'LUMO')}</div>`,
     entreprise.adresse && `<div style="color:#64748b;font-size:13px;font-weight:600;">${esc(entreprise.adresse)}</div>`,
     (entreprise.telephone || opts.user?.telephone) && `<div style="color:#64748b;font-size:13px;font-weight:600;">📞 ${esc(entreprise.telephone || opts.user?.telephone)}</div>`,
     entreprise.email && `<div style="color:#64748b;font-size:13px;font-weight:600;">✉ ${esc(entreprise.email)}</div>`,
@@ -204,28 +198,32 @@ export const generateReportPDF = (data: any[], opts: ReportOptions) => {
     })
     .join('');
 
-  const html = `
-  <html>
+  return `<!doctype html>
+  <html lang="${lang}">
     <head>
-      <title>${esc(opts.title)} - ${esc(entreprise.nom || 'LUMO Pro')}</title>
+      <meta charset="utf-8">
+      <title>${esc(opts.title)}</title>
       <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800;900&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 32px 40px; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 32px 36px; }
         .report-box { max-width: 900px; margin: auto; }
-        .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 28px; padding-bottom: 24px; border-bottom: 3px solid #155E58; }
+        .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 18px; padding: 16px; border: 1px solid ${theme.line}; border-top: 5px solid ${theme.accent}; border-radius: 9px; background: ${theme.stripe}; }
         .brand { display: flex; align-items: center; gap: 14px; }
         .brand-info { display: flex; flex-direction: column; gap: 2px; }
         .title-block { text-align: right; }
         .title-block h1 { font-size: 26px; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; }
-        .title-block .badge { display: inline-block; margin-top: 6px; background: #155E58; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 1px; padding: 5px 12px; border-radius: 99px; text-transform: uppercase; }
-        .meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; font-size: 12px; color: #64748b; font-weight: 700; }
+        .title-block .badge { display: inline-block; margin-top: 6px; background: ${theme.accent}; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 1px; padding: 5px 12px; border-radius: 99px; text-transform: uppercase; }
+        .meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; font-size: 12px; color: ${theme.muted}; font-weight: 700; gap: 10px; flex-wrap: wrap; }
         .meta .date { background: #f1f5f9; padding: 6px 14px; border-radius: 99px; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
-        th { background: #1e293b; color: #fff; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; padding: 11px 12px; }
+        th { background: ${theme.ink}; color: #fff; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; padding: 11px 12px; }
         th:first-child { border-radius: 10px 0 0 0; }
         th:last-child { border-radius: 0 10px 0 0; }
-        td { font-size: 12.5px; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; }
+        td { font-size: 12.5px; overflow-wrap: anywhere; }
+        tbody tr:nth-child(even) td { background: ${theme.stripe}; }
         .totals-card { margin-left: auto; width: 340px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; margin-bottom: 24px; }
         .totals-title { background: #1e293b; color: #fff; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; padding: 10px 18px; }
         .footer { margin-top: 40px; border-top: 2px dashed #e2e8f0; padding-top: 16px; text-align: center; color: #94a3b8; font-size: 12px; font-weight: 600; }
@@ -233,7 +231,13 @@ export const generateReportPDF = (data: any[], opts: ReportOptions) => {
         @media print {
           body { padding: 0; }
           .report-box { max-width: 100%; }
-          @page { margin: 14mm 12mm; }
+          table { margin-bottom: 0; }
+          th, td { padding: 7px 9px !important; }
+          .totals-card { break-inside: avoid; margin-top: 12px; }
+          .footer { margin-top: 12px; padding-top: 8px; break-inside: avoid; }
+          .footer:not(.with-note) { display: none; }
+          * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+          @page { size: A4 ${columns.length>7?'landscape':'portrait'}; margin: 14mm 12mm; }
         }
       </style>
     </head>
@@ -248,13 +252,12 @@ export const generateReportPDF = (data: any[], opts: ReportOptions) => {
           </div>
           <div class="title-block">
             <h1>${esc(opts.title)}</h1>
-            <span class="badge">${t(lang, 'Rapport officiel', 'Official Report')}</span>
-            ${opts.subtitle ? `<div style="margin-top:8px;font-size:12px;color:#64748b;font-weight:700;">${esc(opts.subtitle)}</div>` : ''}
+            <span class="badge">${t(lang, 'Rapport interne', 'Internal report')}</span>
           </div>
         </div>
 
         <div class="meta">
-          <span>${t(lang, 'Période', 'Period')} : ${esc(opts.subtitle || t(lang, 'Toutes les données', 'All data'))}</span>
+          <span>${rows.length.toLocaleString(lang==='fr'?'fr-FR':'en-GB')} ${t(lang,'ligne(s) exportée(s)','exported row(s)')}${opts.subtitle?' · '+esc(opts.subtitle):''}</span>
           <span class="date">${t(lang, 'Généré le', 'Generated on')} : ${formatDate(new Date(), lang)}</span>
         </div>
 
@@ -265,16 +268,20 @@ export const generateReportPDF = (data: any[], opts: ReportOptions) => {
 
         ${totalsHtml ? `<div class="totals-card"><div class="totals-title">${t(lang, 'Synthèse', 'Summary')}</div>${totalsHtml}</div>` : ''}
 
-        <div class="footer">
-          <div class="brand">${esc(entreprise.nom || 'LUMO Pro')} — ${t(lang, 'Document généré par LUMO ERP', 'Document generated by LUMO ERP')}</div>
-          <div>${esc(entreprise.adresse || '')}${entreprise.telephone ? ' · ' + esc(entreprise.telephone) : ''}</div>
+        <div class="footer${opts.footerNote?' with-note':''}">
+          <div>${t(lang, 'Document généré par LUMO ERP', 'Document generated by LUMO ERP')}</div>
           ${opts.footerNote ? `<div style="margin-top:6px;">${esc(opts.footerNote)}</div>` : ''}
         </div>
       </div>
     </body>
   </html>`;
 
-  writeAndPrint(printWindow, html);
+};
+export const generateReportPDF=(data:any[],opts:ReportOptions)=>{
+ const html=buildReportHtml(data,opts);
+ if(!html)return;
+ const target=openPrintWindow(getLang(opts.user),'Le navigateur ne peut pas ouvrir le rapport.','The browser cannot open the report.');
+ if(target)writeAndPrint(target,html);
 };
 
 // Raccourci : rapport simple depuis une liste d'objets (comme exportToExcel avant)

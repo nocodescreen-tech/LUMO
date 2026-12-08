@@ -1,3 +1,5 @@
+import {reportTheme as theme} from './reportTheme';
+import {readTicketFormat, type TicketFormat} from './ticketFormat';
 import { normalizeAmount, getEffectiveRate } from './currencyHelpers';
 
 type Lang = 'fr' | 'en';
@@ -88,6 +90,7 @@ export const openPrintWindow = (lang: Lang, fr: string, en: string) => {
   document.body.appendChild(iframe);
   const printWindow = iframe.contentWindow;
   if (!printWindow) {
+    iframe.remove();
     alert(t(lang, fr, en));
     return null;
   }
@@ -103,28 +106,38 @@ export const writeAndPrint = (printWindow: Window, html: string) => {
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
+  const iframe = printWindow.frameElement;
+  let printed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cleanup: ReturnType<typeof setTimeout> | undefined;
+  const remove = () => {
+    if (cleanup) clearTimeout(cleanup);
+    iframe?.remove();
+  };
   const doPrint = () => {
+    if (printed) return;
+    printed = true;
+    if (timer) clearTimeout(timer);
+    printWindow.removeEventListener('load', doPrint);
+    printWindow.addEventListener('afterprint', remove, { once: true });
+    cleanup = setTimeout(remove, 120000);
     try {
       printWindow.focus();
       printWindow.print();
     } catch (error) {
+      remove();
       console.error('Print trigger error:', error);
     }
   };
-  // Si le document n'est pas encore prêt (polices/images), on attend son load ;
-  // sinon (déjà interactive/complete) on imprime après un court délai.
-  if (printWindow.document.readyState === 'loading') {
+  if (printWindow.document.readyState === 'complete') timer = setTimeout(doPrint, 100);
+  else {
     printWindow.addEventListener('load', doPrint, { once: true });
-    // Filet de sécurité : n'attend jamais plus de 2 s.
-    setTimeout(doPrint, 2000);
-  } else {
-    setTimeout(doPrint, 400);
+    timer = setTimeout(doPrint, 2000);
   }
 };
 
-export const generateInvoice = (data: any, user: any = null) => {
-  const lang = getPrintLanguage(user);
-  try {
+export const buildInvoiceHtml = (data: any, user: any = null) => {
+    const lang = getPrintLanguage(user);
     const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
     const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
     const rate = Number(data?.tauxChange || getEffectiveRate());
@@ -154,13 +167,6 @@ export const generateInvoice = (data: any, user: any = null) => {
     const altCurrency = invoiceData.currency === 'CDF' ? 'USD' : 'CDF';
     const getAltAmount = (amount: number) => normalizeAmount(amount, invoiceData.currency, altCurrency, rate);
 
-    const printWindow = openPrintWindow(
-      lang,
-      "Le navigateur a bloqué l'ouverture de la facture. Veuillez autoriser les pop-ups pour ce site.",
-      'The browser blocked invoice opening. Please allow pop-ups for this site.',
-    );
-    if (!printWindow) return;
-
     const companyName = esc(invoiceData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(invoiceData.entreprise?.adresse || t(lang, 'Adresse de l\'entreprise', 'Company address'));
     const companyPhone = esc(invoiceData.entreprise?.telephone || t(lang, 'Téléphone non défini', 'Phone not set'));
@@ -170,16 +176,17 @@ export const generateInvoice = (data: any, user: any = null) => {
     const total = Number(invoiceData.montantTotal || invoiceData.total || 0);
     const refunded = isRefundedSale(invoiceData);
 
-    const html = `
-      <html>
+    return `<!doctype html>
+      <html lang="${lang}">
         <head>
+          <meta charset="utf-8">
           <title>${t(lang, 'Facture', 'Invoice')} #${invoiceNumber}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; }
             .invoice-box { max-width: 800px; margin: auto; }
             .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
-            .logo { font-size: 24px; font-weight: 800; color: #155E58; }
+            .logo { font-size: 24px; font-weight: 800; color: ${theme.accent}; }
             .title { font-size: 32px; font-weight: 800; text-align: right; }
             .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-bottom: 40px; }
             .info-block h4 { margin-bottom: 8px; color: #64748b; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
@@ -189,7 +196,7 @@ export const generateInvoice = (data: any, user: any = null) => {
             .total-section { display: flex; justify-content: flex-end; }
             .total-card { background: #f8fafc; padding: 24px; border-radius: 12px; width: 300px; }
             .total-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
-            .grand-total { font-weight: 800; font-size: 24px; color: #155E58; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px; flex-direction: column; align-items: flex-end; gap: 4px; }
+            .grand-total { font-weight: 800; font-size: 24px; color: ${theme.accent}; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px; flex-direction: column; align-items: flex-end; gap: 4px; }
             @media print { body { padding: 0; } .no-print { display: none; } }
           </style>
         </head>
@@ -197,13 +204,13 @@ export const generateInvoice = (data: any, user: any = null) => {
           <div class="invoice-box">
             <div class="header">
               <div>
-                 ${invoiceData.entreprise?.logo ? `<img src="${esc(invoiceData.entreprise.logo)}" alt="Logo" style="height: 60px; object-fit: contain; margin-bottom: 12px; display: block;">` : `<div class="logo">${companyName}</div>`}
-                 <div style="font-weight: 800; font-size: 16px;">${companyName}</div>
+                 ${invoiceData.entreprise?.logo ? `<img src="${esc(invoiceData.entreprise.logo)}" alt="Logo" style="height: 60px; object-fit: contain; margin-bottom: 12px; display: block;">` : ''}
+                 <div class="logo">${companyName}</div>
                  <p style="color: #64748b; margin-top: 4px;">${companyAddress}</p>
                  <p style="color: #64748b;">${companyPhone}</p>
               </div>
               <div style="text-align: right;">
-                 <div class="title" style="font-size: 36px; font-weight: 900; color: #1e293b; letter-spacing: -1px;">${t(lang, 'FACTURE', 'INVOICE')}</div>
+                 <div class="title" style="font-size: 36px; font-weight: 900; color: ${theme.ink}; letter-spacing: -1px;">${t(lang, 'FACTURE', 'INVOICE')}</div>
                  <p style="color: #64748b; font-weight: 600; margin-top: 4px;">${t(lang, 'Paiement', 'Payment')}: ${paymentMethod}</p>
               </div>
             </div>
@@ -217,7 +224,7 @@ export const generateInvoice = (data: any, user: any = null) => {
               </div>
               <div class="info-block" style="text-align: right; background: #f8fafc; padding: 20px; border-radius: 12px;">
                 <h4>${t(lang, 'Détails de facturation', 'Billing details')}</h4>
-                <p style="font-weight: 600; color: #0f172a; margin-top: 4px;">${t(lang, 'N° Facture', 'Invoice No.')}: <span style="color: #155E58;">#${invoiceNumber}</span></p>
+                <p style="font-weight: 600; color: #0f172a; margin-top: 4px;">${t(lang, 'N° Facture', 'Invoice No.')}: <span style="color: ${theme.accent};">#${invoiceNumber}</span></p>
                 <p style="font-weight: 600; color: #0f172a;">${t(lang, 'Date', 'Date')}: ${formatPrintDate(invoiceData.date || invoiceData.createdAt || Date.now(), lang)}</p>
               </div>
             </div>
@@ -269,7 +276,7 @@ export const generateInvoice = (data: any, user: any = null) => {
                   <span>${t(lang, 'Sous-total', 'Subtotal')}</span>
                   <span>${formatAmount(total, invoiceData.currency)}</span>
                 </div>
-                <div class="total-row grand-total" style="background: #1e293b; color: white; margin: 16px -24px -24px; padding: 20px 24px; border-radius: 0 0 16px 16px;">
+                <div class="total-row grand-total" style="background: ${theme.ink}; color: white; margin: 16px -24px -24px; padding: 20px 24px; border-radius: 0 0 16px 16px;">
                   <div style="display: flex; justify-content: space-between; width: 100%; align-items: center;">
                     <span style="font-size: 16px;">${t(lang, 'Net à Payer', 'Net to pay')}</span>
                     <span style="color: #4ade80;">${formatAmount(total, invoiceData.currency)}</span>
@@ -290,19 +297,26 @@ export const generateInvoice = (data: any, user: any = null) => {
       </html>
     `;
 
-    writeAndPrint(printWindow, html);
-  } catch (error) {
-    console.error('Invoice generation error:', error);
-    alert(t(lang, 'Une erreur est survenue lors de la génération de la facture.', 'An error occurred while generating the invoice.'));
+};
+export const generateInvoice = (data: any, user: any = null) => {
+  const lang=getPrintLanguage(user);
+  try {
+    const html=buildInvoiceHtml(data,user);
+    const target=openPrintWindow(lang,'Le navigateur ne peut pas ouvrir la facture.','The browser cannot open the invoice.');
+    if(target)writeAndPrint(target,html);
+  } catch(error) {
+    console.error('Invoice generation error:',error);
+    alert(t(lang,'Impossible de préparer la facture.','Unable to prepare the invoice.'));
   }
 };
 
-export const generateTicket = (data: any, user: any = null) => {
-  const lang = getPrintLanguage(user);
-  try {
+export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat = readTicketFormat()) => {
+    const lang = getPrintLanguage(user);
+    const widthMm = width === 58 ? 58 : 80;
     const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
     const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
-    const rate = Number(data?.tauxChange || getEffectiveRate());
+    const rate = Number(data?.tauxChange);
+    const hasRate = Number.isFinite(rate) && rate > 0;
     const storedTotal = Number(data?.montantTotal || data?.total || 0);
     // storedTotal is already in saleCurrency (data.devise). No need to normalize it from shopCurrency!
     const displayTotal = storedTotal;
@@ -326,13 +340,6 @@ export const generateTicket = (data: any, user: any = null) => {
     const altCurrency = ticketData.currency === 'CDF' ? 'USD' : 'CDF';
     const getAltAmount = (amount: number) => normalizeAmount(amount, ticketData.currency, altCurrency, rate);
 
-    const printWindow = openPrintWindow(
-      lang,
-      "Le navigateur a bloqué l'ouverture du document. Veuillez autoriser les pop-ups pour ce site.",
-      'The browser blocked document opening. Please allow pop-ups for this site.',
-    );
-    if (!printWindow) return;
-
     const companyName = esc(ticketData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(ticketData.entreprise?.adresse || '');
     const companyPhone = esc(ticketData.entreprise?.telephone || '');
@@ -340,44 +347,60 @@ export const generateTicket = (data: any, user: any = null) => {
     const total = Number(ticketData.montantTotal || ticketData.total || 0);
     const clientName = esc(ticketData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
     const paymentMethod = esc(ticketData.methodePaiement || t(lang, 'Espèces', 'Cash'));
-    const amountReceived = Number(ticketData.montantRecu || total);
+    const amountReceived = Number(ticketData.montantRecu ?? 0);
+    const method = String(ticketData.methodePaiement ?? '').trim().toLowerCase();
+    const isCash = ['espèces', 'especes', 'cash'].includes(method);
+    const isCredit = ['crédit', 'credit'].includes(method);
+    const canShowTender = isCash && Number.isFinite(amountReceived) && amountReceived > 0 && !isRefundedSale(ticketData);
+    const stamp = ticketData.date || ticketData.createdAt;
     const changeDue = Math.max(0, amountReceived - total);
     const refunded = isRefundedSale(ticketData);
+    const creditDeposit = Number.isFinite(amountReceived) && amountReceived > 0 && amountReceived < total ? amountReceived : 0;
+    const initialBalance = Number((total - creditDeposit).toFixed(ticketData.currency === 'USD' ? 2 : 0));
 
-    const html = `
-      <html>
+    return `<!doctype html>
+      <html lang="${lang}">
         <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>${t(lang, 'Ticket', 'Receipt')} #${ticketNumber}</title>
           <style>
             @page { margin: 0; }
             body { 
               font-family: 'Courier New', Courier, monospace; 
-              width: 80mm; 
+              --ticket-width: ${widthMm}mm;
+              width: var(--ticket-width);
+              max-width: 100%;
+              box-sizing: border-box;
               margin: 0; 
-              padding: 5mm;
-              font-size: 12px;
+              padding: ${widthMm===58?3:4}mm;
+              background: #fff;
+              overflow-wrap: anywhere;
+              font-size: ${widthMm===58?11:12}px;
               color: #000;
             }
             .text-center { text-align: center; }
             .bold { font-weight: bold; }
             .header { margin-bottom: 5mm; border-bottom: 1px dashed #000; padding-bottom: 2mm; }
             .logo { font-size: 16px; font-weight: bold; }
+            .ticket-logo { display: block; width: auto; height: auto; max-width: 100%; max-height: 40px; object-fit: contain; margin: 0 auto 4mm; }
             .item-row { display: flex; justify-content: space-between; margin-bottom: 1mm; align-items: flex-start; word-break: break-word; }
             .separator { border-top: 1px dashed #000; margin: 2mm 0; }
             .total-row { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; align-items: center; }
             .footer { margin-top: 5mm; font-size: 10px; border-top: 1px dashed #000; padding-top: 2mm; }
-            @media print { body { width: 80mm; } }
+            .item-row > div { min-width: 0; }
+            @media print { body { width: var(--ticket-width); } }
           </style>
         </head>
         <body>
           <div class="header text-center">
-            ${ticketData.entreprise?.logo ? `<img src="${esc(ticketData.entreprise.logo)}" alt="Logo" style="height: 40px; object-fit: contain; margin-bottom: 4mm;">` : `<div class="logo">${companyName}</div>`}
-            <div style="font-weight: bold; font-size: 14px;">${companyName}</div>
+            ${ticketData.entreprise?.logo ? `<img class="ticket-logo" src="${esc(ticketData.entreprise.logo)}" alt="Logo">` : ''}
+            <div class="logo">${companyName}</div>
             <div>${companyAddress}</div>
             <div>${companyPhone ? `${t(lang, 'Tel', 'Tel')}: ${companyPhone}` : ''}</div>
             <div class="separator"></div>
             <div class="bold">${t(lang, 'TICKET', 'RECEIPT')} #${ticketNumber}</div>
-            <div>${t(lang, 'Date', 'Date')}: ${formatPrintDate(ticketData.date || ticketData.createdAt || Date.now(), lang)}</div>
+            <div>${t(lang, 'Date', 'Date')}: ${stamp?formatPrintDate(stamp,lang):'—'}</div>
             <div>${t(lang, 'Client', 'Customer')}: ${clientName}</div>
             <div>${t(lang, 'Paiement', 'Payment')}: ${paymentMethod}</div>
             ${refunded ? `<div style="font-weight:bold;margin-top:2mm;">${t(lang, 'REMBOURSÉ', 'REFUNDED')}</div>` : ''}
@@ -396,8 +419,7 @@ export const generateTicket = (data: any, user: any = null) => {
               <div class="item-row">
                               <div style="flex: 2;">${esc(item.nomAffiche || item.nom)}${metaStr ? `<br/><span style="font-size:9px;">${metaStr}</span>` : ''}<br/><span style="font-size:9px;">${formatAmount(pu, ticketData.currency)} x${quantity}</span></div>
                 <div style="flex: 1.5; text-align: right;">
-                  ${formatAmount(lineTotal, ticketData.currency)}<br/>
-                  <span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>
+                  ${formatAmount(lineTotal, ticketData.currency)}${hasRate?`<br/><span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>`:''}
                 </div>
               </div>
               `;
@@ -410,18 +432,24 @@ export const generateTicket = (data: any, user: any = null) => {
             <span>${t(lang, 'TOTAL', 'TOTAL')}</span>
             <div style="text-align: right;">
               <div>${formatAmount(total, ticketData.currency)}</div>
-              <div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>
+              ${hasRate?`<div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>`: ''}
             </div>
           </div>
-          ${amountReceived > 0 ? `
+          ${canShowTender ? `
           <div style="margin-top:2mm;font-size:11px;">
             <div style="display:flex;justify-content:space-between;"><span>${t(lang, 'Montant reçu', 'Amount received')}</span><span>${formatAmount(amountReceived, ticketData.currency)}</span></div>
             <div style="display:flex;justify-content:space-between;font-weight:bold;"><span>${t(lang, 'Monnaie à rendre', 'Change')}</span><span>${formatAmount(changeDue, ticketData.currency)}</span></div>
           </div>` : ''}
 
+          ${isCredit && !refunded && Number.isFinite(total) && total > 0 ? `
+          <div style="margin-top:2mm;font-size:11px;">
+            ${creditDeposit > 0 ? `<div class="item-row"><span>${t(lang,'Acompte encaissé','Deposit received')}</span><span>${formatAmount(creditDeposit, ticketData.currency)}</span></div>` : ''}
+            <div class="item-row"><strong>${t(lang,'Solde à la vente','Balance at sale')}</strong><span>${formatAmount(initialBalance, ticketData.currency)}</span></div>
+          </div>` : ''}
+
           <div class="footer text-center">
             <p>${t(lang, 'Merci de votre visite !', 'Thank you for your visit!')}</p>
-            <p>${t(lang, 'A bientôt', 'See you soon')}</p>
+            <p>${t(lang, 'À bientôt', 'See you soon')}</p>
             <div style="margin-top: 5mm;">${t(lang, 'Logiciel LUMO Pro', 'LUMO Pro Software')}</div>
           </div>
 
@@ -429,10 +457,17 @@ export const generateTicket = (data: any, user: any = null) => {
       </html>
     `;
 
-    writeAndPrint(printWindow, html);
+};
+
+export const generateTicket = (data: any, user: any = null, width: TicketFormat = readTicketFormat()) => {
+  const lang = getPrintLanguage(user);
+  try {
+    const html = buildTicketHtml(data, user, width);
+    const target = openPrintWindow(lang, 'Le navigateur ne peut pas ouvrir le ticket.', 'The browser cannot open the receipt.');
+    if (target) writeAndPrint(target, html);
   } catch (error) {
     console.error('Receipt generation error:', error);
-    alert(t(lang, 'Une erreur est survenue lors de la génération du ticket.', 'An error occurred while generating the receipt.'));
+    alert(t(lang, 'Impossible de préparer le ticket.', 'Unable to prepare the receipt.'));
   }
 };
 
@@ -461,11 +496,11 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
           <title>${t(lang, 'Bilan Mensuel - LUMO', 'Monthly Report - LUMO')}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; background: #fff; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; background: #fff; }
             .report-box { max-width: 900px; margin: auto; border: 1px solid #e2e8f0; padding: 40px; border-radius: 20px; }
             .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
-            .title { font-size: 28px; font-weight: 800; color: #1e293b; }
-            .period { background: #f1f5f9; padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; color: #155E58; }
+            .title { font-size: 28px; font-weight: 800; color: ${theme.ink}; }
+            .period { background: #f1f5f9; padding: 8px 16px; border-radius: 99px; font-weight: 700; font-size: 14px; color: ${theme.accent}; }
             .stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; margin-bottom: 40px; }
             .stat-card { padding: 24px; border-radius: 16px; border: 1px solid #f1f5f9; background: #f8fafc; }
             .stat-label { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 8px; }
@@ -475,7 +510,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
             th { text-align: left; padding: 12px; border-bottom: 2px solid #f1f5f9; color: #64748b; font-size: 12px; }
             td { padding: 12px; border-bottom: 1px solid #f1f5f9; font-size: 14px; font-weight: 600; }
             .section-title { font-size: 18px; font-weight: 800; margin-top: 40px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
-            .section-title::before { content: ""; width: 4px; height: 18px; background: #155E58; border-radius: 4px; }
+            .section-title::before { content: ""; width: 4px; height: 18px; background: ${theme.accent}; border-radius: 4px; }
             
             @media print {
               body { padding: 0; margin: 0; background: #fff; color: #000; }
@@ -506,7 +541,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
             </div>
             <div class="stat-card">
               <div class="stat-label">${t(lang, 'Bénéfice Net', 'Net Profit')}</div>
-              <div class="stat-value" style="color: #155E58;">${formatAmount(getMainAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), displayCurrency)}</div>
+              <div class="stat-value" style="color: ${theme.accent};">${formatAmount(getMainAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), displayCurrency)}</div>
               <div class="stat-sub">≈ ${formatAltAmount(getAltAmount(Number((data?.totals?.profit ?? data?.totals?.revenue ?? 0))), altCurrency)}</div>
             </div>
           </div>
@@ -609,7 +644,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
           <title>${t(lang, 'Rapport de Caisse', 'Cash Session Report')} - ${esc(session?.id)}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
-            body { font-family: 'Plus Jakarta Sans', sans-serif; color: #1e293b; padding: 40px; }
+            body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; }
             .report-box { max-width: 800px; margin: auto; border: 1px solid #e2e8f0; padding: 40px; border-radius: 24px; }
             .header { text-align: center; margin-bottom: 40px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
             .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
@@ -618,7 +653,7 @@ export const generateCashSessionReport = (session: any, user: any) => {
             .stat-value { font-size: 20px; font-weight: 800; color: #0f172a; }
             .stat-sub { font-size: 12px; font-weight: 600; color: #94a3b8; margin-top: 4px; }
             .detail-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f1f5f9; font-weight: 600; align-items: center; }
-            .total-box { margin-top: 30px; background: #1e293b; color: white; padding: 24px; border-radius: 16px; }
+            .total-box { margin-top: 30px; background: ${theme.ink}; color: white; padding: 24px; border-radius: 16px; }
             .diff-box { margin-top: 20px; padding: 16px; border-radius: 12px; text-align: center; font-weight: 800; }
           </style>
         </head>

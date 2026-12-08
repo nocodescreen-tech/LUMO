@@ -8,6 +8,7 @@ router.get('/summary',c.summary);
 router.get('/preferences',c.getPreferences);
 router.put('/preferences',c.setPreferences);
 router.post('/refresh',c.refresh);
+router.post('/test',c.testNotice);
 router.put('/mark-all-read',c.markAllAsRead);
 router.put('/:id/read',c.markAsRead);
 router.delete('/all',c.deleteAllNotifications);

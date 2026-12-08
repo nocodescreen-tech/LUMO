@@ -46,7 +46,7 @@ const logoBlockLight = () => `
 // ─────────────────────────────────────────────────────────────
 //  RESEND (primary) — simple HTTP API, works on every cloud
 // ─────────────────────────────────────────────────────────────
-const sendViaResend = async ({ email, subject, html, attachments }) => {
+const sendViaResend = async ({ email, subject, html, text, attachments }) => {
     const { Resend } = require('resend');
     const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -57,7 +57,8 @@ const sendViaResend = async ({ email, subject, html, attachments }) => {
         from: fromEmail,
         to: [email],
         subject,
-        html,
+        ...(html !== undefined ? {html} : {}),
+        ...(text !== undefined ? {text} : {}),
     };
 
     if (attachments && attachments.length > 0) {
@@ -79,7 +80,7 @@ const sendViaResend = async ({ email, subject, html, attachments }) => {
 // ─────────────────────────────────────────────────────────────
 //  NODEMAILER (fallback SMTP) — utilisé si RESEND_API_KEY absent
 // ─────────────────────────────────────────────────────────────
-const sendViaSMTP = async ({ email, subject, html, attachments }) => {
+const sendViaSMTP = async ({ email, subject, html, text, attachments }) => {
     const smtpUser  = (process.env.SMTP_USER || '').replace(/['"]/g, '').trim();
     const smtpPass  = (process.env.SMTP_PASS || '').replace(/['"]/g, '').replace(/\s/g, '');
     const smtpHost  = (process.env.SMTP_HOST || 'smtp.gmail.com').replace(/['"]/g, '').trim();
@@ -106,7 +107,7 @@ const sendViaSMTP = async ({ email, subject, html, attachments }) => {
     });
 
     try {
-        const info=await transporter.sendMail({from:fromFinal,to:email,subject,html,attachments:attachments||[]});
+        const info=await transporter.sendMail({from:fromFinal,to:email,subject,html,text,attachments:attachments||[]});
         if(!Array.isArray(info.accepted)||!info.accepted.length)throw new Error('Email non accepté');
         return true;
     } finally { transporter.close(); }

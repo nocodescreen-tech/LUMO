@@ -19,6 +19,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.use(require('../utils/operationalMetrics').observe);
  app.use(express.json());
  app.use(require('cookie-parser')());
+ app.get('/auth/profile',protect,require('../controllers/authController').getProfile);
  app.post('/auth/refresh',require('../middleware/sessionOrigin').protectRefresh,require('../controllers/authController').refreshAccessToken);
  app.get('/test-failure',(_req,_res,next)=>next(new Error('SECRET_TEST_VALUE')));
  app.post('/sales',protect,checkPermission('pos'),sale.createSale);
@@ -40,6 +41,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.use('/contact',require('../routes/contactRoutes'));
  app.use('/newsletter',require('../routes/newsletterRoutes'));
  app.use('/ai',require('../routes/aiRoutes'));
+ app.use('/auth',require('../routes/authRoutes'));
  app.use('/notifications',require('../routes/notificationRoutes'));
  app.use('/backup',require('../routes/backupRoutes'));
  app.use('/support',require('../routes/supportRoutes'));
@@ -117,6 +119,40 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await post('/staff-payments',{staffId:member.id,amount:1000,devise:'CDF',operationId:'payroll-test-key-0001'})).status).toBe(200);
  });
  test('journal entries cannot be changed',async()=>{const row=await JournalEntry.findOne();await expect(row.update({amount:99})).rejects.toThrow();});
+ test('workspace module plan is owner-only, shared with staff, and isolated between businesses',async()=>{
+  const actor=async(label,role,parentId=null)=>{
+   const sessionId='workspace-module-test-'+label;
+   const row=await User.create({nom:'Module test '+label,email:'module-'+label+'@example.com',motDePasse:'TestOnlyPassword123!',
+    role,parentId,isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}],preferences:{}});
+   return {row, auth:'Bearer '+generateToken(row.id,sessionId).accessToken};
+  };
+  const owner=await actor('owner','admin'), other=await actor('other','admin');
+  const staff=await actor('staff','caissier',owner.row.id),url='/workspace/module-settings';
+  const read=(path,auth)=>request(app).get(path).set('Authorization',auth);
+  const change=(auth,id,enabled,revision)=>request(app).put(url).set('Authorization',auth).send({id,enabled,revision});
+  const fresh=await actor('fresh','admin');
+  await sequelize.transaction(transaction=>require('../utils/workspaceModules').initialize(fresh.row.id,transaction));
+  expect((await read('/auth/profile',fresh.auth)).body.user.workspaceModules).toEqual([]);
+  const freshModules=await read(url,fresh.auth);
+  expect(freshModules.body.data.plan).toMatchObject({revision:1,enabled:[],configured:true});
+  expect(freshModules.body.data.core).toEqual(['products','sales','clients']);
+  expect((await read(url,owner.auth)).body.data.plan.revision).toBe(0);
+  expect((await change(staff.auth,'pos',false,0)).status).toBe(403);
+  expect((await change(owner.auth,'pos',false,0)).body.data.plan.enabled).not.toContain('pos');
+  const active=await change(owner.auth,'barcode',true,1);
+  expect(active.status).toBe(200);expect(active.body.data.added).toEqual(['pos','barcode']);
+  expect((await change(owner.auth,'pos',false,2)).body).toMatchObject({error:'MODULE_REQUIRED',blockers:['barcode']});
+  expect((await change(owner.auth,'barcode',false,1)).body.error).toBe('MODULE_PLAN_CHANGED');
+  expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(active.body.data.plan.enabled);
+  expect((await read('/auth/profile',other.auth)).body.user.workspaceModules).toBeNull();
+  expect((await change(owner.auth,'accounting',false,2)).body.blockers).toContain('treasury');
+  const financeOff=await change(owner.auth,'treasury',false,2);expect(financeOff.status).toBe(200);
+  const accountOff=await change(owner.auth,'accounting',false,3);expect(accountOff.status).toBe(200);
+  const financeOn=await change(owner.auth,'treasury',true,4);expect(financeOn.body.data.added).toEqual(['accounting','treasury']);
+  expect((await change(owner.auth,'hr',false,5)).body.blockers).toEqual(['staffAssignments','leave','payroll']);
+  expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(financeOn.body.data.plan.enabled);
+
+ });
  test('workspace trial, concurrent quota and tenant isolation',async()=>{
  const get=(url,token=ta)=>request(app).get(url).set('Authorization','Bearer '+token);
  const r=await get('/workspace/context');expect(r.status).toBe(200);expect(r.body.data.subscription.plan).toBe('TRIAL');
@@ -220,9 +256,25 @@ suite('Commercial PostgreSQL integration',()=>{
  test('encrypted backup is authenticated, tenant bound and includes ledger without credentials',async()=>{
  const previous=process.env.LUMO_BACKUP_KEY_HEX;process.env.LUMO_BACKUP_KEY_HEX=require('crypto').randomBytes(32).toString('hex');
  try{
+ const {GlobalSetting}=require('../models');
+ const settingRows=[
+  {key:'workspace_modules_v1:'+a.id,value:JSON.stringify({revision:1,catalogVersion:2,enabled:['documents']})},
+  {key:'document_issuer_v1:'+a.id,value:JSON.stringify({revision:1,fields:{name:'Émetteur de recette',footer:'Note de recette'}})},
+  {key:'document_issuer_v1:'+b.id,value:JSON.stringify({revision:1,fields:{name:'Autre entreprise de recette'}})},
+  {key:'backup_fixture_platform_excluded',value:'Donnée fictive de plateforme'},
+ ];
+ await GlobalSetting.bulkCreate(settingRows);
  const r=await request(app).get('/backup/export').set('Authorization','Bearer '+ta);expect(r.status).toBe(200);
  const envelope=r.body;expect(envelope.format).toBe('LUMO-ARCHIVE-2');expect(envelope.ciphertext).toBeTruthy();
  const payload=require('../utils/backupArchive').open(envelope,a.id);expect(payload.data.products.every(x=>x.userId===a.id)).toBe(true);expect(payload.data.journal.length).toBeGreaterThan(0);
+ expect(payload.data.workspaceModulePlan).toEqual([{revision:1,enabled:['documents']}]);
+ expect(payload.data.billingProfile).toEqual([{revision:1,fields:expect.objectContaining({name:'Émetteur de recette',footer:'Note de recette'})}]);
+ expect(JSON.stringify(payload.data)).not.toMatch(/Autre entreprise de recette|Donnée fictive de plateforme/);
+ const h=await request(app).get('/backup/history?page=2&limit=1').set('Authorization','Bearer '+ta);
+ expect(h.status).toBe(200);expect(h.headers['cache-control']).toBe('no-store');
+ expect(h.body.data.lastSuccess).toEqual({mode:'DOWNLOAD',status:'GENERATED',finishedAt:expect.any(String)});
+ const preview=await post('/backup/preview',envelope);
+ expect(preview.body.counts).toMatchObject({workspaceModulePlan:1,billingProfile:1});
  expect(JSON.stringify(payload.data.subUsers)).not.toContain('motDePasse');expect(payload.owner).not.toHaveProperty('activeSessions');
  expect((await post('/backup/preview',envelope)).status).toBe(200);
  const tampered={...envelope,tag:Buffer.alloc(16).toString('base64')};expect((await post('/backup/preview',tampered)).status).toBe(400);
@@ -231,7 +283,10 @@ suite('Commercial PostgreSQL integration',()=>{
  const platform=await User.findOne({where:{role:'superadmin'}}),token=generateToken(platform.id,'test-session').accessToken;
  expect((await request(app).get('/superadmin/backups').set('Authorization','Bearer '+ta)).status).toBe(403);
  const meta=await request(app).get('/superadmin/backups').set('Authorization','Bearer '+token);expect(meta.status).toBe(200);expect(meta.body.data.rows.some(x=>x.status==='GENERATED')).toBe(true);expect(JSON.stringify(meta.body)).not.toContain(envelope.ciphertext);
- }finally{if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
+ }finally{
+  const {GlobalSetting}=require('../models');
+  await GlobalSetting.destroy({where:{key:['workspace_modules_v1:'+a.id,'document_issuer_v1:'+a.id,'document_issuer_v1:'+b.id,'backup_fixture_platform_excluded']}});
+  if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
  });
  test('warehouse transfers preserve global stock and restrict legacy sales',async()=>{
  const {Warehouse,Organization,WarehouseBalance}=require('../models');
@@ -379,6 +434,18 @@ suite('Commercial PostgreSQL integration',()=>{
  const body={clientId:client.id,currency:'USD',validUntil:'2099-12-31',items:[{id:p.id,quantity:2,unitPrice:1}],operationId:'quote-create-test-001'};
  const before=await JournalEntry.count({where:{userId:a.id}});
  const r=await post('/documents/quotes',body);expect(r.status).toBe(201);expect(Number(r.body.data.total)).toBe(20);const id=r.body.data.id;
+ const read=(path)=>request(app).get(path).set('Authorization','Bearer '+ta);
+ const billingPath='/documents/billing-profile';
+ const initial=await read(billingPath);expect(initial.status).toBe(200);
+ const profile={revision:initial.body.data.revision,fields:{name:'LUMO Facturation Démo',registration:'REG-DEMO',taxId:'TAX-DEMO',footer:'Pied de page de test'}};
+ const putBilling=(value,token)=>request(app).put(billingPath).set('Authorization','Bearer '+token).send(value);
+ const saved=await putBilling(profile,ta);
+ expect(saved.status).toBe(200);expect(saved.body.data.revision).toBe(profile.revision+1);
+ expect((await putBilling(profile,ta)).status).toBe(409);
+ const other=await request(app).get(billingPath).set('Authorization','Bearer '+generateToken(b.id,'support-test').accessToken);
+ expect(other.status).toBe(200);expect(other.body.data.issuer.name).not.toBe(profile.fields.name);
+ const original=await read('/documents/'+id);expect(original.body.data.document.issuer.name).toBe(r.body.data.issuer.name);
+
  expect((await post('/documents/quotes',body)).status).toBe(200);expect((await p.reload()).stock).toBe(5);
  const action=(expectedStatus,status,extra={})=>post('/documents/'+id+'/status',{expectedStatus,status,reason:'Test',operationId:'quote-'+status+'-test-0001',...extra});
  expect((await action('DRAFT','ISSUED')).status).toBe(201);
@@ -390,6 +457,11 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await post('/sales',payload(p,2,10,{quoteId:id,clientId:client.id}))).status).toBe(409);
  const after=await JournalEntry.count({where:{userId:a.id}});expect(after).toBeGreaterThan(before);
  const invoice=await post('/documents/issue',{type:'INVOICE',saleId:sale.body.data.id,operationId:'invoice-create-0001'});expect(invoice.status).toBe(201);
+ expect(invoice.body.data.issuer).toMatchObject(profile.fields);
+ expect((await putBilling({revision:saved.body.data.revision,fields:{}},ta)).status).toBe(200);
+ const historicalInvoice=await read('/documents/'+invoice.body.data.id);
+ expect(historicalInvoice.body.data.document.issuer).toMatchObject(profile.fields);
+
  const second=await post('/documents/issue',{type:'INVOICE',saleId:sale.body.data.id,operationId:'invoice-create-0002'});expect(second.body.data.id).toBe(invoice.body.data.id);
  expect((await post('/documents/issue',{type:'DELIVERY',saleId:sale.body.data.id,reason:'Test',operationId:'delivery-test-0001'})).status).toBe(400);
  expect((await post('/documents/issue',{type:'DELIVERY',saleId:sale.body.data.id,reason:'Test',handoverConfirmed:true,operationId:'delivery-test-0002'})).status).toBe(201);
@@ -429,8 +501,19 @@ suite('Commercial PostgreSQL integration',()=>{
   const p=await Product.create({nom:'USD product',prix:50,prixAchat:10,devise:'USD',stock:3,userId:owner.id});
   const cust=await Client.create({nom:'USD customer',userId:owner.id});
   expect((await send('/cash/open',{openingBalance:100})).status).toBe(201);
-  const sale=await send('/sales',payload(p,1,50,{methodePaiement:'Crédit',clientId:cust.id,operationId:'receivable-fx-sale-001'}));
+  const op='receivable-fx-sale-001';
+  const salePayload=payload(p,1,50,{methodePaiement:'Crédit',clientId:cust.id,operationId:op});
+  const lookup=()=>request(app).get('/finance/operations/sale.create/'+op).set('Authorization','Bearer '+token);
+  expect((await lookup()).body.data).toMatchObject({committed:false,resourceId:null});
+  const sale=await send('/sales',salePayload);
   expect(sale.status).toBe(201);
+  const receipt=await lookup();
+  expect(receipt.body.data.committed).toBe(true);
+  expect(String(receipt.body.data.resourceId)).toBe(String(sale.body.data.id));
+  const sameSale=await send('/sales',salePayload);
+  expect(sameSale.status).toBe(200);
+  expect(sameSale.body.data.id).toBe(sale.body.data.id);
+  expect(Number((await p.reload()).stock)).toBe(2);
   const row=await Receivable.findOne({where:{userId:owner.id,saleId:sale.body.data.id}});
   const path='/finance/receivables/'+row.id+'/payments';
   const payment={montant:75000,currency:'USD',tenderCurrency:'CDF',exchangeRateExpected:2500,operationId:'receivable-fx-pay-cdf-001'};
@@ -451,6 +534,11 @@ suite('Commercial PostgreSQL integration',()=>{
   const entry=await JournalEntry.findOne({where:{userId:owner.id,event:'DEBT_PAYMENT'}});
   expect(entry).toMatchObject({debitAccount:'CASH',creditAccount:'RECEIVABLE',currency:'USD'});
   expect(Number(entry.amount)).toBe(30);
+  const closed=await send('/cash/close',{sessionId:cash.id,branchKey:0,closingBalance:130});
+  expect(closed.status).toBe(200);
+  await cash.reload();
+  expect(cash.status).toBe('CLOSED');
+  expect(Number(cash.closingBalance)).toBe(130);
  });
  test('repair advances are liabilities until invoicing and refunds are single-use',async()=>{
  const {RepairBill,RepairPayment}=require('../models');
@@ -766,6 +854,67 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await get('/notifications/summary')).body.data.unread).toBe(await Notification.count({where:{...svc.visibility(a),lu:false}}));
  expect((await get('/notifications/center',token)).body.data.rows.every(x=>x.userId===staff.id)).toBe(true);
  });
+ test('account sessions show only safe metadata and revoke other sign-ins without closing the current one',async()=>{
+  const stamp='2026-12-08T06:00:00.000Z';
+  const actor=await User.create({nom:'Sessions recette',email:'sessions-fixture@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',isVerified:true,isAdminValidated:true,activeSessions:[
+   {sessionId:'sessions-current',createdAt:stamp,userAgent:'Mozilla Android Chrome/120.0',ip:'192.0.2.1'},
+   {sessionId:'sessions-older',createdAt:stamp,userAgent:'Mozilla Windows Firefox/100.0',ip:'192.0.2.2'},
+   {sessionId:'sessions-other',createdAt:stamp},
+  ]});
+  const current=generateToken(actor.id,'sessions-current').accessToken;
+  const older=generateToken(actor.id,'sessions-older').accessToken;
+  const list=(token)=>request(app).get('/auth/sessions').set('Authorization','Bearer '+token);
+  const remove=(id)=>request(app).delete('/auth/sessions/'+id).set('Authorization','Bearer '+current);
+  const r=await list(current);expect(r.status).toBe(200);expect(r.headers['cache-control']).toBe('no-store');
+  const sessions=r.body.data.sessions;
+  expect(sessions).toHaveLength(3);expect(sessions[0]).toMatchObject({current:true,device:'Android',browser:'Chrome'});
+  for(const s of sessions)expect(Object.keys(s).sort()).toEqual(['browser','createdAt','current','device','id']);
+  expect(JSON.stringify(sessions)).not.toMatch(/sessions-current|192\.0\.2\.|Firefox\/100/);
+  expect((await remove(sessions[0].id)).status).toBe(409);
+  const win=sessions.find(x=>x.device==='Windows');
+  expect((await remove(win.id)).body.data.revoked).toBe(1);
+  expect((await list(older)).status).toBe(401);
+  expect((await remove('others')).body.data.revoked).toBe(1);
+  expect((await list(current)).body.data.sessions).toEqual([sessions[0]]);
+ });
+ test('notification test creates one internal notice per account and does not restore an archived test',async()=>{
+  const {Notification}=require('../models');
+  const [first,second]=await Promise.all([post('/notifications/test',{}),post('/notifications/test',{})]);
+  expect([first,second].map(r=>r.status)).toEqual([200,200]);
+  expect([first,second].filter(r=>r.body.data.created)).toHaveLength(1);
+  const row=await Notification.findOne({where:{userId:a.id,titre:'Notification de test'}});
+  expect(row.category).toBeNull();expect(row.targetPath).toBeNull();
+  const other=await request(app).get('/notifications/center').set('Authorization','Bearer '+generateToken(b.id,'support-test').accessToken);
+  expect(other.status).toBe(200);expect(other.body.data.rows.some(x=>x.id===row.id)).toBe(false);
+  expect((await request(app).delete('/notifications/'+row.id).set('Authorization','Bearer '+ta)).status).toBe(200);
+  expect((await post('/notifications/test',{})).body.data).toEqual({created:false,available:false});
+ });
+ test('automated expiry alerts identify dated lots still in stock, respect ownership and do not duplicate',async()=>{
+  const {InventoryLot,Notification}=require('../models'),service=require('../utils/notificationService');
+  const cron=require('../cron/notificationCron');
+  expect(cron.scheduleMode({NODE_ENV:'production'})).toBe('expiry');
+  expect(cron.scheduleMode({NODE_ENV:'production',LUMO_ALERT_CRON:'false'})).toBeNull();
+  expect(cron.scheduleMode({NODE_ENV:'production',LUMO_ALERT_CRON:'true'})).toBe('all');
+  const account=await User.create({nom:'Alert owner',email:'dated-lots-owner@example.com',motDePasse:'TestOnlyPassword123!',
+   role:'admin',isVerified:true,isAdminValidated:true,entreprise:{nom:'Alert test',devise:'CDF'},preferences:{exchangeRate:2500}});
+  const item=await Product.create({nom:'Jus de gingembre',prix:1000,prixAchat:500,devise:'CDF',stock:9,userId:account.id});
+  const date='2099-06-10';
+  await InventoryLot.bulkCreate([
+   ['JUS-EXPIRED','2099-06-09',3],['JUS-TODAY','2099-06-10',2],['JUS-NEAR','2099-06-16',1],
+   ['JUS-EMPTY','2099-06-09',0],['JUS-FAR','2099-07-16',1],['JUS-UNKNOWN',null,1],
+  ].map(([code,expiresOn,quantity])=>({code,expiresOn,quantity,userId:account.id,productId:item.id,locationKey:0})));
+  await InventoryLot.create({code:'OTHER-BUSINESS',expiresOn:'2099-06-09',quantity:1,userId:b.id,productId:pb.id,locationKey:0});
+  const first=await service.scanExpiry(account.id,{date});
+  expect(first).toEqual({created:3});expect(await service.scanExpiry(account.id,{date})).toEqual({created:0});
+  const notices=await Notification.findAll({where:{userId:account.id,category:'EXPIRY'}});
+  expect(notices).toHaveLength(3);
+  expect(notices.map(x=>x.contenu).join(' ')).toContain('Jus de gingembre');
+  expect(notices.map(x=>x.contenu).join(' ')).not.toMatch(/JUS-EMPTY|JUS-FAR|JUS-UNKNOWN|OTHER-BUSINESS/);
+  expect(notices.find(x=>x.contenu.includes('JUS-TODAY'))).toMatchObject({type:'ERROR',titre:'Lots qui expirent aujourd’hui',targetPath:'/inventory?tab=lots'});
+  expect(notices.find(x=>x.contenu.includes('JUS-NEAR'))?.type).toBe('WARNING');
+  await service.preferences(account.id,['EXPIRY']);
+  expect(await service.scanExpiry(account.id,{date:'2099-06-11'})).toEqual({created:0});
+ });
  test('CRM assignment, versioning and financial targets use tenant-scoped journal data',async()=>{
  const {Opportunity,OpportunityEvent,SalesTarget}=require('../models'),url='/workspace/crm';
  const make=async(email,sid)=>{const u=await User.create({nom:email,email,motDePasse:'TestOnlyPassword123!',role:'vendeur',parentId:a.id,isVerified:true,isAdminValidated:true,permissions:['crm.manage'],activeSessions:[{sessionId:sid}]});return {u,token:generateToken(u.id,sid).accessToken}};
@@ -842,6 +991,79 @@ suite('Commercial PostgreSQL integration',()=>{
  expect((await request(app).post('/ai/chat').set('Authorization','Bearer '+token).send({message:'x'.repeat(2001)})).status).toBe(400);
  expect((await request(app).delete('/ai/chat/history').set('Authorization','Bearer '+token)).status).toBe(200);
  expect((await get('/ai/chat/history',token)).body).toEqual([]);
+ });
+ test('assistant reads live projections with tenant isolation, module access and zero writes',async()=>{
+  const registry=require('../ai/liveRegisters'), workspace=require('../utils/workspaceModules');
+  for(const [,,,,model,fields] of Object.values(registry.sources)){
+   const columns=require('../models')[model].getAttributes();
+   for(const field of fields.split(' '))expect(columns).toHaveProperty(field);
+   expect(columns).toHaveProperty('userId');
+  }
+  const t=generateToken(a.id,'test-session').accessToken;
+  const chat=(message,token=t)=>request(app).post('/ai/chat').set('Authorization','Bearer '+token).send({message});
+  const historyBefore=(await User.findByPk(a.id,{attributes:['chatHistory']})).chatHistory;
+  const own=await Product.create({nom:'Vérification directe 1',prix:'123.40',stock:19,devise:'USD',userId:a.id});
+  const foreign=await chat('/registre produits #'+pb.id);
+  expect(foreign.status).toBe(200);expect(foreign.text).toContain('0 résultat');expect(foreign.text).not.toContain(pb.nom);
+  const first=await chat('/registre produits #'+own.id);
+  expect(first.text).toContain('Stock: 19');expect(first.text).toContain('123.40');expect(first.text).toContain('"source":"live-register"');expect(first.text).toContain('"path":"/products"');
+  await own.update({stock:23});
+  const next=await chat('/registre produits #'+own.id);
+  expect(next.text).toContain('Stock: 23');expect(next.text).not.toContain('Stock: 19');
+  const wildcard=await chat('/registre produits %');expect(wildcard.text).toContain('0 résultat');
+  const staff=await User.findOne({where:{email:'crm-seller-one@example.com'}});
+  expect((await chat('/registre produits',generateToken(staff.id,'crm-one-session').accessToken)).status).toBe(403);
+  expect((await chat('/registre user')).status).toBe(400);
+  const disabledOwner=await User.create({nom:'Rapport public fictif',email:'register-fresh@example.com',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'regs'}],entreprise:{nom:'Démo',devise:'USD'}});
+  await workspace.initialize(disabledOwner.id);
+  const disabledToken=generateToken(disabledOwner.id,'regs').accessToken;
+  expect((await request(app).get('/ai/registers').set('Authorization','Bearer '+disabledToken)).status).toBe(403);
+  const enabled=await workspace.change(disabledOwner.id,{id:'ai',enabled:true,revision:1});
+  expect(enabled.plan.enabled).toContain('ai');
+  const catalog=await request(app).get('/ai/registers').set('Authorization','Bearer '+disabledToken);
+  expect(catalog.body.map(r=>r.id)).toContain('produits');expect(catalog.body.map(r=>r.id)).not.toContain('paie');
+  expect((await chat('/registre paie',disabledToken)).status).toBe(403);
+  expect((await request(app).patch('/ai/registers/produits/'+own.id).set('Authorization','Bearer '+t).send({stock:0})).status).toBe(404);
+  expect((await own.reload()).stock).toBe(23);
+  expect((await User.findByPk(a.id,{attributes:['chatHistory']})).chatHistory).toEqual(historyBefore);
+ });
+ test('assistant threshold preview is read-only, verified, tenant-bound, stale-safe and audited once',async()=>{
+  const {Activite,OperationReceipt}=require('../models'),workspace=require('../utils/workspaceModules');
+  const createOwner=async(suffix,extra={})=>{
+   const u=await User.create({nom:'Recette assistant',email:'threshold-'+suffix+'@example.test',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'threshold-session'},{sessionId:'other-session'}],entreprise:{nom:'Démo',devise:'USD'},...extra});
+   await workspace.initialize(u.id);await workspace.change(u.id,{id:'ai',enabled:true,revision:1});
+   return {u,token:generateToken(u.id,'threshold-session').accessToken};
+  };
+  const {u,token}=await createOwner('owner'), other=await createOwner('other');
+  const item=await Product.create({nom:'Cahier fictif',prix:'4.55',stock:18,stockAlerte:3,devise:'USD',userId:u.id});
+  const call=(kind,body,t=token)=>request(app).post('/ai/actions/product-threshold/'+kind).set('Authorization','Bearer '+t).send(body);
+  expect((await call('preview',{productId:item.id,threshold:8},other.token)).status).toBe(404);
+  expect((await call('preview',{productId:item.id,threshold:8,stock:0})).status).toBe(400);
+  const p=await call('preview',{productId:item.id,threshold:8});
+  expect(p.status).toBe(200);expect(p.headers['cache-control']).toBe('no-store');
+  expect(p.body).toMatchObject({product:{id:item.id},before:3,after:8,authentication:'password'});
+  expect((await item.reload()).stockAlerte).toBe(3);
+  const password='TestOnlyPassword123!';
+  expect((await call('confirm',{review:p.body.review,password:'wrong'})).status).toBe(403);
+  expect((await call('confirm',{review:p.body.review,password},generateToken(u.id,'other-session').accessToken)).status).toBe(409);
+  await item.update({stockAlerte:4});
+  expect((await call('confirm',{review:p.body.review,password})).status).toBe(409);
+  expect((await item.reload()).stockAlerte).toBe(4);
+  const second=(await call('preview',{productId:item.id,threshold:8})).body;
+  const verified=await call('confirm',{review:second.review,password});
+  expect(verified.body).toMatchObject({threshold:8,alreadyApplied:false});
+  expect((await call('confirm',{review:second.review,password})).body.alreadyApplied).toBe(true);
+  const stored=await item.reload();expect(stored.stock).toBe(18);expect(stored.stockAlerte).toBe(8);expect(stored.prix).toBe('4.55');
+  expect(await Activite.count({where:{shopId:u.id,type:'SEUIL_STOCK_ASSISTANT'}})).toBe(1);
+  expect(await OperationReceipt.count({where:{userId:u.id,operation:'assistant.product.threshold'}})).toBe(1);
+  const {authenticator}=require('otplib'), secret=authenticator.generateSecret();
+  const mfa=await createOwner('mfa',{twoFactorEnabled:true,twoFactorSecret:secret});
+  const secured=await Product.create({nom:'Seuil TOTP fictif',prix:4,stock:2,devise:'USD',userId:mfa.u.id});
+  const step=(await call('preview',{productId:secured.id,threshold:0},mfa.token)).body;
+  expect(step.authentication).toBe('password+totp');
+  expect((await call('confirm',{review:step.review,password},mfa.token)).status).toBe(403);
+  expect((await call('confirm',{review:step.review,password,code:authenticator.generate(secret)},mfa.token)).status).toBe(200);
+  expect((await secured.reload()).stockAlerte).toBe(0);
  });
  test('plan policies control new CRM records and serialize AI attempts without locking existing data',async()=>{
  const {PlanEntitlement,Subscription,Organization}=require('../models'),rights=require('../utils/planEntitlements');
@@ -1113,6 +1335,140 @@ suite('Commercial PostgreSQL integration',()=>{
  process.env.LUMO_BACKUP_KEYS_JSON=JSON.stringify({k2});expect(()=>archive.open(first,a.id)).toThrow();expect(archive.open(next,a.id)).toEqual(payload);
  process.env.LUMO_BACKUP_ACTIVE_KEY_ID='missing';expect(archive.ready()).toBe(false);expect(()=>archive.seal(payload)).toThrow();
  }finally{for(const n of names){if(prior[n]===undefined)delete process.env[n];else process.env[n]=prior[n]}}
+ });
+ test('commercial retail rehearsal reconciles purchase, stock, CDF and USD sale, refund, reports and cash close',async()=>{
+  const {StockMovement}=require('../models');
+  const owner=await User.create({
+   nom:'Boutique recette complète',email:'retail-rehearsal@example.com',motDePasse:'TestOnlyPassword123!',role:'admin',
+   isVerified:true,isAdminValidated:true,activeSessions:[{sessionId:'retail-flow'}],
+   entreprise:{nom:'Boutique recette complète',devise:'CDF'},preferences:{exchangeRate:2500},
+  });
+  const auth='Bearer '+generateToken(owner.id,'retail-flow').accessToken;
+  const send=(verb,path,body)=>request(app)[verb](path).set('Authorization',auth).send(body);
+  const ok=async(verb,path,status,body)=>{
+   const res=await send(verb,path,body);
+   if(res.status!==status)throw Error(verb+' '+path+' expected '+status+', got '+res.status+': '+JSON.stringify(res.body).slice(0,500));
+   return res.body;
+  };
+  const get=path=>ok('get',path,200);
+  const item=await Product.create({nom:'Cahier de recette',prix:10,prixAchat:4,devise:'USD',stock:0,userId:owner.id});
+  const stock=async()=>Number((await item.reload()).stock);
+  const currentCash=async()=>Number((await get('/cash/current')).expectedBalance);
+  const session=(await ok('post','/cash/open',201,{openingBalance:100000})).data;
+  expect(await currentCash()).toBe(100000);
+
+  const order=(await ok('post','/purchases',201,{
+   numeroFacture:'DEMO-RETAIL-01',statut:'En attente',devise:'USD',montantTotal:16,operationId:'retail-order-0001',
+   articles:[{id:item.id,nom:item.nom,quantite:4,prixAchat:4}],
+  })).data;
+  expect(await stock()).toBe(0);expect(await currentCash()).toBe(100000);
+  const orderPath='/purchases/'+order.id;
+  await ok('put',orderPath,200,{statut:'Reçu'});await ok('put',orderPath,200,{statut:'Reçu'});
+  expect(await stock()).toBe(4);expect(await currentCash()).toBe(100000);
+  await ok('put',orderPath,200,{statut:'Payé'});await ok('put',orderPath,200,{statut:'Payé'});
+  expect(await stock()).toBe(4);expect(await currentCash()).toBe(60000);
+
+  const paidCDF=payload(item,1,25000,{devise:'CDF',montantRecu:25000,operationId:'retail-sale-cdf-001'});
+  const paidUSD=payload(item,1,10,{devise:'USD',montantRecu:10,operationId:'retail-sale-usd-001'});
+  const kept=(await ok('post','/sales',201,paidCDF)).data;
+  const reversed=(await ok('post','/sales',201,paidUSD)).data;
+  expect((await ok('post','/sales',200,paidUSD)).data.id).toBe(reversed.id);
+  expect(await stock()).toBe(2);expect(await currentCash()).toBe(110000);
+  expect((await get('/stats/dashboard')).data.summary).toMatchObject({totalSales:2,revenue:50000,revenueUSD:20});
+
+  // Change only the simulated current rate: both the refund and the report use original amounts.
+  await owner.update({preferences:{exchangeRate:2600}});
+  const refund='/sales/'+reversed.id+'/refund';
+  await ok('post',refund,200,{});await ok('post',refund,409,{});
+  expect(await stock()).toBe(3);expect(await currentCash()).toBe(85000);
+  expect((await get('/stats/dashboard')).data.summary).toMatchObject({totalSales:1,revenue:25000,revenueUSD:10});
+
+  const current=(await ok('post','/cash/close',200,{sessionId:session.id,branchKey:0,closingBalance:85000}));
+  expect(current.status).toBe('CLOSED');expect(Number(current.closingBalance)).toBe(85000);
+  expect(Number(current.expectedBalance)).toBe(85000);
+  expect(await get('/cash/current')).toBeNull();
+  await ok('post','/sales/'+kept.id+'/refund',409,{});
+  expect(await stock()).toBe(3);
+  const day=new Date(current.closingTime).toISOString().slice(0,10);
+  const range='?from='+day+'&to='+day;
+  const [income,flow]=await Promise.all([get('/finance/income-statement'+range),get('/finance/cash-flow'+range)]);
+  const cdf=income.data.rows.find(x=>x.currency==='CDF');
+  expect([Number(cdf.revenue),Number(cdf.costOfGoods),Number(cdf.recordedResult)]).toEqual([25000,10000,15000]);
+  const net=flow.data.rows.filter(x=>x.currency==='CDF').reduce((sum,x)=>sum+Number(x.inflow)-Number(x.outflow),0);
+  expect(Number(current.openingBalance)+net).toBe(Number(current.closingBalance));
+
+
+  const journal=(await get('/finance/journal?limit=100')).data.rows;
+  const entry=(event,ref)=>journal.filter(j=>j.event===event&&j.reference===String(ref));
+  for(const [event,ref,debitAccount,creditAccount,amount] of [
+   ['PURCHASE_RECEIPT',order.id,'INVENTORY','PAYABLE',40000],
+   ['PURCHASE_PAYMENT',order.id,'PAYABLE','CASH',40000],
+   ['SALE',kept.id,'CASH','REVENUE',25000],
+   ['SALE',reversed.id,'CASH','REVENUE',25000],
+   ['REFUND_SALE',reversed.id,'REVENUE','CASH',25000],
+   ['REFUND_SALE_COST',reversed.id,'INVENTORY','COST_OF_GOODS',10000],
+  ]){
+   const rows=entry(event,ref);expect(rows).toHaveLength(1);
+   expect(rows[0]).toMatchObject({debitAccount,creditAccount,currency:'CDF'});
+   expect(Number(rows[0].amount)).toBe(amount);
+  }
+  const movements=await StockMovement.findAll({where:{userId:owner.id,productId:item.id},order:[['id','ASC']]});
+  expect(movements.map(x=>[x.ancienStock,x.nouveauStock])).toEqual([[0,4],[4,3],[3,2],[2,3]]);
+  expect(await request(app).get('/finance/journal?reference='+reversed.id).set('Authorization','Bearer '+ta)
+    .then(r=>r.body.data.rows.some(row=>row.userId===owner.id))).toBe(false);
+ });
+ test('late cash refund uses the live till, historical journal, owner confirmation and once-only stock return',async()=>{
+  const {Activite}=require('../models');
+  async function account(email,role,parentId,sessionId,permissions=[]){
+   const row=await User.create({nom:'Refund fixture',email,motDePasse:'TestOnlyPassword123!',role,parentId,permissions,
+    isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}],entreprise:{nom:'Remboursement démo',devise:'CDF'},preferences:{exchangeRate:2500}});
+   return {row,auth:'Bearer '+generateToken(row.id,sessionId).accessToken};
+  }
+  const owner=await account('refund-closed-owner@example.com','admin',null,'refund-closed-owner');
+  const staff=await account('refund-closed-staff@example.com','caissier',owner.row.id,'refund-closed-staff',['sales.refund']);
+  const send=(path,body,auth=owner.auth)=>request(app).post(path).set('Authorization',auth).send(body);
+  const item=await Product.create({nom:'Remboursement démo',prix:10,prixAchat:4,devise:'USD',stock:2,userId:owner.row.id});
+  const initial=await send('/cash/open',{openingBalance:100000});
+  expect(initial.status).toBe(201);
+  const origin=initial.body.data.id;
+  const sold=await send('/sales',payload(item,1,10,{operationId:'closed-refund-sale-01'}));
+  expect(sold.status).toBe(201);
+  const saleId=sold.body.data.id,path='/sales/'+saleId+'/refund';
+  expect((await send('/cash/close',{sessionId:origin,closingBalance:125000})).status).toBe(200);
+  const fixed=(await CashSession.findByPk(origin)).toJSON();
+  await owner.row.update({preferences:{exchangeRate:2600}});
+  const input={confirmLateRefund:true,reason:'Retour client et espèces remises',operationId:'closed-refund-run-01'};
+  expect((await send(path,input)).status).toBe(409); // No till is open.
+  const branch=await send('/workspace/branches',{name:'Autre caisse de recette',code:'REFUND-OTHER'});
+  expect(branch.status).toBe(201);
+  const wrongBranch=await send('/cash/open',{openingBalance:70000,branchKey:branch.body.data.id});
+  expect(wrongBranch.status).toBe(201);
+  expect((await send(path,input)).status).toBe(409);
+  expect(Number((await CashSession.findByPk(wrongBranch.body.data.id)).expectedBalance)).toBe(70000);
+
+  const small=await send('/cash/open',{openingBalance:1000});
+  expect(small.status).toBe(201);expect((await send(path,input)).status).toBe(409); // Not enough cash.
+  expect((await send('/cash/close',{sessionId:small.body.data.id,closingBalance:1000})).status).toBe(200);
+  const current=await send('/cash/open',{openingBalance:60000});
+  expect(current.status).toBe(201);
+  expect((await send(path,{})).status).toBe(409);
+  expect((await send(path,{...input,reason:'  '})).status).toBe(400);
+  expect((await send(path,input,staff.auth)).status).toBe(403);
+  expect(Number((await item.reload()).stock)).toBe(1);
+  const replies=await Promise.all([send(path,input),send(path,input)]);
+  expect(replies.map(r=>r.status)).toEqual([200,200]);
+  expect((await send(path,{...input,reason:'Motif différent'})).status).toBe(409);
+  expect((await send(path,{...input,operationId:'closed-refund-run-02'})).status).toBe(409);
+  expect(Number((await item.reload()).stock)).toBe(2);
+  const opened=await CashSession.findByPk(current.body.data.id);
+  expect(opened.toJSON()).toMatchObject({totalSales:'0.00',totalExpenses:'25000.00',expectedBalance:'35000.00'});
+  expect((await CashSession.findByPk(origin)).toJSON()).toEqual(fixed);
+  const journal=await JournalEntry.findAll({where:{userId:owner.row.id,event:'REFUND_SALE',reference:String(saleId)}});
+  expect(journal).toHaveLength(1);expect(journal[0].toJSON()).toMatchObject({amount:'25000.00',currency:'CDF',cashSessionId:opened.id,debitAccount:'REVENUE',creditAccount:'CASH'});
+  expect(await Activite.count({where:{shopId:owner.row.id,type:'REMBOURSEMENT'}})).toBe(1);
+  const audit=await Activite.findOne({where:{shopId:owner.row.id,type:'REMBOURSEMENT'}});
+  expect(audit.description).toContain('caisse #'+origin+' → caisse #'+opened.id+' · '+input.reason);
+  expect((await send('/cash/close',{sessionId:opened.id,closingBalance:35000})).status).toBe(200);
  });
  test('revoked session denied',async()=>{
   const token=generateToken(b.id,'revoked').accessToken;

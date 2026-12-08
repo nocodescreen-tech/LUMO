@@ -8,23 +8,125 @@ import {performance} from 'node:perf_hooks';
 const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
-const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
-let role=null;const requests=[];
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
+let role=null, backupScenario='demo', successfulCheckout=false;const requests=[];
+const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
+const moduleDefaults=['pos','purchases','documents','crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
+const profileKeys=['name','address','phone','email','registration','taxId','footer'];
+let billingFixture={revision:0,fields:Object.fromEntries(profileKeys.map(k=>[k,''])),issuer:{name:'Synthetic company'}};
+let modulePlan={revision:0,enabled:[...moduleDefaults],configured:false};
+let notificationTest=false;
+let sessionFixture=[
+ {id:'a'.repeat(64),current:true,device:'Android',browser:'Chrome',createdAt:'2026-12-08T12:00:00Z'},
+ {id:'b'.repeat(64),current:false,device:'Windows',browser:'Firefox',createdAt:'2026-12-08T09:00:00Z'},
+];
+let refundWrites=0;
+const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T12:00:00Z',articles:[{nom:'Article de recette',prixUnitaire:10,quantite:1}]};
+let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false;
+const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
+const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
  const pathname=new URL(req.url,'http://127.0.0.1').pathname;
  if(pathname.startsWith('/api/')){
   const send=(status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body))};
   const endpoint=pathname.replace(/^\/api\//,'');requests.push({role,endpoint,method:req.method,clientHeader:req.headers['x-lumo-client']||null,bearer:!!req.headers.authorization});
+  if(endpoint==='auth/login'&&req.method==='POST')return send(400,{message:'"email" must be a valid email'});
   if(!role)return send(401,{message:'Synthetic unauthenticated API'});
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
-  const user={id:role==='admin'?101:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products']}};
-  if(endpoint==='auth/profile')return send(200,{user});
+  const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
+  if(endpoint==='auth/profile')return send(200,{user:{...user,workspaceModules:modulePlan.configured?modulePlan.enabled:null}});
+  if(endpoint==='workspace/module-settings'&&role==='admin'){
+   if(req.method==='GET')return send(200,{data:{plan:modulePlan,catalog:moduleCatalog,core:['products','sales','clients']}});
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const patch=JSON.parse(Buffer.concat(chunks).toString());
+   if(patch.revision!==modulePlan.revision)return send(409,{error:'MODULE_PLAN_CHANGED',plan:modulePlan});
+   const before=modulePlan.enabled;
+   const requires=(id,dep)=>moduleCatalog[id]?.some(next=>next===dep||requires(next,dep));
+   const blockers=before.filter(id=>id!==patch.id&&requires(id,patch.id));
+   if(!patch.enabled&&blockers.length)return send(409,{error:'MODULE_REQUIRED',blockers});
+   const next=new Set(before);
+   const add=id=>{if(Object.hasOwn(moduleCatalog,id)&&!next.has(id)){next.add(id);moduleCatalog[id].forEach(add);}};
+   if(patch.enabled)add(patch.id);else next.delete(patch.id);
+   const enabled=Object.keys(moduleCatalog).filter(id=>next.has(id));
+   modulePlan={revision:modulePlan.revision+1,enabled,configured:true};
+   return send(200,{data:{plan:modulePlan,added:enabled.filter(x=>!before.includes(x))}});
+  }
+  if(endpoint==='documents/billing-profile'&&role==='admin'){
+   if(req.method==='PUT'){
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const next=JSON.parse(Buffer.concat(chunks).toString());
+    if(next.revision!==billingFixture.revision)return send(409,{message:'Conflict'});
+    billingFixture={revision:next.revision+1,fields:next.fields,issuer:{name:next.fields.name}};
+   }
+   return send(200,{data:billingFixture});
+  }
+  if(endpoint==='backup/history'&&role==='admin'){
+   if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
+   if(backupScenario==='denied')return send(403,{message:'No access'});
+   if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
+   return send(200,{data:{ready:true,rows:[],total:0,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
+  }
+  if(endpoint==='auth/sessions'&&role==='admin')return send(200,{data:{sessions:sessionFixture}});
+  if(endpoint==='auth/sessions/'+'b'.repeat(64)&&req.method==='DELETE'&&role==='admin'){
+   sessionFixture=sessionFixture.filter(x=>x.current);
+   return send(200,{data:{sessions:sessionFixture,revoked:1}});
+  }
+  if(endpoint==='notifications/test'&&role==='admin'&&req.method==='POST'){
+   const created=!notificationTest;notificationTest=true;
+   return send(200,{data:{created,available:true}});
+  }
+  if(endpoint==='notifications/center'&&role==='admin'){
+   const rows=notificationTest?[{id:2001,titre:'Notification de test',contenu:'Essai interne',type:'INFO',lu:false,createdAt:'2026-12-08T12:00:00Z'}]:[];
+   return send(200,{data:{rows,total:rows.length,unread:rows.length}});
+  }
+  if(endpoint==='notifications/preferences'&&role==='admin')return send(200,{data:{muted:[],categories:[],lastScanAt:null}});
+  if(endpoint==='sales'&&role==='admin'&&req.method==='GET')return send(200,{success:true,data:{data:[historicalRefundSale]}});
+  if(endpoint==='sales/7701/refund'&&role==='admin'&&req.method==='POST'){
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=JSON.parse(Buffer.concat(chunks).toString());refundWrites++;
+   if(!body.operationId||body.reason!=='Retour accepté' || body.confirmLateRefund!==true)return send(409,{message:'Confirmation manquante'});
+   historicalRefundSale.statut='Remboursée';
+   return send(200,{success:true,data:historicalRefundSale});
+  }
+  if(onboardingScenario&&role==='admin'){
+   if(endpoint==='stats/dashboard')return send(200,{success:true,data:{summary:{totalSales:onboardingRecordedSales,totalProducts:0},recentSales:[]}});
+   if(endpoint==='stats/sales-chart')return send(200,{success:true,data:[]});
+   if(endpoint==='stats/analytics')return send(200,{success:true,data:{topProducts:[]}});
+   if(endpoint==='finance/treasury/accounts')return send(200,{success:true,data:{rows:[],cash:null,accountingCurrency:'CDF'}});
+  }
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
-  if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:0}});
+  if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
+  if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
+  if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
+   saleFixture.attempts++;
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);
+   const body=JSON.parse(Buffer.concat(chunks).toString());
+   if(successfulCheckout&&body.operationId&&body.devise==='CDF'&&body.montantTotal===125000&&body.items?.length===1){
+    saleFixture.stock--;
+    return send(201,{success:true,data:{id:702,createdAt:'2026-12-08T12:00:00Z',devise:body.devise,montantTotal:body.montantTotal,montantRecu:body.montantRecu,methodePaiement:body.methodePaiement,items:body.items}});
+   }
+   if(saleFixture.recorded||!body.operationId||body.devise!=='CDF'||body.montantTotal!==125000||body.items?.length!==1||body.items[0].quantite!==1||req.headers['x-lumo-client']!=='1')return send(409,{message:'Unexpected synthetic checkout'});
+   saleFixture.recorded={operationId:body.operationId,id:701};
+   saleFixture.stock--;
+   // Start a reply so Chromium cannot transparently retry an unopened response.
+   // Drop the connection before a complete JSON acknowledgement reaches the app.
+   res.writeHead(201,{'Content-Type':'application/json','Content-Length':'256','Cache-Control':'no-store'});
+   res.write('{"success":');
+   setTimeout(()=>res.destroy(),120);
+   return;
+  }
+  if(role==='caissier'&&req.method==='GET'&&endpoint.startsWith('finance/operations/sale.create/')){
+   saleFixture.checks++;
+   const key=decodeURIComponent(endpoint.split('/').at(-1));
+   const committed=saleFixture.visible&&!!saleFixture.recorded&&saleFixture.recorded.operationId===key;
+   return send(200,{data:{committed,resourceId:committed?saleFixture.recorded.id:null}});
+  }
   return send(403,{message:'Synthetic route not enabled'});
  }
  const file=path.resolve(root,'.'+pathname);if(!file.startsWith(root+path.sep)&&file!==root){res.writeHead(403);return res.end()}
@@ -67,6 +169,60 @@ try{
    results.push({route,width,elapsedMs:Math.round(performance.now()-start),...metrics,horizontalOverflow:metrics.scrollWidth>metrics.width+2});
   }
  }
+ // The visible wordmark, heading and description share the form's middle axis.
+ for(const width of [360,412,768,1440]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:false});
+  await call('Page.navigate',{url:origin+'/login?alignment='+width});
+  await wait(()=>evaluate(`!!document.querySelector('.ac-login-heading .ac-login-mark')`));
+  const delta=await evaluate(`(() => {
+    const center=e=>{const r=e.getBoundingClientRect();return r.width ? r.left+r.width/2 : Infinity;};
+    const axis=center(document.querySelector('.ac-login-form'));
+    return Math.max(...[...document.querySelectorAll('.ac-login-mark,.ac-login-heading h1,.ac-login-heading .ac-description')].map(e=>Math.abs(center(e)-axis)));
+  })()`);
+  if(!Number.isFinite(delta)||delta>1)throw Error('Off-center login header at '+width+' px: '+delta);
+  results.push({route:'/login',width,checks:'centered wordmark, title and description'});
+ }
+ // The API's implementation message must not appear as a global toast.
+ await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/login?test=inline-error'});
+ await wait(()=>evaluate(`!!document.querySelector('input#login-email')`));
+ await evaluate(`(() => {
+   const put=(selector,value)=>{const input=document.querySelector(selector);
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+     input.dispatchEvent(new Event('input',{bubbles:true}));};
+   put('#login-email','demo@lumo.example.com');
+   put('input[type=password]','fixture-password');
+ })()`);
+ await evaluate(`document.querySelector('.ac-login-form button[type=submit]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.ac-login-form [role=alert]')?.textContent.includes('Connexion refusée')`));
+ if(await evaluate(`document.body.innerText.includes('must be a valid email') || document.documentElement.scrollWidth>innerWidth+2`))throw Error('Raw or overflowing login error');
+ const loginError=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'login-inline-error-360.png'),Buffer.from(loginError.data,'base64'));
+ results.push({route:'/login',width:360,checks:'localized inline login error'});
+ // Verify the actual public product preview on a compact viewport.
+ await call('Emulation.setDeviceMetricsOverride',{width:360,height:850,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/?test=landing-preview'});
+ await wait(()=>evaluate('document.querySelector(".lc-hero img")?.naturalWidth===1440'));
+ await evaluate(`document.querySelector('.lc-consent .secondary')?.click(); document.querySelector('.lc-menu')?.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc-menu')?.getAttribute('aria-expanded')==='true'`));
+ await evaluate(`document.querySelector('#lc-navigation a[href="#apercu"]')?.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc-menu')?.getAttribute('aria-expanded')==='false' && location.hash==='#apercu'`));
+ for(const [index,image] of [[0,'dashboard'],[1,'pos'],[2,'mobile']]){
+   await evaluate(`document.querySelectorAll('.lc-show-nav button')[${index}].click()`);
+   await wait(()=>evaluate(`(() => {
+     const img=document.querySelector('#lc-preview img');
+     const current=document.querySelectorAll('.lc-show-nav button')[${index}];
+     return img?.naturalWidth>0 && img.getAttribute('src')==='/landing/pilot-${image}.webp' &&
+       current?.getAttribute('aria-pressed')==='true' &&
+       document.querySelector('#lc-preview a')?.getAttribute('href')===img.getAttribute('src') &&
+       document.documentElement.scrollWidth<=innerWidth+2;
+   })()`));
+ }
+ await evaluate(`document.querySelector('.lc-nav button[aria-label="Passer en anglais"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc')?.lang==='en' && document.querySelector('.lc-hero h1')?.textContent.includes('Manage your sales.')`));
+ await evaluate(`document.querySelector('.lc-nav button[aria-label="Switch to French"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lc')?.lang==='fr'`));
+ results.push({route:'/',width:360,checks:'product captures, accessible selections, mobile navigation and FR/EN passed'});
  // Exercise the real router and in-memory auth hydration against a mock API.
  await call('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
  for(const scenario of [{role:'admin',route:'/activities',expected:'/activities',selector:'.lumo-sidebar'},{role:'vendeur',route:'/accounting',expected:'/',selector:'.dc h1'}]){
@@ -75,6 +231,12 @@ try{
   await wait(()=>evaluate('location.pathname==='+JSON.stringify(scenario.expected)+'&&!!document.querySelector('+JSON.stringify(scenario.selector)+')'),45000);
   await wait(async()=>requests.slice(offset).some(x=>x.endpoint==='auth/profile'&&x.bearer));
   if(role==='admin')await wait(async()=>requests.slice(offset).some(x=>x.endpoint==='activites'&&x.bearer));
+  if(role==='admin'){
+   await wait(()=>evaluate(`document.querySelector('button[aria-label="Notifications"]')?.innerText.trim()==='3'`));
+   const updates=requests.filter(x=>x.role===role&&x.endpoint==='notifications/summary'&&x.bearer).length;
+   await evaluate(`window.dispatchEvent(new Event('lumo-notifications-change'))`);
+   await wait(()=>requests.filter(x=>x.role===role&&x.endpoint==='notifications/summary'&&x.bearer).length>updates);
+  }
   await sleep(300);
   const state=await evaluate('({path:location.pathname,keys:Object.keys(localStorage),privateLink:!!document.querySelector("a[href=\\\"/accounting\\\"]"),width:innerWidth,scrollWidth:document.documentElement.scrollWidth})');
   if(state.keys.some(k=>['lumo-token','lumo-token-superadmin','lumo-auth','token','refreshToken'].includes(k)))throw Error('Auth persisted to localStorage');
@@ -85,6 +247,311 @@ try{
   await writeFile(path.join(out,'authenticated-'+role+'.png'),Buffer.from(capture.data,'base64'));
   results.push({role,route:scenario.route,expectedPath:scenario.expected,actualPath:state.path,elapsedMs:Math.round(performance.now()-start),horizontalOverflow:state.scrollWidth>state.width+2,checks:'passed'});
  }
+ // Real browser: desktop/mobile page fades and accessible menu exit.
+ role='admin';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+ await call('Page.navigate',{url:origin+'/activities?browserMotion=1'});
+ await wait(()=>evaluate(`!!document.querySelector('.lumo-mobile-nav button') && !!document.querySelector('.lumo-main .lumo-route-enter')`));
+ if(!await evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='lumo-crossfade'`))throw Error('Workspace page has no motion');
+ await evaluate(`document.querySelector('.lumo-mobile-nav button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-mobile-scrim') && document.querySelector('#lumo-nav-drawer').getAttribute('aria-hidden')!=='true'`));
+ await wait(()=>evaluate(`Number(getComputedStyle(document.querySelector('.lumo-mobile-scrim')).opacity)>.95`));
+ await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`);
+ await wait(()=>evaluate(`!document.querySelector('.lumo-mobile-scrim') && document.querySelector('#lumo-nav-drawer').getAttribute('aria-hidden')==='true' && !!document.activeElement.closest('.lumo-mobile-nav')`));
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await wait(()=>evaluate(`getComputedStyle(document.querySelector('.lumo-main .lumo-route-enter')).animationName==='none'`));
+ results.push({route:'/activities',width:412,checks:'page fade, drawer fade and Escape, focus restoration and reduced motion passed'});
+ // Direct Settings links must honor their destination and device display toggles must persist.
+ role='admin';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/settings#appearance'});
+ await wait(()=>evaluate(`!!document.querySelector('select[aria-label="Taille du texte"]') && document.querySelector('.settings-section-button[aria-current="page"]')?.textContent.includes('Apparence')`));
+ const icons=await evaluate(`(() => {
+   const nodes=[...document.querySelectorAll('.lumo-sidebar [data-workspace-module] svg')];
+   return {count:nodes.length,distinct:new Set(nodes.map(x=>x.innerHTML)).size};
+ })()`);
+ if(icons.count<15||icons.count!==icons.distinct)throw Error('Navigation destination icons are missing or repeated: '+JSON.stringify(icons));
+ await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='large';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='large'`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='large' && document.querySelector('select[aria-label="Taille du texte"]')?.value==='large'`));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Large text causes horizontal overflow on Settings');
+ await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='standard';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='standard'`));
+ results.push({route:'/settings#appearance',width:412,checks:'unique module icons, deep-link selection, persistent reading preference',icons:icons.count});
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester l’impression').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-paper')?.srcdoc.includes('SANS VALEUR')`));
+ await evaluate(`(() => {const el=document.querySelector('.lumo-ticket-panel select');el.value='58';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-paper')?.srcdoc.includes('--ticket-width: 58mm')`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Tester l’impression')`));
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester l’impression').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-panel select')?.value==='58'`));
+ await evaluate(`document.querySelector('.lumo-modal-close').click()`);
+ await wait(()=>evaluate(`!document.querySelector('.lumo-ticket-paper')`));
+ await call('Page.navigate',{url:origin+'/settings#security'});
+ await wait(()=>evaluate(`document.querySelector('.settings-account-sessions li:nth-child(2)')?.textContent.includes('Windows')`));
+ await evaluate(`document.querySelector('.settings-account-sessions li:nth-child(2) button').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('.lumo-modal button.sa-primary')`));
+ await evaluate(`document.querySelector('.lumo-modal button.sa-primary').click()`);
+ await wait(()=>evaluate(`document.querySelectorAll('.settings-account-sessions li').length===1 && document.querySelector('.settings-current-session')?.textContent==='Session actuelle'`));
+ await call('Page.navigate',{url:origin+'/settings#profile'});
+
+ // Each related screen must open from the phone selector and keep one shared heading.
+ const destinations=[['/notifications','Notifications'],['/subscription','Abonnement'],['/support','Assistance'],['/access-governance','Accès et permissions'],['/documents','Documents commerciaux']];
+ const pickSetting=async value=>evaluate(`(() => {
+   const select=document.querySelector('.settings-mobile-picker select');
+   select.value=${JSON.stringify(value)};
+   select.dispatchEvent(new Event('change',{bubbles:true}));
+ })()`);
+ for(const [path,title] of destinations){
+  await wait(()=>evaluate(`!!document.querySelector('.settings-mobile-picker select')`));
+  await pickSetting(path);
+  await wait(()=>evaluate(`location.pathname===${JSON.stringify(path)} && document.querySelector('.settings-linked-header h1')?.textContent===${JSON.stringify(title)}`));
+  if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Horizontal overflow on '+path);
+  if(path==='/notifications'){
+   await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Tester la boîte'&&!b.disabled)`));
+   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester la boîte').click()`);
+   await wait(()=>evaluate(`document.body.innerText.includes('Notification de test')`));
+   results.push({route:'/notifications',width:412,checks:'test notice in the inbox and session closure in Settings without signing out current device'});
+  }
+  if(path==='/documents'){
+   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Profil de facturation').click()`);
+   await wait(()=>evaluate(`!!document.querySelector('.lumo-modal form input')`));
+   await evaluate(`(() => {
+    const input=document.querySelector('.lumo-modal form input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Boutique de recette');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);
+   await wait(()=>evaluate(`!document.querySelector('.lumo-modal form button[type="submit"], .lumo-modal form button.sa-primary')?.disabled`));
+   await evaluate(`document.querySelector('.lumo-modal form button.sa-primary').click()`);
+   await wait(()=>evaluate(`document.querySelector('.lumo-modal [role=status]')?.textContent.includes('enregistré')`));
+   if(billingFixture.fields.name!=='Boutique de recette'||billingFixture.revision!==1)throw Error('Billing profile did not persist through API');
+   await evaluate(`document.querySelector('.lumo-modal-close').click()`);
+   await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
+  }
+  await evaluate(`document.querySelector('.settings-back-link').click()`);
+ }
+ await wait(()=>evaluate(`!!document.querySelector('.settings-mobile-picker select')`));
+ await pickSetting('#backup');
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-notice h3')?.textContent==='Sauvegardes désactivées dans la démo'`));
+ if(await evaluate(`document.querySelector('.settings-backup-content button')!==null`))throw Error('A disabled demo feature must not show a retry');
+ const pilotBackup=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'settings-backups-mobile.png'),Buffer.from(pilotBackup.data,'base64'));
+ await call('Emulation.setDeviceMetricsOverride',{width:980,height:900,deviceScaleFactor:1,mobile:false});
+ await wait(()=>evaluate(`getComputedStyle(document.querySelector('.settings-mobile-picker')).display!=='none' && document.documentElement.scrollWidth<=innerWidth+2`));
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+
+ backupScenario='denied';
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-notice h3')?.textContent==='Accès aux sauvegardes refusé'`));
+ backupScenario='temporary';
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('.lumo-error-compact h3')?.textContent==='Historique des sauvegardes indisponible'`));
+ if(await evaluate(`document.querySelectorAll('.settings-backup-content button').length!==1`))throw Error('Backup error must have only one recovery action');
+ backupScenario='ready';
+ await evaluate(`document.querySelector('.lumo-error-compact button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.settings-backup-content .sa-empty')?.textContent.includes('Aucune opération')`));
+ await wait(()=>evaluate(`!!document.querySelector('.settings-backup-content time') &&
+   document.querySelector('.settings-backup-content').textContent.includes('restauration non vérifiées')`));
+ await call('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ const consistent=await evaluate(`(() => {
+  const a=document.querySelector('.settings-sections button strong');
+  const b=document.querySelector('.settings-related a strong');
+  return getComputedStyle(a).fontSize===getComputedStyle(b).fontSize &&
+    getComputedStyle(a).fontWeight===getComputedStyle(b).fontWeight &&
+    document.querySelectorAll('.settings-related a small').length===5;
+ })()`);
+ if(!consistent)throw Error('Settings and related links do not share typography and descriptions');
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ results.push({route:'/settings#backup',width:412,checks:'five linked pages and return, desktop typography, demo/denied/temporary states and successful retry'});
+ // Optional workspaces: remove a module, enable its dependency together, block removal if required.
+ await call('Page.navigate',{url:origin+'/settings#modules'});
+ const moduleButton=(name)=>`document.querySelector('.lumo-module-settings [role="switch"][aria-label="${name}"]')`;
+ await wait(()=>evaluate(`!!${moduleButton('Point de vente')}`));
+ await evaluate(`${moduleButton('Point de vente')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Point de vente')}?.getAttribute('aria-checked')==='false' && !document.querySelector('[data-workspace-module="/pos"]')`));
+ await evaluate(`${moduleButton('Lecteur de codes-barres')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Lecteur de codes-barres')}?.getAttribute('aria-checked')==='true' &&
+   ${moduleButton('Point de vente')}?.getAttribute('aria-checked')==='true' && !!document.querySelector('[data-workspace-module="/pos"]')`));
+ await evaluate(`${moduleButton('Point de vente')}.click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-module-settings [role=alert]')?.textContent.includes('Désactivez d’abord')`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`${moduleButton('Lecteur de codes-barres')}?.getAttribute('aria-checked')==='true'`));
+ const financeProof=await evaluate(`(() => {
+  const family=document.querySelector('[aria-labelledby=module-family-finance]');
+  const switches=[...family.querySelectorAll('[role=switch]')].map(x=>x.getAttribute('aria-label'));
+  return {switches,treasuryNav:[...document.querySelectorAll('.lumo-sidebar [data-workspace-module]')].filter(x=>x.getAttribute('aria-label')==='Trésorerie').length};
+ })()`);
+ if(financeProof.switches.join('|')!=='Budgets et engagements|Approbations de dépenses|Comptabilité|Créances et échéances|Trésorerie'||financeProof.treasuryNav!==1)throw Error('Finance module grouping or duplicate Treasury label: '+JSON.stringify(financeProof));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Modules overflow the phone viewport');
+ await evaluate(`${moduleButton('Trésorerie')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Trésorerie')}?.getAttribute('aria-checked')==='false' && !document.querySelector('[data-workspace-module="/treasury"]')`));
+ await call('Page.navigate',{url:origin+'/treasury'});
+ await wait(()=>evaluate(`location.pathname==='/treasury' && document.querySelector('.lumo-disabled-module h1')?.textContent==='Module désactivé'`));
+ await evaluate(`document.querySelector('.lumo-disabled-module a').click()`);
+ await wait(()=>evaluate(`!!${moduleButton('Comptabilité')}`));
+ await evaluate(`${moduleButton('Comptabilité')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Comptabilité')}?.getAttribute('aria-checked')==='false'`));
+ await evaluate(`${moduleButton('Trésorerie')}.click()`);
+ await wait(()=>evaluate(`${moduleButton('Trésorerie')}?.getAttribute('aria-checked')==='true' && ${moduleButton('Comptabilité')}?.getAttribute('aria-checked')==='true'`));
+ await evaluate(`document.querySelector('[aria-labelledby=module-family-finance]').scrollIntoView({block:'center'})`);
+ const financeImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'settings-finance-modules.png'),Buffer.from(financeImage.data,'base64'));
+ results.push({route:'/settings#modules',width:412,checks:'module visibility, automatic dependency, safe removal block and persistence'});
+ modulePlan={revision:0,enabled:[...moduleDefaults],configured:false};
+ // Mobile-size checkout with a synthetic API. No production routes or real payments.
+ role='caissier';
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await call('Page.navigate',{url:origin+'/pos?browserRecovery=1'});
+ const clickText=async label=>evaluate(`(() => {
+   const button=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)});
+   if(!button||button.disabled)return false;
+   button.click();return true;
+ })()`);
+ await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
+ for(const width of [320,360,412,1280]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:width<600});
+  const error=await evaluate(`(() => {
+   const cards=[...document.querySelectorAll('.lumo-pos-product')];
+   if(cards.length!==2 || innerWidth!==${width}) return 'Unexpected catalog or viewport';
+   const expected=['Article de recette', ${JSON.stringify(longProductName)}];
+   for(const [index,card] of cards.entries()){
+    const label=[...card.querySelectorAll('span,h3')].find(el=>el.textContent===expected[index]);
+    if(!label) return 'Missing product name';
+    const range=document.createRange();range.selectNodeContents(label);
+    const lines=[...range.getClientRects()];
+    const box=label.getBoundingClientRect(), outer=card.getBoundingClientRect();
+    const style=getComputedStyle(label);
+    if(!lines.length || style.visibility!=='visible' || style.opacity==='0' || box.height<14 ||
+       lines.some(line=>line.x<Math.max(box.x,outer.x)-1 || line.right>Math.min(box.right,outer.right)+1 ||
+       line.y<box.y-1 || line.bottom>Math.min(box.bottom,outer.bottom)+1)) return 'Clipped product name at ${width}px';
+    if(index===1 && ${width}===360 && lines.length<2) return 'Long product name did not wrap';
+   }
+   if(document.documentElement.scrollWidth>innerWidth+2) return 'Horizontal overflow';
+   return null;
+  })()`);
+  if(error) throw Error(error);
+ }
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ if(!await clickText('Finaliser la vente'))throw Error('No checkout button');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
+ await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+ await wait(()=>evaluate('!navigator.onLine'));
+ if(!await clickText('Client de passage'))throw Error('No walk-in checkout button');
+ await wait(()=>evaluate(`document.body.innerText.includes('Connexion requise')`));
+ if(saleFixture.attempts!==0||saleFixture.stock!==3)throw Error('Offline checkout attempted a write');
+ await call('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+ await wait(()=>evaluate('navigator.onLine'));
+ if(!await clickText('Client de passage'))throw Error('Checkout was lost before reconnecting');
+ await wait(()=>saleFixture.recorded&&saleFixture.stock===2);
+ await wait(()=>evaluate(`document.body.innerText.includes('Résultat incertain') && !!document.querySelector('.pc-pending-sale')`));
+ const persisted=await evaluate(`JSON.parse(sessionStorage.getItem('lumo-financial:103:sale.create'))`);
+ if(persisted?.key!==saleFixture.recorded.operationId||Object.keys(persisted).sort().join(',')!=='hash,key'||!/^[a-f0-9]{64}$/.test(persisted.hash))throw Error('Unexpected data persisted for recovery');
+ await call('Page.reload');
+ await wait(()=>evaluate(`!!document.querySelector('.pc-pending-sale')`));
+ if(!await clickText('Vérifier la dernière vente'))throw Error('Missing recovery button');
+ await wait(()=>evaluate(`document.querySelector('.pc-pending-sale [role=status]')?.textContent.includes('Aucune confirmation pour le moment')`));
+ saleFixture.visible=true;
+ if(!await clickText('Vérifier la dernière vente'))throw Error('Could not repeat read-only recovery');
+ await wait(()=>evaluate(`document.querySelector('.pc-pending-sale [role=status]')?.textContent.includes('Vente enregistrée (#701)')`));
+ if(saleFixture.attempts!==1||saleFixture.checks!==2||saleFixture.stock!==2)throw Error('Recovery performed an unexpected write or stock change');
+ const receipt=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'pos-mobile-recovery.png'),Buffer.from(receipt.data,'base64'));
+ results.push({route:'/pos',width:412,scenario:'offline then lost response, reload same tab, unconfirmed then committed',saleWrites:saleFixture.attempts,recoveryReads:saleFixture.checks,initialStock:3,finalStock:saleFixture.stock,synthetic:true});
+ successfulCheckout=true;
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ if(!await clickText('Finaliser la vente'))throw Error('Checkout missing in receipt validation');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
+ if(!await clickText('Client de passage'))throw Error('Missing customer selection in receipt validation');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Aperçu du ticket')`));
+ if(!await clickText('Aperçu du ticket'))throw Error('Missing receipt preview button');
+ await wait(()=>evaluate(`(() => {
+  const frame=document.querySelector('.lumo-ticket-paper');
+  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR');
+ })()`));
+ if(saleFixture.attempts!==2||saleFixture.stock!==1)throw Error('Preview changed stock or wrote another sale');
+ const paper=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'pos-ticket-preview-58mm.png'),Buffer.from(paper.data,'base64'));
+ results.push({route:'/pos',width:412,checks:'sample print test, device-local 58 mm persistence, confirmed CDF receipt preview, no extra write'});
+ role='admin';
+ await call('Page.navigate',{url:origin+'/sales'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-sale-actions="7701"]')`));
+ await evaluate(`document.querySelector('[data-sale-actions="7701"]').click()`);
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Rembourser')`));
+ if(!await clickText('Rembourser'))throw Error('Refund dialog was not reachable');
+ await wait(()=>evaluate(`document.querySelector('.sale-refund-form button[type=submit]')?.disabled===true`));
+ await evaluate(`(() => {
+   const reason=document.querySelector('.sale-refund-form textarea');
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(reason,'Retour accepté');
+   reason.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('.sale-refund-form input[type=checkbox]').click();
+ })()`);
+ await wait(()=>evaluate(`document.querySelector('.sale-refund-form button[type=submit]')?.disabled===false`));
+ if(!await clickText('Enregistrer le remboursement'))throw Error('Could not confirm the cash refund');
+ await wait(()=>evaluate(`!document.querySelector('.sale-refund-form') && document.body.innerText.includes('Remboursée')`));
+ if(refundWrites!==1)throw Error('Duplicate or missing cash refund request');
+ results.push({route:'/sales',width:412,checks:'refund confirmation and reason, one write; history shows refunded'});
+ onboardingScenario=true;
+ modulePlan={revision:1,enabled:[],configured:true};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`document.querySelector('[data-setup=workspace] a[href="/settings#modules"]')!==null`));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Setup guide overflows mobile');
+ const setupImage=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'workspace-setup-mobile.png'),Buffer.from(setupImage.data,'base64'));
+ if(!await clickText('Masquer le guide'))throw Error('Setup guide cannot be hidden');
+ await call('Page.reload');
+ await wait(()=>evaluate(`!document.querySelector('[data-setup=workspace]') && [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Afficher le guide de démarrage')`));
+ if(!await clickText('Afficher le guide de démarrage'))throw Error('Setup guide cannot be restored');
+ await evaluate(`document.querySelector('[data-setup=workspace] a[href="/settings#modules"]').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=modules]')`));
+ onboardingRecordedSales=1;
+ modulePlan={revision:2,enabled:['accounting','treasury','pos'],configured:true};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`document.body.textContent.includes('Chiffres opérationnels')&&!document.querySelector('[data-setup=workspace]')`));
+ await call('Page.navigate',{url:origin+'/treasury'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=treasury]')`));
+ await evaluate(`document.querySelector('[data-setup=treasury] button').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-modal h2')?.textContent==='Nouveau compte financier'`));
+ results.push({route:'/#setup',width:412,checks:'new workspace, no auto-enable, hide and restore, first sale removes guide, contextual treasury form'});
+ role='caissier';
+ cashCheckFixtureFailed=true;
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`!!document.querySelector('[data-setup=pos-cash-unavailable]')&&!document.querySelector('[data-setup=pos-cash]')`));
+ cashCheckFixtureFailed=false;
+ await evaluate(`document.querySelector('[data-setup=pos-cash-unavailable] button').click()`);
+ await wait(()=>evaluate(`!document.querySelector('[data-setup=pos-cash-unavailable]')&&document.body.innerText.includes('Caisse ouverte')`));
+ results.push({route:'/pos',width:412,checks:'failed cash lookup remains unknown; retry restores open state'});
+ modulePlan={...modulePlan,enabled:[...new Set([...modulePlan.enabled,'barcode','pos'])]};
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`!!document.querySelector('button[title="Scanner un code-barres"]') && !!document.querySelector('.lumo-pos-product')`));
+ await evaluate(`document.querySelector('button[title="Scanner un code-barres"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('[role=dialog] h2')?.textContent==='Scanner un produit'`));
+ if(!await clickText('Lecteur USB'))throw Error('USB mode label missing');
+ await wait(()=>evaluate(`!!document.querySelector('#usb-trap')`));
+ if(!await clickText('Saisie'))throw Error('Manual mode label missing');
+ await wait(()=>evaluate(`!!document.querySelector('[role=dialog] input[type=text]')`));
+ if(await evaluate(`/productScan|realCameraUsb|cameraMode|usbMode|manualMode|scannerTip/.test(document.querySelector('[role=dialog]').innerText)||document.documentElement.scrollWidth>innerWidth+2`))throw Error('Untranslated scanner labels or mobile overflow');
+ await evaluate(`(() => {
+  const input=document.querySelector('[role=dialog] input[type=text]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'00123');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+ })()`);
+ if(!await clickText('Rechercher le produit'))throw Error('Manual code submission missing');
+ await wait(()=>evaluate(`!document.querySelector('[role=dialog]')&&document.querySelector('#lumo-pos-cart')?.innerText.includes('Article de recette')`));
+ results.push({route:'/pos',width:412,checks:'French scanner labels in USB and manual modes; leading-zero code matched without camera'});
+ role='admin';
+ modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};
+ await call('Page.navigate',{url:origin+'/'});
+ await wait(()=>evaluate(`!!document.querySelector('button[aria-label="Assistant LUMO"]')`));
+ await evaluate(`document.querySelector('button[aria-label="Assistant LUMO"]').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ai-access-copy')?.textContent.includes('module Assistant IA est désactivé') &&
+   document.querySelector('.lumo-ai-access-copy a')?.getAttribute('href')==='/settings#modules'`));
+ results.push({route:'/',width:412,checks:'assistant bubble is visible with module disabled and links to activation; no provider call'});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{

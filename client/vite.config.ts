@@ -11,6 +11,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      disable: process.env.LUMO_PILOT_BUILD === "1",
       registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',

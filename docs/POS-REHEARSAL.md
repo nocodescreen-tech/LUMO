@@ -1,0 +1,40 @@
+# Recette caisse LUMO sur Android
+À exécuter sur une préproduction isolée, jamais avec les données d'une boutique réelle. Utiliser un compte de test et un onglet Chrome Android.
+
+1. Ouvrir la caisse en USD avec 100 USD. Créer un produit de test à 50 USD, stock initial 3, et un client fictif. Taux de la recette : 2 500 CDF/USD.
+2. Couper la connexion avant validation : aucune vente ne doit être encaissée. Le panier doit rester visible tant que la page reste ouverte.
+3. Dans un essai séparé, interrompre la réponse après enregistrement confirmé côté serveur. Recharger le même onglet. Dans le point de vente, appuyer sur **Vérifier la dernière vente**. L'application doit afficher la référence existante sans écrire une seconde vente. Une absence de confirmation ne prouve pas que la vente a échoué. Ne pas réencaisser sans vérifier.
+4. Pour le scénario crédit, vérifier une seule vente de 50 USD et un seul mouvement de stock (3 → 2). Encaisser un remboursement de 75 000 CDF : valeur 30 USD, solde client 20 USD. Le solde attendu en caisse vaut 130 USD ; compter 100 USD et 75 000 CDF, puis saisir leur équivalent de 130 USD à la clôture de cette caisse USD.
+
+La vérification après rechargement utilise une référence technique conservée dans le même onglet. Elle ne restaure pas le panier, n'enregistre pas les coordonnées client sur l'appareil et ne rejoue pas l'ancienne file hors ligne. Elle ne valide aucune vente sans connexion.
+
+Le test Chromium automatisé (`client/scripts/browser-smoke.mjs`) couvre l'interface en largeur mobile avec un compte caissier fictif et une API simulée : tentative hors ligne bloquée, réponse interrompue après un enregistrement simulé, puis deux vérifications en lecture seule après rechargement du même onglet. Le test contrôle une seule écriture, un seul retrait du stock et l'absence de données client dans l'état de reprise. Il complète les tests PostgreSQL ; il ne remplace pas la validation sur un vrai téléphone Android.
+
+## Aperçu et impression du reçu
+
+1. Dans **Paramètres → Apparence → Tester l’impression**, sélectionner un rouleau **58 mm**, imprimer l’exemple sans valeur et vérifier que le bord droit n’est pas coupé. Recharger et vérifier le format mémorisé.
+2. Refaire avec **80 mm**. Choisir l’imprimante et la taille de papier dans la boîte du navigateur ou du système : LUMO n’imprime pas silencieusement et ne force pas un pilote d’impression.
+3. Depuis une vente confirmée, ouvrir **Aperçu du ticket** et vérifier numéro, lignes, total et devise. Ouvrir le même ticket depuis l’historique. Tester en USD et en CDF. Un crédit n’affiche pas de monnaie à rendre. Un ticket historique sans taux enregistré n’affiche pas de conversion inventée.
+4. Fermer puis rouvrir l’aperçu sans créer de vente ; vérifier le stock et la clôture de caisse. La recette locale en Chromium ne remplace pas l’essai d’une imprimante physique.
+
+## Circuit boutique complet : achats, stock, caisse et rapports
+
+Utiliser un espace fictif dédié, avec comptabilité CDF et un taux de 2 500 CDF par USD. Sur le candidat commercial, le scénario automatisé **commercial retail rehearsal** exécute les appels métier sur PostgreSQL et compare les écritures aux rapports. Pour la recette Render/Android, reprendre les mêmes chiffres dans l’interface :
+
+| Action | Stock attendu | Caisse attendue |
+| --- | ---: | ---: |
+| Ouvrir la caisse à 100 000 CDF, créer un article à 10 USD, stock 0 | 0 | 100 000 CDF |
+| Commander 4 unités à 4 USD, sans réception | 0 | 100 000 CDF |
+| Recevoir, sans régler | 4 | 100 000 CDF |
+| Régler l’achat de 16 USD | 4 | 60 000 CDF |
+| Vendre une unité à 25 000 CDF puis une à 10 USD | 2 | 110 000 CDF |
+| Rembourser la vente USD tant que sa caisse est ouverte | 3 | 85 000 CDF |
+| Compter et clôturer à 85 000 CDF | 3 | Aucun écart |
+
+Vérifier ensuite : une vente non remboursée pour 25 000 CDF, un coût de vente net de 10 000 CDF, et un résultat de 15 000 CDF pour ce scénario sans autres mouvements. Les flux de caisse sont nets de −15 000 CDF, ce qui rapproche le fonds d’ouverture du solde compté. Le test vérifie aussi l’absence de doublon en rejouant l’opération et refuse un second remboursement. Un remboursement après clôture est bloqué s’il n’y a pas de nouvelle caisse ouverte dans la même succursale.
+
+### Remboursement d’une vente provenant d’une caisse déjà clôturée
+
+Le propriétaire peut enregistrer un **remboursement intégral en espèces** depuis l’historique des ventes, avec un motif. LUMO ne remet pas l’argent : il enregistre l’opération, l’écriture inverse et la remise en stock. Le montant comptable reprend la vente d’origine, même si le taux courant a changé. La caisse de vente clôturée n’est pas modifiée. La sortie est enregistrée dans une caisse ouverte de la même succursale et de même devise comptable ; sans caisse ou sans fonds suffisants, l’opération est refusée. Le remboursement des ventes à crédit reste hors de ce circuit.
+
+Recette : fermer une caisse à 125 000 CDF après une vente de 10 USD au taux 2 500, ouvrir une autre caisse de la même succursale à 60 000 CDF, changer le taux courant à 2 600 et enregistrer le retour. Vérifier : caisse d’origine à 125 000 CDF, nouvelle caisse à 35 000 CDF, un seul retour en stock et une seule sortie de 25 000 CDF. Rejouer la demande avec la même référence d’opération ne modifie ni le stock ni la caisse.

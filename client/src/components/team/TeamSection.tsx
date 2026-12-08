@@ -12,12 +12,21 @@ import Modal from '../common/Modal';
 import ConfirmModal from '../common/ConfirmModal';
 import InputField from '../common/InputField';
 
+type NewTeamMember = {
+  nom: string;
+  email: string;
+  motDePasse: string;
+  role: string;
+  telephone: string;
+  permissions: string[];
+};
+
 export const TeamSection = () => {
   const { t } = useTranslation();
   const [subUsers, setSubUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newUser, setNewUser] = useState({
+  const [newUser, setNewUser] = useState<NewTeamMember>({
     nom: '',
     email: '',
     motDePasse: '',
@@ -518,6 +527,7 @@ export const TeamSection = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <h4 style={{ margin: 0, fontWeight: 900 }}>{t('teamRecentHistoryTitle')}</h4>
+            {staffPayments.length>0&&<p style={{margin:0,color:'var(--text-muted)',fontSize:'.82rem'}}>{t('teamPaymentHistoryCannotDelete')}</p>}
             {loadingPayments ? (
               <Loader2 size={24} className="animate-spin" style={{ margin: '20px auto' }} />
             ) : staffPayments.length === 0 ? (
@@ -535,17 +545,7 @@ export const TeamSection = () => {
                         <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)' }}>{new Date(p.date).toLocaleDateString()} {p.note && `· ${p.note}`}</p>
                       </div>
                     </div>
-                    <button
-                      onClick={async () => {
-                        if (confirm(t('teamDeletePaymentConfirm'))) {
-                          await api.delete(`/staff-payments/${p.id}`);
-                          openPaymentModal(selectedStaff);
-                        }
-                      }}
-                      style={{ background: 'none', border: 'none', color: 'var(--danger)', opacity: 0.5, cursor: 'pointer' }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
+
                   </div>
                 ))}
               </div>

@@ -1,3 +1,4 @@
+import {workspaceRouteEnabled} from '../design-system/workspaceModulePreferences';
 import './inventory-commercial.css';
 import './customer-commercial.css';
 import {Link} from 'react-router-dom';
@@ -373,7 +374,7 @@ const Clients = () => {
                           <Edit size={16} />
                         </button>
                       )}
-                      {user?.role==='admin'&&<Link className="cc-link" to={'/receivables?clientId='+c.id}>Créances</Link>}
+                      {user?.role==='admin'&&workspaceRouteEnabled(user?.workspaceModules,'/receivables')&&<Link className="cc-link" to={'/receivables?clientId='+c.id}>Créances</Link>}
                     </div>
                   </td>
                 </motion.tr>

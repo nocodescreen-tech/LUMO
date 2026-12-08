@@ -1,0 +1,35 @@
+# Temporary LUMO QA instance only. Do not bind a production domain or database.
+services:
+  - type: web
+    name: lumo-pilot-demo
+    runtime: node
+    plan: free
+    autoDeployTrigger: "off"
+    healthCheckPath: /pilot-health
+    buildCommand: npm ci --prefix client --legacy-peer-deps --include=dev && LUMO_PILOT_BUILD=1 VITE_LUMO_PILOT=1 VITE_API_BASE_URL=/api npm run build --prefix client && npm ci --prefix server --legacy-peer-deps --omit=dev
+    startCommand: cd server && node scripts/start-render-pilot.cjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: LUMO_DEPLOY_ENV
+        value: staging
+      - key: LUMO_STAGING_DATABASE
+        value: lumo_staging_neon_pilot
+      - key: LUMO_STAGING_CONFIRM
+        value: lumo_staging_neon_pilot
+      - key: LUMO_AUTO_BACKUP
+        value: "false"
+      - key: LUMO_ALERT_CRON
+        value: "false"
+      - key: LUMO_PUBLIC_AI_ENABLED
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LUMO_PILOT_GATE_PASSWORD
+        generateValue: true
+      - key: LUMO_PILOT_ACCOUNT_PASSWORD
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

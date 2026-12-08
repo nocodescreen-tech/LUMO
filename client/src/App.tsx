@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { PageSkeleton } from './design-system/PageSkeleton';
 import { Toaster } from 'sonner';
@@ -8,6 +8,9 @@ import { useAuthStore } from './store/useAuthStore';
 import api from './api/axios';
 import { Loader2 } from 'lucide-react';
 import { useRuntimeTranslator } from './i18n/runtimeTranslator';
+import './design-system/motion.css';
+import {moduleEnabled,workspaceRouteEnabled} from './design-system/workspaceModulePreferences';
+import {applyDisplayPreferences} from './design-system/displayPreferences';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -61,13 +64,26 @@ class WorkspaceBoundary extends React.Component<{children:React.ReactNode},{fail
  static getDerivedStateFromError(){return {failed:true}}
  render(){return this.state.failed?<div role="alert" style={{padding:24}}><h2>Interface indisponible</h2><p>Revenez à l’accueil ou rechargez la page. Ne répétez pas une opération financière sans vérifier son historique.</p><button onClick={()=>window.location.reload()}>Recharger</button> <a href="/">Accueil</a></div>:this.props.children}
 }
-const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLocation(),id=useAuthStore(s=>s.user?.id);return <WorkspaceBoundary key={String(id)+'/'+loc.pathname}>{children}</WorkspaceBoundary>};
+const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLocation(),id=useAuthStore(s=>s.user?.id);return <WorkspaceBoundary key={String(id)+'/'+loc.pathname}><div className="lumo-route-enter">{children}</div></WorkspaceBoundary>};
 
 
 
+
+function DisabledModuleRoute(){
+ const {pathname}=useLocation(),{user,language}=useAuthStore();
+ const path=pathname.toLowerCase().replace(/\/+$/,'')||'/';
+ if(workspaceRouteEnabled(user?.workspaceModules,path))return <Navigate to="/" replace/>;
+ const fr=language!=='en',owner=user?.role==='admin';
+ return <section className="premium-card lumo-disabled-module">
+  <h1>{fr?'Module désactivé':'Module disabled'}</h1>
+  <p>{owner?(fr?'Activez ce module dans les paramètres de l’entreprise pour afficher la page.':'Enable this module in workspace settings to open this page.'):(fr?'Le propriétaire de cet espace peut activer ce module.':'The workspace owner can enable this module.')}</p>
+  <Link className="btn-premium secondary" to={owner?'/settings#modules':'/'}>{owner?(fr?'Gérer les modules':'Manage modules'):(fr?'Retour au tableau de bord':'Back to dashboard')}</Link>
+ </section>;
+}
 
 const App = () => {
   const { token, checkAuth, theme, user, hydrating, hydrateFromRefresh } = useAuthStore();
+  const enabled=(key:string)=>moduleEnabled(user?.workspaceModules,key);
   const can=(...permissions:string[])=>user?.role==='admin'||(!!user&&user.role!=='superadmin'&&permissions.every(p=>user.permissions?.includes(p)));
   // useRuntimeTranslator(); // Disabled due to severe collision bugs (e.g., "Stock" -> "Mouvements de")
 
@@ -75,6 +91,8 @@ const App = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+
+  useEffect(()=>{ applyDisplayPreferences(); const sync=()=>applyDisplayPreferences(); window.addEventListener('storage',sync); return()=>window.removeEventListener('storage',sync); },[]);
 
   // Tentative unique de récupération de session au montage : si aucun token
   // n'est présent en mémoire (ex: après un rafraîchissement de page), on essaie
@@ -107,7 +125,7 @@ const App = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <BrowserRouter>
       <Toaster position="top-right" richColors theme={theme as any} />
       <div style={{ backgroundColor: 'var(--bg-main)', minHeight: '100vh', transition: 'background-color 0.5s ease' }}>
         <Suspense fallback={<LoadingFallback />}>
@@ -124,46 +142,46 @@ const App = () => {
             </Routes></ScreenBoundary>
         ) : (
           <Layout key={user?.id}>
-            <ScreenBoundary><Routes>
+            <Suspense fallback={<LoadingFallback />}><ScreenBoundary><Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/dashboard" element={<Dashboard />} />
               {user?.role==='admin'&&<Route path="/executive" element={<ExecutiveDashboard key={user.id}/>} />}
               {user?.role==='admin'&&<Route path="/subscription" element={<SubscriptionCenter key={user.id}/>} />}
               {can('cash')&&<Route path="/cash" element={<Cash />} />}
-              {can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
+              {enabled('pos')&&can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
               {can('products')&&<Route path="/products" element={<Products />} />}
               {can('clients')&&<Route path="/clients" element={<Clients />} />}
               {user?.role==='admin'&&<Route path="/users" element={<UsersPage />} />}
-              {can('suppliers')&&<Route path="/fournisseurs" element={<Fournisseurs />} />}
+              {enabled('suppliers')&&can('suppliers')&&<Route path="/fournisseurs" element={<Fournisseurs />} />}
               {can('sales')&&<Route path="/sales" element={<Sales />} />}
-              {can('purchases')&&<Route path="/purchases" element={<Purchases />} />}
+              {enabled('purchases')&&can('purchases')&&<Route path="/purchases" element={<Purchases />} />}
               {can('products')&&<Route path="/stock-history" element={<StockHistory />} />}
               {can('debts','clients')&&<Route path="/dettes" element={<Dettes />} />}
               <Route path="/settings" element={<Settings />} />
               {user&&<Route path="/notifications" element={<NotificationCenter key={user.id}/>} />}
               {(can('activities')||user?.role==='superadmin')&&<Route path="/activities" element={<Activities />} />}
-              {user?.role==='admin'&&<Route path="/stats" element={<Stats />} />}
+              {enabled('analytics')&&user?.role==='admin'&&<Route path="/stats" element={<Stats />} />}
               {user?.role === 'admin' && <Route path="/subusers" element={<SubusersPage />} />}
               {user?.role === 'admin' && <Route path="/access-governance" element={<AccessGovernance />} />}
-              {(user?.role === 'admin'||user?.permissions?.includes('expenses.request')||user?.permissions?.includes('expenses.review')) && <Route path="/expense-approvals" element={<ExpenseApprovals />} />}
+              {enabled('expenseApprovals')&&(user?.role === 'admin'||user?.permissions?.includes('expenses.request')||user?.permissions?.includes('expenses.review')) && <Route path="/expense-approvals" element={<ExpenseApprovals />} />}
               {user?.role === 'admin' && <Route path="/support" element={<SupportCenter />} />}
               {user?.role === 'admin' && <Route path="/inventory" element={<InventoryEnterprise />} />}
               {user?.role === 'admin' && <Route path="/repairs" element={<RepairCenter />} />}
-              {user?.role === 'admin' && <Route path="/documents" element={<CommercialDocuments />} />}
-              {user?.role === 'admin' && <Route path="/receivables" element={<Receivables />} />}
-              {user?.role === 'admin' && <Route path="/accounting" element={<Accounting />} />}
-              {user?.role === 'admin' && <Route path="/budgets" element={<Budgets key={user.id}/>} />}
-              {(user?.role==='admin'||user?.permissions?.includes('crm.manage'))&&<Route path="/crm" element={<CRM key={user?.id}/>} />}
-              {user?.role === 'admin' && <Route path="/treasury" element={<Treasury />} />}
-              {user?.role === 'admin' && <Route path="/staff-assignments" element={<StaffAssignments />} />}
-              {user?.role === 'admin' && <Route path="/hr" element={<HumanResources />} />}
-              {user&&user.role!=='superadmin'&&<Route path="/leave" element={<LeaveManagement key={user.id}/>} />}
-              {user?.role === 'admin' && <Route path="/payroll" element={<Payroll />} />}
+              {user?.role === 'admin' && enabled('documents') && <Route path="/documents" element={<CommercialDocuments />} />}
+              {enabled('receivables')&&user?.role === 'admin' && <Route path="/receivables" element={<Receivables />} />}
+              {enabled('accounting')&&user?.role === 'admin' && <Route path="/accounting" element={<Accounting />} />}
+              {enabled('budgets')&&user?.role === 'admin' && <Route path="/budgets" element={<Budgets key={user.id}/>} />}
+              {enabled('crm')&&(user?.role==='admin'||user?.permissions?.includes('crm.manage'))&&<Route path="/crm" element={<CRM key={user?.id}/>} />}
+              {enabled('treasury')&&user?.role === 'admin' && <Route path="/treasury" element={<Treasury />} />}
+              {enabled('staffAssignments')&&user?.role === 'admin' && <Route path="/staff-assignments" element={<StaffAssignments />} />}
+              {enabled('hr')&&user?.role === 'admin' && <Route path="/hr" element={<HumanResources />} />}
+              {enabled('leave')&&user&&user.role!=='superadmin'&&<Route path="/leave" element={<LeaveManagement key={user.id}/>} />}
+              {enabled('payroll')&&user?.role === 'admin' && <Route path="/payroll" element={<Payroll />} />}
               {user?.role === 'superadmin' && (
                 <Route path="/superadmin" element={<SuperAdminDashboard />} />
               )}
-              <Route path="*" element={<Navigate to="/" />} />
-            </Routes></ScreenBoundary>
+              <Route path="*" element={<DisabledModuleRoute />} />
+            </Routes></ScreenBoundary></Suspense>
           </Layout>
         )}
         </Suspense>

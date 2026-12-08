@@ -12,10 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Synchronize lockfiles and apply compatible npm fixes
@@ -39,14 +39,14 @@ jobs:
           (cd server && npm ci --legacy-peer-deps --no-audit --no-fund && npm test -- --runInBand tests/transactionSafety.unit.test.js tests/pagination.test.js tests/sessionOrigin.test.js && node -e 'require("nodemailer");require("firebase-admin");require("resend")')
           (cd client && npm ci --legacy-peer-deps --no-audit --no-fund && npm run test -- --run && npm run build && node -e 'const x=require("xlsx");if(x.version!=="0.20.3")throw Error("Unexpected SheetJS version");const w=x.utils.book_new();x.utils.book_append_sheet(w,x.utils.aoa_to_sheet([["amount"],[42]]),"Test");const r=x.read(x.write(w,{type:"buffer",bookType:"xlsx"}),{type:"buffer"});if(x.utils.sheet_to_json(r.Sheets.Test)[0].amount!==42)throw Error("Workbook roundtrip failed")')
           git diff --exit-code -- server/package.json client/package.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: reviewed-lockfiles
           path: |
             server/package-lock.json
             client/package-lock.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: candidate-security-reports

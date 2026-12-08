@@ -6,7 +6,7 @@ const {today}=require('./lotService');
 const ledger=require('./commercialLedger');
 const inventory=require('./inventoryService');
 const clean=(v,max,optional=false)=>{if(optional&&(v==null||v===''))return null;if(typeof v!=='string'||!v.trim()||v.trim().length>max)throw fail('Texte invalide');return v.trim()};
-const issuer=owner=>({name:owner.entreprise?.nom||owner.nom,address:owner.entreprise?.adresse||'',phone:owner.entreprise?.telephone||owner.telephone||''});
+const billing=require('./billingProfile');
 const customer=client=>({name:client.nom,email:client.email||'',phone:client.telephone||'',address:client.adresse||''});
 async function number(uid,type,transaction){const year=Number(today().slice(0,4)),[seq]=await DocumentSequence.findOrCreate({where:{userId:uid,type,year},defaults:{lastNumber:0},transaction});await seq.increment('lastNumber',{transaction});await seq.reload({transaction});return ({QUOTE:'DEV',INVOICE:'FAC',DELIVERY:'BL'}[type])+'-'+year+'-'+String(seq.lastNumber).padStart(6,'0')}
 const append=(req,doc,kind,note,transaction)=>DocumentEvent.create({userId:doc.userId,documentId:doc.id,actorId:req.user.id,kind,note},{transaction});
@@ -18,7 +18,7 @@ async function createQuote(req){const validUntil=req.body.validUntil;if(typeof v
  if(products.length!==items.length)throw fail('Produit introuvable',404);
  const lines=items.map(i=>{const p=products.find(p=>p.id===Number(i.id)),quantity=positiveQuantity(i.quantity),unitPrice=convertCurrency(money(p.prix),currency(p.devise),devise,rate);return {id:p.id,name:p.nom,quantity,unitPrice,lineTotal:round(unitPrice*quantity,devise)}});
  const total=round(lines.reduce((s,l)=>s+l.lineTotal,0),devise);money(total);
- const doc=await CommercialDocument.create({userId:uid,actorId:req.user.id,type:'QUOTE',number:await number(uid,'QUOTE',transaction),status:'DRAFT',clientId:client.id,warehouseId:wh?.id??null,currency:devise,rate,total,lines,customer:customer(client),issuer:issuer(owner),validUntil,note},{transaction});
+ const doc=await CommercialDocument.create({userId:uid,actorId:req.user.id,type:'QUOTE',number:await number(uid,'QUOTE',transaction),status:'DRAFT',clientId:client.id,warehouseId:wh?.id??null,currency:devise,rate,total,lines,customer:customer(client),issuer:(await billing.profile(owner,transaction)).issuer,validUntil,note},{transaction});
  await append(req,doc,'CREATE','Devis enregistré sans réservation ni encaissement',transaction);return doc;
  });
 }
@@ -36,7 +36,7 @@ async function issueFromSale(req){const type=req.body.type;if(!['INVOICE','DELIV
  const quote=await CommercialDocument.findOne({where:{userId:uid,type:'QUOTE',saleId:sale.id},transaction});
  const client=sale.clientId?await Client.findOne({where:{id:sale.clientId,userId:uid},transaction,paranoid:false}):null;
  const lines=sale.articles.map(a=>({id:a.id,name:a.nom,quantity:a.quantite,unitPrice:Number(a.prixUnitaire),lineTotal:round(Number(a.prixUnitaire)*a.quantite,sale.devise),serialUnits:a.serialUnits||[]}));
- const doc=await CommercialDocument.create({userId:uid,actorId:req.user.id,type,number:await number(uid,type,transaction),status:'ISSUED',clientId:sale.clientId,saleId:sale.id,quoteId:quote?.id??null,warehouseId:sale.warehouseId,currency:sale.devise,rate:sale.tauxChange,total:sale.montantTotal,lines,customer:quote?.customer||(client?customer(client):{name:sale.clientInfo?.nom||'Client de passage',phone:sale.clientInfo?.telephone||'',email:sale.clientInfo?.email||''}),issuer:issuer(owner),note:reason},{transaction});
+ const doc=await CommercialDocument.create({userId:uid,actorId:req.user.id,type,number:await number(uid,type,transaction),status:'ISSUED',clientId:sale.clientId,saleId:sale.id,quoteId:quote?.id??null,warehouseId:sale.warehouseId,currency:sale.devise,rate:sale.tauxChange,total:sale.montantTotal,lines,customer:quote?.customer||(client?customer(client):{name:sale.clientInfo?.nom||'Client de passage',phone:sale.clientInfo?.telephone||'',email:sale.clientInfo?.email||''}),issuer:(await billing.profile(owner,transaction)).issuer,note:reason},{transaction});
  await append(req,doc,'ISSUED',reason,transaction);return doc;
  });
 }

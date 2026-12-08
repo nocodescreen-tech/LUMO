@@ -11,27 +11,38 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: client/package-lock.json
       - run: npm ci --legacy-peer-deps
+      - run: npm run typecheck
       - run: npm run test -- --run
       - run: npm run build
       - name: Chromium public route smoke test
         run: node scripts/browser-smoke.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: commercial-browser-smoke
           path: client/browser-evidence/
           if-no-files-found: warn
           retention-days: 30
+      - name: Verify unprivileged frontend container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t lumo-ui-release-smoke .
+          container="$(docker run -d -p 127.0.0.1::8080 -e PORT=8080 lumo-ui-release-smoke)"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          port="$(docker port "$container" 8080/tcp | cut -d: -f2)"
+          test "$(docker exec "$container" id -u)" = 101
+          curl -fsS --retry 8 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port/" | grep -qi '<!doctype html'
       - name: Record bundle size evidence
         run: node scripts/bundle-report.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: commercial-bundle-report
           path: client/bundle-report.json

@@ -3,6 +3,8 @@ const {Transaction,Op}=require('sequelize');
 const models=require('../models');
 const {sequelize}=require('../config/database');
 const {fail}=require('./transactionSafety');
+const workspaceModules=require('./workspaceModules');
+const billingProfile=require('./billingProfile');
 const MAX_BYTES=5*1024*1024,MAX_ROWS=20000;
 const format='LUMO-ARCHIVE-2';
 const keyIdPattern=/^[a-zA-Z0-9_-]{1,40}$/;
@@ -28,7 +30,7 @@ const digest=buffer=>crypto.createHash('sha256').update(buffer).digest('hex');
 const aad=(ownerId,id,keyId)=>Buffer.from(format+':'+ownerId+':'+id+(keyId?':key:'+keyId:''));
 function seal(payload){
  const buf=Buffer.from(JSON.stringify(payload));if(buf.length>MAX_BYTES)throw fail('Archive trop volumineuse : export administrateur requis',413);
- const ring=keyring(),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',ring.active,iv);cipher.setAAD(aad(payload.ownerId,payload.archiveId,ring.activeId));
+ const ring=keyring(),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',ring.active,iv,{authTagLength:16});cipher.setAAD(aad(payload.ownerId,payload.archiveId,ring.activeId));
  const ciphertext=Buffer.concat([cipher.update(buf),cipher.final()]);
  return {format,archiveId:payload.archiveId,ownerId:payload.ownerId,...(ring.activeId?{keyId:ring.activeId}:{}),iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:ciphertext.toString('base64')};
 }
@@ -39,7 +41,7 @@ function open(envelope,ownerId){
  if(Object.hasOwn(envelope,'keyId')&&(typeof keyId!=='string'||!keyIdPattern.test(keyId)))throw Error('Invalid key identifier');
  const key=keyId?ring.keys.get(keyId):ring.legacy;if(!key)throw Error('Unavailable archive key');
  const iv=Buffer.from(envelope.iv,'base64'),tag=Buffer.from(envelope.tag,'base64');if(iv.length!==12||tag.length!==16)throw Error('Invalid header');
- const decipher=crypto.createDecipheriv('aes-256-gcm',key,iv);decipher.setAAD(aad(ownerId,envelope.archiveId,keyId));decipher.setAuthTag(tag);
+ const decipher=crypto.createDecipheriv('aes-256-gcm',key,iv,{authTagLength:16});decipher.setAAD(aad(ownerId,envelope.archiveId,keyId));decipher.setAuthTag(tag);
  const payload=JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext,'base64')),decipher.final()]).toString('utf8'));
  if(payload.ownerId!==ownerId||payload.archiveId!==envelope.archiveId||payload.version!==2||!payload.data||typeof payload.data!=='object')throw Error('Invalid archive');
  return payload;
@@ -69,6 +71,19 @@ async function snapshot(ownerId){
  for(const [key,model] of Object.entries(tenantModels))await take(key,models[model],{userId:ownerId});
  await take('activities',models.Activite,{shopId:ownerId,type:{[Op.notLike]:'PLATFORM_%'}});
  await take('subUsers',models.User,{parentId:ownerId},safeUser);
+ // Copy only canonical settings belonging to this owner, never platform settings or session data.
+ const installed=await workspaceModules.configured(ownerId,transaction);
+ const billing=await billingProfile.profile(owner,transaction);
+ for(const [key,rows] of Object.entries({
+  workspaceModulePlan:installed?[{revision:installed.revision,enabled:installed.enabled}]:[],
+  billingProfile:billing.revision>0?[{revision:billing.revision,fields:billing.fields}]:[],
+ })){
+  for(const row of rows){
+   total++;bytes+=Buffer.byteLength(JSON.stringify(row),'utf8')+1;
+   if(total>MAX_ROWS||bytes>MAX_BYTES)throw fail('Archive trop volumineuse : export administrateur requis',413);
+  }
+  data[key]=rows;
+ }
  await take('notificationSettings',models.NotificationSetting,{userId:ownerId},['userId','muted','lastScanAt'],'userId');
  for(const [key,model] of Object.entries({saasInvoices:'SaasInvoice',saasPayments:'SaasPayment',saasInvoiceEvents:'SaasInvoiceEvent'}))await take(key,models[model],{ownerId});
  const orgs=await take('organizations',models.Organization,{ownerId});const orgIds=orgs.map(x=>x.id);

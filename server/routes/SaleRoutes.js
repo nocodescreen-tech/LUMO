@@ -57,7 +57,7 @@ router.post('/', protect, checkPermission('pos'), createSale);
  * @swagger
  * /api/sales/{id}/refund:
  *   post:
- *     summary: Rembourser une vente
+ *     summary: Enregistrer un remboursement en espèces et le retour du stock
  *     tags: [Sales]
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -68,6 +68,10 @@ router.post('/', protect, checkPermission('pos'), createSale);
  *     responses:
  *       200:
  *         description: Vente remboursée et stock restitué
+ *       403:
+ *         description: Remboursement après clôture réservé au propriétaire
+ *       409:
+ *         description: Vente déjà remboursée, confirmation requise ou caisse incompatible
  */
 router.post('/:id/refund', protect, checkPermission('sales.refund'), refundSale);
 

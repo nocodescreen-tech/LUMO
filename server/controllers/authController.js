@@ -64,7 +64,8 @@ const registerAdmin = async (req, res, next) => {
 
     const avatarUrl = req.file ? await uploadAvatarToCloudinary(req.file.buffer, req.file.mimetype) : 'default_avatar.png';
 
-    const user = await User.create({
+    const user = await sequelize.transaction(async transaction=>{
+      const created=await User.create({
       nom,
       email,
       motDePasse,
@@ -86,6 +87,9 @@ const registerAdmin = async (req, res, next) => {
         devise: devise || 'CDF',
         adresse: ville || ''
       }
+      },{transaction});
+      if(created.role==='admin')await require('../utils/workspaceModules').initialize(created.id,transaction);
+      return created;
     });
 
     if (user) {
@@ -593,6 +597,7 @@ const getProfile = async (req, res, next) => {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
 
+    const workspacePlan=user.role==='superadmin'?null:await require('../utils/workspaceModules').configured(user.parentId||user.id);
     res.json({
       user: {
         id: user.id,
@@ -606,6 +611,7 @@ const getProfile = async (req, res, next) => {
         preferences: user.preferences,
         twoFactorEnabled: user.twoFactorEnabled,
         permissions: user.permissions,
+        workspaceModules: workspacePlan?.enabled ?? null,
       }
     });
   } catch (error) {

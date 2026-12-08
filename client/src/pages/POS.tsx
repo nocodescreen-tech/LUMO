@@ -1,3 +1,4 @@
+import SetupGuide from '../components/setup/SetupGuide';
 import '../design-system/warehouse.css';
 import './checkout-commercial.css';
 import * as React from 'react';
@@ -16,6 +17,7 @@ import {
     Package,
     Loader2,
     CheckCircle2,
+    HelpCircle,
     Zap,
     Download,
     Layers,
@@ -24,13 +26,15 @@ import {
 import { useTranslation } from '../hooks/useTranslation';
 const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'));
 import api from '../api/axios';
-import { postFinancial } from '../api/financialOperation';
+import { hasPendingSale, postFinancial } from '../api/financialOperation';
+import TicketPreview from '../components/common/TicketPreview';
+import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import {useWarehouseOptions} from '../hooks/useWarehouseOptions';
 import { toast } from 'sonner';
 import { normalizeAmount, getEffectiveRate } from '../utils/currencyHelpers';
-import { generateInvoice, generateTicket } from '../utils/printHelpers';
+import { generateInvoice } from '../utils/printHelpers';
 
 const POS = () => {
     const { t } = useTranslation();
@@ -100,6 +104,7 @@ const POS = () => {
     const [tempSelectedVariants, setTempSelectedVariants] = useState<any[]>([]);
     const [showCameraModal, setShowCameraModal] = useState(false);
     const [openingCash, setOpeningCash] = useState(false);
+    const [cashCheckFailed,setCashCheckFailed]=useState(false);
     const [checkingSession, setCheckingSession] = useState(true);
 
     const altCurrency = currency === 'CDF' ? 'USD' : 'CDF';
@@ -239,17 +244,18 @@ const POS = () => {
         } else {
             toast.error(t('posBarcodeUnknown').replace('{code}', normalized), {
                 description: "Le produit n'existe pas ou le code est mal renseigné.",
-                icon: HelpCircle
+                icon: <HelpCircle size={18} aria-hidden="true" />
             });
         }
     };
 
     const checkCashSession = async (branch=cashBranchRef.current) => {
         const run=++cashRequest.current;
+        setCashCheckFailed(false);
         if(branch===null){setCashSession(null);setCheckingSession(true);return;}
         setCheckingSession(true);
         try{const {data}=await api.get('/cash/current',{params:{branchKey:branch,_t:Date.now()}});if(run===cashRequest.current&&branch===cashBranchRef.current)setCashSession(data||null);}
-        catch(e){if(run===cashRequest.current)setCashSession(null);}
+        catch{if(run===cashRequest.current&&branch===cashBranchRef.current){setCashSession(null);setCashCheckFailed(true);}}
         finally{if(run===cashRequest.current&&branch===cashBranchRef.current)setCheckingSession(false);}
     };
 
@@ -348,6 +354,7 @@ const POS = () => {
 
     const [showSuccess, setShowSuccess] = useState(false);
     const [lastSale, setLastSale] = useState<any>(null);
+    const [ticketPreview,setTicketPreview]=useState(false);
     const [saleCurrency, setSaleCurrency] = useState(currency || 'USD');
 
     useEffect(() => {
@@ -405,7 +412,7 @@ const POS = () => {
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
-        if(catalogError||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
+        if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
         if(!navigator.onLine){toast.error(language==='fr'?'Connexion requise : aucune vente ne sera validée hors ligne.':'Connection required to complete a sale.');return;}
         const identifiers=cart.filter(item=>item.serialTracked).flatMap(item=>(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
         if(cart.some(item=>item.serialTracked&&(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim()).filter(Boolean).length!==item.quantite)||new Set(identifiers).size!==identifiers.length){toast.error('Indiquez un numéro de série distinct par appareil.');return;}
@@ -463,15 +470,16 @@ const POS = () => {
             toast.success(t('saleCompleted'));
             setShowSuccess(true);
             setShowClientModal(false);
+            setClientEmail('');
             clearCart();
             await Promise.all([checkCashSession(),fetchProducts(warehouseId)]);
         } catch (error: any) {
-            if(!error.response && (error.code==='ERR_NETWORK'||!navigator.onLine)){
-                toast.error(language==='fr'?'Résultat incertain. Conservez le panier et réessayez la même vente après reconnexion.':'Result uncertain. Keep the cart and retry the same sale after reconnecting.');
+            if(!error.response && (['ERR_NETWORK','ECONNABORTED','ETIMEDOUT'].includes(error.code)||!navigator.onLine)){
+                setShowClientModal(false);
+                toast.error(language==='fr'?'Résultat incertain. Vérifiez la dernière vente avant de réencaisser.':'Result uncertain. Check the last sale before collecting payment again.');
             } else toast.error(error.response?.data?.message || error.message || t('saleError'));
         } finally {
             setLoading(false);
-            setClientEmail('');
         }
     };
 
@@ -486,9 +494,19 @@ const POS = () => {
         <div className="responsive-grid lumo-pos lumo-pos-commercial" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(320px, 1fr)', gap: '16px', height: 'calc(100dvh - 120px)' }}>
             {/* Catalog */}
             <div className="pc-catalog-pane" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                {hasPendingSale(user?.id)&&<PendingSaleNotice key={user?.id} language={language} />}
                 {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
                 {staffMode&&<div className="lumo-pos-location"><strong>Emplacement de vente : {staffLocation?.actor===user?.id?(staffLocation?.name||'Stock non affecté'):'Vérification requise'}</strong><small>Défini par le responsable. Rechargez le catalogue si votre affectation change.</small><button onClick={()=>fetchProducts('')}>Actualiser l’affectation</button></div>}
+                {!catalogError&&!cashCheckFailed&&!checkingSession&&cashBranch!==null&&!cashSession&&<SetupGuide id="pos-cash"
+                    title={['Préparer la caisse','Prepare the register']}
+                    description={user?.role==='admin'||user?.permissions?.includes('cash.open')
+                      ?['Vérifiez l’emplacement sélectionné et saisissez le montant réellement présent avant d’encaisser.','Check the selected location and count the opening cash before taking payment.']
+                      :['Demandez au responsable d’ouvrir la caisse de votre emplacement.','Ask the manager to open the register for your location.']}/>}
+                {cashCheckFailed&&<SetupGuide id="pos-cash-unavailable"
+                    title={['État de caisse indisponible','Register status unavailable']}
+                    description={['Ne vous fiez pas à un état vide : la caisse n’a pas pu être vérifiée.','An empty status does not mean the register is closed.']}
+                    action={{label:['Vérifier la caisse','Check the register'],run:()=>void checkCashSession()}}/>}
                 {catalogError&&<button className="btn-premium" onClick={()=>fetchProducts(warehouseId)}>Recharger le catalogue</button>}
                 <div className="glass lumo-pos-toolbar" style={{ padding: '12px', borderRadius: '12px', display: 'flex', gap: '10px', alignItems: 'center' }}>
                     <div style={{ position: 'relative', flex: 1 }}>
@@ -517,7 +535,7 @@ const POS = () => {
                             if (checkingSession) return;
                             cashSession ? handleCloseSession() : setShowCashModal(true);
                         }}
-                        disabled={checkingSession||cashBranch===null}
+                        disabled={checkingSession||cashCheckFailed||cashBranch===null}
                         className={`btn-hover ${cashSession ? 'danger' : 'primary'}`}
                         style={{ padding: '14px 24px', borderRadius: '16px', fontWeight: 800, border: 'none', background: cashSession ? 'rgba(214, 69, 69, 0.1)' : 'var(--primary)', color: cashSession ? 'var(--danger)' : 'white', cursor: checkingSession ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px', opacity: checkingSession ? 0.6 : 1 }}
                     >
@@ -531,7 +549,11 @@ const POS = () => {
                 </div>
 
                 <div className="lumo-pos-catalog pc-products" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(150px, 100%), 1fr))', gap: '12px', alignContent: 'start', overflowY: 'auto', paddingRight: '4px', paddingBottom: '12px' }}>
-                    {filteredProducts.length === 0 && <div className="lumo-pos-empty"><Package size={32}/><p>{language==='fr'?'Aucun produit trouvé':'No products found'}</p></div>}
+                    {filteredProducts.length===0&&!catalogError&&(!searchTerm.trim()&&!products.length
+                      ?<SetupGuide id="pos-products" title={['Aucun article disponible ici','No items available here']}
+                        description={['Vérifiez le catalogue, le stock et l’emplacement de vente.','Check the catalogue, stock and sale location.']}
+                        action={user?.role==='admin'||user?.permissions?.includes('products')?{to:'/products',label:['Voir les produits','View products']}:undefined}/>
+                      :<div className="lumo-pos-empty"><Package size={32}/><p>{language==='fr'?'Aucun résultat pour cette recherche':'No matching items'}</p></div>)}
                     {filteredProducts.map((product) => (
                         <motion.button
                             type="button"
@@ -542,11 +564,11 @@ const POS = () => {
                             className="premium-card lumo-pos-product"
                             style={{ padding: '10px', textAlign: 'left', color: 'var(--text-main)', position: 'relative', cursor: 'pointer', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: '190px' }}
                         >
-                            <div style={{ width: '100%', height: '92px', flexShrink: 0, borderRadius: '8px', backgroundColor: 'var(--primary-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: 'var(--primary)', border: '1px solid var(--border)' }}>
-                                {product.image ? <img src={product.image} alt={product.nom} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} /> : <Package size={48} opacity={0.5} />}
+                            <div className="pc-product-visual" style={{ width: '100%', height: '92px', flexShrink: 0, borderRadius: '8px', backgroundColor: 'var(--primary-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: 'var(--primary)', border: '1px solid var(--border)' }}>
+                                {product.image ? <img src={product.image} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} /> : <Package size={48} opacity={0.5} />}
                             </div>
-                            <h3 style={{ fontWeight: 800, fontSize: '1rem', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{product.nom}</h3>
-                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '12px', justifyContent: 'space-between' }}>
+                            <span className="pc-product-name">{product.nom}</span>
+                            <div className="pc-product-meta" style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '12px', justifyContent: 'space-between' }}>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>{product.categorie}</p>
                                     {product.variantes?.length > 0 && <Layers size={12} color="var(--primary)" />}
@@ -555,8 +577,8 @@ const POS = () => {
                                     Stock: {product.stock}
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
-                                <div>
+                            <div className="pc-product-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
+                                <div className="pc-product-price">
                                     <span style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '1.1rem' }}>{displayPrice(product)}</span>
                                     {displayOriginalPrice(product) && (
                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>
@@ -564,7 +586,7 @@ const POS = () => {
                                         </div>
                                     )}
                                 </div>
-                                <div style={{ width: '36px', height: '36px', borderRadius: '12px', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <div className="pc-product-add" aria-hidden="true" style={{ width: '36px', height: '36px', borderRadius: '12px', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                     <Plus size={20} />
                                 </div>
                             </div>
@@ -574,7 +596,7 @@ const POS = () => {
                         </motion.button>
                     ))}
                 </div>
-                <button type="button" className="lumo-pos-cart-jump btn-premium primary" onClick={()=>document.getElementById('lumo-pos-cart')?.scrollIntoView({block:'start',behavior:'smooth'})}><ShoppingCart size={18}/>{language==='fr'?'Voir le panier':'View cart'} · {cart.length} · {getSaleTotal().toLocaleString()} {saleCurrency}</button>
+                <button type="button" className="lumo-pos-cart-jump btn-premium primary" onClick={()=>document.getElementById('lumo-pos-cart')?.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}><ShoppingCart size={18}/>{language==='fr'?'Voir le panier':'View cart'} <span className="pc-cart-count" key={cart.reduce((n,item)=>n+item.quantite,0)}>{cart.reduce((n,item)=>n+item.quantite,0)}</span> · {getSaleTotal().toLocaleString()} {saleCurrency}</button>
             </div>
 
             {/* Cart */}
@@ -727,7 +749,7 @@ const POS = () => {
 
                     <button
                         onClick={handleCheckout}
-                        disabled={checkingSession||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
+                        disabled={checkingSession||cashCheckFailed||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
                         className="btn-premium primary"
                         style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: ((enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
                     >
@@ -822,9 +844,9 @@ const POS = () => {
                             <h2 style={{ fontSize: '2.5rem', fontWeight: 800, marginBottom: '16px' }}>{t('saleSuccessful')}</h2>
                             {canPrint() && (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '40px' }}>
-                                <button onClick={() => (generateTicket as any)(lastSale, user)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                                <button onClick={() => setTicketPreview(true)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                                     <Download size={24} color="var(--primary)" />
-                                    <span style={{ fontWeight: 800 }}>{t('ticket')}</span>
+                                    <span style={{ fontWeight: 800 }}>{language==='fr'?'Aperçu du ticket':'Receipt preview'}</span>
                                 </button>
                                 <button onClick={() => (generateInvoice as any)(lastSale, user)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                                     <Download size={24} color="#155E58" />
@@ -837,6 +859,8 @@ const POS = () => {
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            {ticketPreview&&lastSale&&canPrint()&&<TicketPreview sale={lastSale} user={user} onClose={()=>setTicketPreview(false)}/>}
 
             {/* Modal Sélection Client */}
             <AnimatePresence>

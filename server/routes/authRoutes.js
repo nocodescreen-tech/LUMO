@@ -142,6 +142,19 @@ router.post('/verify-email', verifyEmail);
  */
 router.post('/2fa/verify', verify2FA);
 
+const accountSessions=require('../utils/accountSessions');
+const {sendResponse}=require('../utils/response');
+router.get('/sessions',protect,(req,res)=>{
+ res.set('Cache-Control','no-store');
+ return sendResponse(res,200,{sessions:accountSessions.view(req.user,req.authSessionId)},'Sessions de votre compte');
+});
+router.delete('/sessions/:id',protect,async(req,res,next)=>{
+ try{
+  const result=await accountSessions.revoke(req.user.id,req.authSessionId,req.params.id);
+  res.set('Cache-Control','no-store');
+  return sendResponse(res,200,result,'Sessions mises à jour');
+ }catch(error){next(error)}
+});
 router.post('/logout', protect, logout);
 router.post('/avatar', protect, upload.single('avatar'), updateProfile);
 router.post('/logo', protect, upload.single('logo'), updateLogo);

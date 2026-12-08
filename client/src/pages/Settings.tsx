@@ -1,8 +1,14 @@
 import './service-commercial.css';
-import {Link} from 'react-router-dom';
+import {Link,useLocation,useNavigate} from 'react-router-dom';
+import {settingsSection,visibleSettings,workspaceIcons,relatedSettings,settingsSections} from '../design-system/workspaceNavigation';
+import {readDisplayPreferences,saveDisplayPreferences,type DisplayPreferences} from '../design-system/displayPreferences';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import TicketPreview from '../components/common/TicketPreview';
+import AccountSessions from './AccountSessions';
 import BackupCenter from './BackupCenter';
+import ModuleSettings,{ModuleRow} from './ModuleSettings';
+import {moduleEnabled} from '../design-system/workspaceModulePreferences';
 import {
   Lock,
   User as UserIcon,
@@ -49,7 +55,6 @@ import {
   Truck,
   Wallet,
   TrendingDown
-  ,Bell
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import InputField from '../components/common/InputField';
@@ -329,7 +334,14 @@ const Settings = () => {
 
   const isSavingRef = React.useRef(false);
 
-  const [activeTab, setActiveTab] = useState('profile');
+  const location=useLocation(),navigate=useNavigate();
+  const activeTab=settingsSection(location.hash,user?.role);
+  const [display,setDisplay]=useState(readDisplayPreferences);
+  const fr=language!=='en';
+  const [showPrintTest,setShowPrintTest]=useState(false);
+  function updateDisplay(next:Partial<DisplayPreferences>){
+    const value={...display,...next};setDisplay(value);saveDisplayPreferences(value);
+  }
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -468,7 +480,7 @@ const Settings = () => {
         preferences: {
           theme,
           language,
-          enabledModules,
+          enabledModules:user?.preferences?.enabledModules||[],
           currency,
           exchangeRate,
           autoBackupEnabled,
@@ -498,16 +510,10 @@ const Settings = () => {
   };
 
 
-  const allTabs = [
-    { id: 'profile', label: t('myProfile'), icon: UserIcon, color: 'var(--primary)' },
-    { id: 'business', label: t('myBusiness'), icon: Store, color: 'var(--secondary)' },
-    { id: 'appearance', label: t('interface'), icon: Palette, color: 'var(--warning)' },
-    { id: 'modules', label: t('modulesAI'), icon: Cpu, color: 'var(--danger)', adminOnly: true },
-    { id: 'security', label: t('security'), icon: ShieldCheck, color: 'var(--primary)', adminOnly: true },
-    { id:'backup',label:language==='en'?'Data protection':'Protection des données',icon:Download,color:'var(--primary)',adminOnly:true },
-  ];
-
-  const tabs = allTabs.filter(tab => (!tab.adminOnly || user?.role === 'admin' || user?.role === 'superadmin')&&(tab.id!=='backup'||user?.role==='admin'));
+  const tabs=visibleSettings(user?.role);
+  const links=relatedSettings.filter(({path})=>path==='/notifications'||(user?.role==='admin'&&(path!=='/documents'||moduleEnabled(user?.workspaceModules,'documents'))));
+  const activeSection=settingsSections.find(tab=>tab.id===activeTab);
+  const sectionTitle=activeSection&&(fr?activeSection.fr:activeSection.en);
 
   const activityTypes = Object.keys(BUSINESS_TYPES);
   const devises = [
@@ -521,10 +527,9 @@ const Settings = () => {
       animate={{ opacity: 1, y: 0 }}
       style={{ display: 'flex', flexDirection: 'column', gap: '32px', maxWidth: '1200px', margin: '0 auto', padding: '10px 0 80px 0' }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-        <div>
-          <h1 style={{ fontSize: 'clamp(1.5rem, 4vw, 2rem)', fontWeight: 700, letterSpacing: '-0.05em' }}>{t('settingsSystem').split(' ')[0]} <span style={{ color: 'var(--primary)', opacity: 0.5 }}>{t('settingsSystem').split(' ').slice(1).join(' ')}</span></h1>
-          <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', fontWeight: 500 }}>{t('settingsSubtitle')}</p>
+      <header className="settings-page-header">
+        <div className="settings-page-heading"><span className="settings-heading-icon">{React.createElement(workspaceIcons['/settings'],{size:24,'aria-hidden':true})}</span>
+          <div><h1>{fr?'Paramètres':'Settings'}</h1><p>{fr?'Gérez votre compte, votre entreprise et votre interface.':'Manage your account, business and interface.'}</p></div>
         </div>
         <button
           onClick={() => setShowLogoutConfirm(true)}
@@ -533,9 +538,9 @@ const Settings = () => {
         >
           <LogOut size={16} /> {t('endSession')}
         </button>
-      </div>
+      </header>
 
-      <div className="responsive-grid lumo-settings-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1fr) minmax(0, 3fr)', gap: '20px' }}>
+      <div className="lumo-settings-grid">
         {/* Tab Sidebar */}
         <div className="lumo-settings-nav" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div className="premium-card" style={{ padding: '24px', borderRadius: '28px', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' }}>
@@ -547,37 +552,40 @@ const Settings = () => {
               <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{user?.role}</p>
             </div>
           </div>
-          {tabs.map((tab) => (
-            <button type="button" className="service-setting-tab"
-              key={tab.id} aria-current={activeTab===tab.id?'page':undefined}
-              onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                padding: '16px 20px', borderRadius: '20px', cursor: 'pointer',
-                transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                backgroundColor: activeTab === tab.id ? 'var(--primary-glow)' : 'transparent',
-                border: '1px solid '+(activeTab===tab.id?'var(--primary)':'transparent'),
-                color: activeTab === tab.id ? 'var(--primary)' : 'var(--text-muted)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <tab.icon size={20} />
-                <span style={{ fontWeight: '800', fontSize: '1rem' }}>{tab.label}</span>
-              </div>
-              {activeTab === tab.id && <ChevronRight size={16} />}
-            </button>
-          ))}<div className="service-settings-links"><Link to="/notifications"><Bell size={16}/>{language==='en'?'Notifications':'Notifications'}</Link>{user?.role==='admin'&&<><Link to="/subscription"><CreditCard size={16}/>{language==='en'?'Subscription':'Abonnement'}</Link><Link to="/support"><ShieldCheck size={16}/>{language==='en'?'Support':'Assistance'}</Link></>}</div>
+          <label className="settings-mobile-picker">
+            <span>{fr?'Section des paramètres':'Settings section'}</span>
+            <select value={'#'+activeTab} onChange={e=>navigate(e.target.value.startsWith('#')?'/settings'+e.target.value:e.target.value)}>
+              <optgroup label={fr?'Réglages':'Settings'}>{tabs.map(tab=><option key={tab.id} value={'#'+tab.id}>{fr?tab.fr:tab.en}</option>)}</optgroup>
+              <optgroup label={fr?'Pages liées':'Related pages'}>{links.map(item=><option key={item.path} value={item.path}>{fr?item.fr:item.en}</option>)}</optgroup>
+            </select>
+          </label>
+          <nav className="settings-sections" aria-label={fr?'Sections des paramètres':'Settings sections'}>
+          {tabs.map(tab=><button type="button" key={tab.id} className="service-setting-tab settings-section-button"
+            aria-current={activeTab===tab.id?'page':undefined} onClick={()=>navigate('/settings#'+tab.id)}>
+            <tab.icon size={19} aria-hidden="true"/><span><strong>{fr?tab.fr:tab.en}</strong>
+            <small>{fr?tab.descriptionFr:tab.descriptionEn}</small></span>
+          </button>)}
+          </nav>
+          <nav className="settings-sections settings-related" aria-labelledby="settings-related-label">
+            <p id="settings-related-label">{fr?'Pages liées':'Related pages'}</p>
+            {links.map(({path,fr:label,en,descriptionFr,descriptionEn})=>{
+              const Icon=workspaceIcons[path];
+              return <Link key={path} className="service-setting-tab settings-section-button" to={path}>
+                <Icon size={19} aria-hidden="true"/><span><strong>{fr?label:en}</strong><small>{fr?descriptionFr:descriptionEn}</small></span>
+              </Link>;
+            })}
+          </nav>
         </div>
 
         {/* Main Content */}
-        <div className="premium-card service-settings-content" style={{ padding: '48px', borderRadius: '32px', boxShadow: 'var(--shadow-lg)' }}>
+        <div className={activeTab==='backup'?'service-settings-content settings-backup-content':'premium-card service-settings-content'} style={{ padding: '48px', borderRadius: '32px', boxShadow: 'var(--shadow-lg)' }}>
           <AnimatePresence mode="wait">
 
             {/* PROFILE */}
             {activeTab === 'profile' && (
               <motion.div key="profile" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0', letterSpacing: '-0.03em' }}>{t('personalIdentity')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0', letterSpacing: '-0.03em' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('personalIdentitySubtitle')}</p>
                 </div>
 
@@ -587,7 +595,8 @@ const Settings = () => {
                       {uploading ? (
                         <motion.div animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}>
                           <RefreshCcw size={32} />
-                        </motion.div>
+                        {user?.role!=='admin'&&user?.role!=='superadmin'&&<AccountSessions/>}
+              </motion.div>
                       ) : user?.avatar && user.avatar !== 'default_avatar.png' ? (
                         <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       ) : (
@@ -613,7 +622,7 @@ const Settings = () => {
                 </div>
 
                 <div className="responsive-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-                  <InputField label="Nom Complet" icon={UserIcon} value={profileData.nom} onChange={(e: any) => setProfileData({ ...profileData, nom: e.target.value })} placeholder="Ex: Jean Dupont" />
+                  <InputField label={fr?'Nom complet':'Full name'} icon={UserIcon} value={profileData.nom} onChange={(e: any) => setProfileData({ ...profileData, nom: e.target.value })} placeholder="Ex: Jean Dupont" />
                   <InputField label="Email" icon={Mail} value={profileData.email} readOnly placeholder="email@example.com" />
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <label style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-muted)', marginLeft: '4px' }}>Numéro de Téléphone</label>
@@ -677,7 +686,7 @@ const Settings = () => {
             {activeTab === 'business' && (
               <motion.div key="business" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('businessConfig')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('businessConfigSubtitle')}</p>
                 </div>
 
@@ -725,7 +734,7 @@ const Settings = () => {
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <label style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-muted)', marginLeft: '4px' }}>Taux de change (1 USD = X)</label>
+                    <label style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-muted)', marginLeft: '4px' }}>{fr?'Taux de change (CDF pour 1 USD)':'Exchange rate (CDF per USD)'}</label>
                     <div style={{ position: 'relative' }}>
                       <RefreshCcw size={17} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', opacity: 0.7 }} />
                       <input
@@ -748,50 +757,36 @@ const Settings = () => {
             {activeTab === 'appearance' && (
               <motion.div key="appearance" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('visualExperience')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('visualExperienceDesc')}</p>
                 </div>
 
-                <div style={{ padding: '24px', borderRadius: '24px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', gap: '18px', alignItems: 'center' }}>
-                    <div style={{ width: '50px', height: '50px', borderRadius: '16px', backgroundColor: theme === 'dark' ? 'rgba(21, 94, 88, 0.1)' : 'rgba(0,0,0,0.03)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}>
-                      <Palette size={24} />
-                    </div>
-                    <div>
-                      <p style={{ fontWeight: '900', margin: 0 }}>{t('darkLightMode')}</p>
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '4px 0 0 0', fontWeight: 600 }}>{t('currentTheme')}: {theme === 'dark' ? t('midnightDark') : t('zenLight')}</p>
-                    </div>
+                <div className="settings-preference-list">
+                  <div className="settings-preference"><span><strong>{fr?'Impression des tickets':'Receipt printing'}</strong><small>{fr?'Réglez le rouleau pour cet appareil et imprimez un exemple fictif.':'Set the roll width for this device and print a sample.'}</small></span>
+                    <button type="button" className="sa-button sa-secondary" onClick={()=>setShowPrintTest(true)}>{fr?'Tester l’impression':'Test printing'}</button>
                   </div>
-                  <div
-                    onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-                    style={{ width: '60px', height: '32px', backgroundColor: theme === 'dark' ? 'var(--primary)' : 'var(--border-strong)', borderRadius: '20px', position: 'relative', cursor: 'pointer', transition: 'all 0.4s' }}
-                  >
-                    <motion.div animate={{ x: theme === 'dark' ? 30 : 2 }} transition={{ type: "spring", stiffness: 400, damping: 25 }} style={{ width: '26px', height: '26px', backgroundColor: 'white', borderRadius: '50%', position: 'absolute', top: '3px', boxShadow: '0 4px 10px rgba(0,0,0,0.2)' }} />
-                  </div>
+                  <label className="settings-preference"><span><strong>{fr?'Thème':'Theme'}</strong><small>{fr?'Choisissez le contraste de l’interface.':'Choose the interface contrast.'}</small></span>
+                    <select value={theme} onChange={e=>setTheme(e.target.value==='dark'?'dark':'light')}>
+                      <option value="light">{fr?'Clair':'Light'}</option><option value="dark">{fr?'Sombre':'Dark'}</option>
+                    </select>
+                  </label>
+                  <label className="settings-preference"><span><strong>{fr?'Langue':'Language'}</strong><small>{fr?'Choisissez la langue de l’interface.':'Choose the interface language.'}</small></span>
+                    <select value={language} onChange={e=>setLanguage(e.target.value==='en'?'en':'fr')}>
+                      <option value="fr">Français</option><option value="en">English</option>
+                    </select>
+                  </label>
+                  <h3>{fr?'Sur cet appareil':'On this device'}</h3>
+                  <label className="settings-preference"><span><strong>{fr?'Taille du texte':'Text size'}</strong><small>{fr?'Agrandit les textes et les éléments liés à leur taille.':'Enlarges text and elements sized relative to it.'}</small></span>
+                    <select aria-label={fr?'Taille du texte':'Text size'} value={display.text} onChange={e=>updateDisplay({text:e.target.value==='large'?'large':'standard'})}>
+                      <option value="standard">Standard</option><option value="large">{fr?'Agrandie':'Large'}</option>
+                    </select>
+                  </label>
+                  <label className="settings-preference"><span><strong>{fr?'Densité du menu':'Menu density'}</strong><small>{fr?'Réglage du menu latéral sur ordinateur.':'Adjusts the desktop sidebar.'}</small></span>
+                    <select aria-label={fr?'Densité du menu':'Menu density'} value={display.density} onChange={e=>updateDisplay({density:e.target.value==='compact'?'compact':'comfortable'})}>
+                      <option value="comfortable">{fr?'Confortable':'Comfortable'}</option><option value="compact">Compact</option>
+                    </select>
+                  </label>
                 </div>
-
-                <div style={{ padding: '24px', borderRadius: '24px', border: '1.5px solid var(--border)', background: 'var(--bg-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', gap: '18px', alignItems: 'center' }}>
-                    <div style={{ width: '50px', height: '50px', borderRadius: '16px', backgroundColor: 'rgba(62, 110, 142, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2E6E8E' }}>
-                      <Globe size={24} />
-                    </div>
-                    <div>
-                      <p style={{ fontWeight: '900', margin: 0 }}>{t('systemLanguage')}</p>
-                      <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', margin: '4px 0 0 0', fontWeight: 600 }}>{t('fullTranslation')}</p>
-                    </div>
-                  </div>
-                  <select
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value as any)}
-                    style={{ padding: '12px 24px', borderRadius: '14px', border: '1.5px solid var(--border)', backgroundColor: 'var(--bg-card)', color: 'var(--text-main)', fontWeight: '800', cursor: 'pointer', outline: 'none' }}
-                  >
-                    <option value="fr">Français</option>
-                    <option value="en">English</option>
-                  </select>
-                </div>
-
-
-
               </motion.div>
             )}
 
@@ -799,46 +794,24 @@ const Settings = () => {
             {activeTab === 'modules' && (
               <motion.div key="modules" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('moduleHub')}</h2>
-                  <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('moduleHubDesc')}</p>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
+                  <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{fr?'Gardez les modules utiles à votre activité.':'Keep the modules your business uses.'}</p>
                 </div>
 
-                {[
-                  { id: 'ai', label: t('moduleAILabel'), desc: t('moduleAIDesc'), icon: Sparkles, color: '#155E58', active: enabledModules.includes('ai') },
-                  { id: 'suppliers', label: t('moduleSuppliersLabel'), desc: t('moduleSuppliersDesc'), icon: Truck, color: '#0F9D6A', active: enabledModules.includes('suppliers') },
-                  { id: 'debts', label: t('moduleDebtsLabel'), desc: t('moduleDebtsDesc'), icon: CreditCard, color: '#C07E12', active: enabledModules.includes('debts') },
-                  { id: 'analytics', label: t('moduleStatsLabel'), desc: t('moduleStatsDesc'), icon: BarChart2, color: '#2E6E8E', active: enabledModules.includes('analytics') },
-                  { id: 'cash', label: t('moduleCashLabel'), desc: t('moduleCashDesc'), icon: Wallet, color: '#0F9D6A', active: enabledModules.includes('cash') },
-                  { id: 'barcode', label: t('moduleBarcodeLabel'), desc: t('moduleBarcodeDesc'), icon: Camera, color: '#C98A1B', active: enabledModules.includes('barcode') },
-                ].map((mod) => (
-                  <div
-                    key={mod.id}
-                    style={{
-                      padding: '24px',
-                      borderRadius: '24px',
-                      border: `2px solid ${mod.active ? `${mod.color}40` : 'var(--border)'}`,
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                      backgroundColor: mod.active ? `${mod.color}05` : 'var(--bg-main)',
-                      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-                      <div style={{ width: '54px', height: '54px', borderRadius: '16px', backgroundColor: `${mod.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: mod.color }}>
-                        <mod.icon size={26} />
-                      </div>
-                      <div>
-                        <p style={{ fontWeight: '900', fontSize: '0.95rem', margin: 0 }}>{mod.label}</p>
-                        <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', margin: '4px 0 0 0', fontWeight: 600 }}>{mod.desc}</p>
-                      </div>
-                    </div>
-                    <div
-                      onClick={() => toggleModule(mod.id)}
-                      style={{ width: '56px', height: '30px', backgroundColor: mod.active ? mod.color : 'var(--border-strong)', borderRadius: '20px', position: 'relative', cursor: 'pointer', transition: 'all 0.4s' }}
-                    >
-                      <motion.div animate={{ x: mod.active ? 28 : 2 }} transition={{ type: "spring", stiffness: 500, damping: 30 }} style={{ width: '24px', height: '24px', backgroundColor: 'white', borderRadius: '50%', position: 'absolute', top: '3px', boxShadow: '0 4px 8px rgba(0,0,0,0.1)' }} />
-                    </div>
+                {user?.role==='admin'&&<ModuleSettings/>}
+                <section className="lumo-module-family" aria-labelledby="cash-credit-rules">
+                  <header><h3 id="cash-credit-rules">{fr?'Règles de caisse et de crédit':'Cash register and credit settings'}</h3></header>
+                  <div className="lumo-module-grid">
+                    {[
+                      {id:'cash',title:fr?'Caisse':'Cash register',detail:t('moduleCashDesc'),icon:Wallet},
+                      {id:'debts',title:fr?'Vente à crédit':'Credit sales',detail:t('moduleDebtsDesc'),icon:CreditCard},
+                    ].map(item=>{
+                      const enabled=enabledModules.includes(item.id);
+                      return <ModuleRow key={item.id} icon={item.icon} title={item.title} detail={item.detail} enabled={enabled}
+                        switchText={enabled?(fr?'Actif':'On'):(fr?'Inactif':'Off')} onToggle={()=>toggleModule(item.id)}/>;
+                    })}
                   </div>
-                ))}
+                </section>
               </motion.div>
             )}
 
@@ -846,12 +819,13 @@ const Settings = () => {
             {activeTab === 'security' && (
               <motion.div key="security" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                 <div>
-                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{t('vaultAccess')}</h2>
+                  <h2 style={{ fontSize: '1.8rem', fontWeight: '900', margin: '0 0 8px 0' }}>{sectionTitle}</h2>
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{t('vaultAccessDesc')}</p>
                 </div>
 
                 {/* 2FA Toggle */}
                 <TwoFASection />
+                <AccountSessions/>
 
                 <div style={{ maxWidth: '500px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -933,6 +907,7 @@ const Settings = () => {
           </div>}
         </div>
       </div>
+      {showPrintTest&&<TicketPreview onClose={()=>setShowPrintTest(false)}/>}
       {/* Logout Confirmation Modal */}
       <Modal
         isOpen={showLogoutConfirm}
