@@ -50,3 +50,11 @@ La recherche du POS accepte aussi les caractéristiques et le code-barres. Exemp
 ### Corriger une configuration dans le panier
 
 Depuis la ligne, ouvrir **Modifier la configuration**. Les choix enregistrés encore au catalogue sont présélectionnés. Annuler doit laisser le panier intact. Enregistrer doit conserver la quantité et le prix unitaire. Deux lignes de même configuration, même prix et même suivi peuvent se regrouper ; une ligne portant déjà des numéros de série doit être vidée de ces numéros avant d'être modifiée, puis les numéros corrects doivent être saisis. Tester également avec tout le stock déjà représenté dans le panier. Aucune modification du stock ni de la vente n'est envoyée par cette action.
+
+### Contrôles avant ouverture : code-barres et exports Statistiques
+
+- Tester les codes `00123` et `123` sur deux produits différents (ou rendre le second absent) : aucun rapprochement approximatif ne doit se produire. Un identifiant partagé entre deux produits doit ouvrir un avertissement sans modifier le panier.
+- Scanner un produit rayonné à stock disponible, puis recommencer quand tout son stock est dans le panier : une seule confirmation d'ajout, puis un message de stock. Scanner ensuite un article avec RAM et GPU : le scanner ouvre le choix, et seul le clic d'ajout final confirme la ligne.
+- Rejouer sur Android avec la caméra, puis avec un lecteur HID, en utilisant des codes fictifs. Annuler le scanner pendant une lecture et vérifier qu'aucune ligne tardive n'apparaît.
+- Dans Statistiques, à 2 500 CDF/USD, vérifier un montant de 8 125 CDF : l'écran et les deux impressions doivent le présenter comme 3,25 USD en affichage USD. Excel doit contenir un nombre utilisable dans une formule et non du texte, sous un en-tête USD. Revenir en CDF et vérifier que le nombre reste 8 125, pas 3,25.
+- Vérifier le nom de l'entreprise une seule fois dans chaque en-tête PDF et dans l'en-tête de chaque feuille. Les dates des statistiques sont en UTC. Les essais sur fichiers et navigateur ne remplacent pas un test avec une imprimante physique.

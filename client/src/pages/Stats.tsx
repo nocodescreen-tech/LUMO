@@ -8,7 +8,8 @@ import {
     Download,
     Package,
     Loader2,
-    BarChart3
+    BarChart3,
+    FileSpreadsheet
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTranslation } from '../hooks/useTranslation';
@@ -16,7 +17,9 @@ import api from '../api/axios';
 import DashboardCharts from '../components/dashboard/DashboardCharts';
 import { exportToPDF } from '../utils/reportPDF';
 import { generateMonthlyReport } from '../utils/printHelpers';
-import { useCurrency, getDisplayAmount } from '../utils/currencyHelpers';
+import { useCurrency } from '../utils/currencyHelpers';
+import { analyticsExports, analyticsSourceCurrency, formatAnalyticsAmount } from '../utils/analyticsExport';
+import { exportStyledWorkbook } from '../utils/exportUtils';
 import { toast } from 'sonner';
 
 const COLORS = ['#155E58', '#A84420', 'var(--success)', 'var(--warning)', 'var(--danger)', '#06b6d4', '#C98A1B'];
@@ -24,13 +27,16 @@ const COLORS = ['#155E58', '#A84420', 'var(--success)', 'var(--warning)', 'var(-
 const Stats = () => {
     const { user } = useAuthStore();
     const { t, language } = useTranslation();
-    const { displayCurrency, exchangeRate, convert, format } = useCurrency();
+    const { displayCurrency, exchangeRate, convert } = useCurrency();
     const [data, setData] = useState<any>(null);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [retry, setRetry] = useState(0);
     const reducedMotion = useReducedMotion();
     const [period, setPeriod] = useState('7d');
+    const periodLabel = t(period === 'today' ? 'today' : period === '30d' ? 'last30Days' : period === '1y' ? 'last12Months' : 'last7Days');
+    const amount = (value: number, currency = displayCurrency) => formatAnalyticsAmount(value,currency,exchangeRate,language);
+    const altCurrency = displayCurrency === 'USD' ? 'CDF' : 'USD';
 
     useEffect(() => {
         const ctl=new AbortController();setLoading(true);setLoadError(false);setData(null);
@@ -91,22 +97,11 @@ const Stats = () => {
                     </select>
                     <button
                         onClick={() => {
-                       if (!data) return;
-                        const isEn = language === 'en';
-                        const exportData = [
-                          { Section: isEn ? `Sales (${displayCurrency})` : `Ventes (${displayCurrency})` },
-                          ...(data.periodData || []).map((s: any) => ({ Date: new Date(s.date).toLocaleDateString(), [isEn ? 'Revenue' : 'Revenus']: s.revenue })),
-                          { Section: '' },
-                          { Section: isEn ? 'Stock By Category' : 'Stock Par Catégorie' },
-                          ...(data.stockByCategory || []).map((s: any) => ({ [isEn ? 'Category' : 'Categorie']: s.label, [isEn ? 'Stock' : 'Stock']: s.value })),
-                          { Section: '' },
-                          { Section: isEn ? `Top Products (${displayCurrency})` : `Produits les plus vendus (${displayCurrency})` },
-                          ...(data.topProducts || []).map((p: any) => ({ [isEn ? 'Product' : 'Produit']: p.nom, [isEn ? 'Quantity' : 'Quantite']: p.quantite, [isEn ? 'Revenue' : 'Revenu']: p.revenu })),
-                          { Section: '' },
-                          { Section: isEn ? `Monthly Revenue (6 months) - ${displayCurrency}` : `Revenus Mensuels (6 mois) - ${displayCurrency}` },
-                          ...(data.monthlyRevenue?.labels || []).map((label: string, idx: number) => ({ [isEn ? 'Month' : 'Mois']: label, [isEn ? 'Total' : 'Total']: data.monthlyRevenue.values[idx] || 0 }))
-                        ];
-                        exportToPDF(exportData, isEn ? 'Advanced Statistics Report' : 'Statistiques Avancées', user);
+                            if (!data) return;
+                            const report = analyticsExports(data,language,displayCurrency,exchangeRate,periodLabel);
+                            exportToPDF(report.pdfRows,report.title,{...user,preferences:{...(user?.preferences || {}),language,currency:report.currency}},{
+                                columns:report.columns,subtitle:report.subtitle,sourceCurrency:analyticsSourceCurrency,exchangeRate,
+                            });
                         }}
                         type="button"
                         disabled={loading || !data}
@@ -115,13 +110,21 @@ const Stats = () => {
                     >
                         <Download size={18} aria-hidden="true" /> <span>PDF</span>
                     </button>
+                    <button type="button" className="btn-premium secondary"
+                        disabled={loading || !data}
+                        aria-label={language === 'en' ? 'Export statistics as Excel' : 'Exporter les statistiques en Excel'}
+                        onClick={() => {
+                            if (!data) return;
+                            const report = analyticsExports(data,language,displayCurrency,exchangeRate,periodLabel);
+                            void exportStyledWorkbook(report.sheets,`lumo-statistiques-${period}-${new Date().toISOString().slice(0,10)}.xlsx`)
+                                .catch(() => toast.error(language === 'en' ? 'Excel export unavailable.' : 'Export Excel indisponible.'));
+                        }}>
+                        <FileSpreadsheet size={18} aria-hidden="true" /> <span>Excel</span>
+                    </button>
                     <button
                         onClick={() => {
-                          if (!data) return;
-                          const labelsMap: any = language === 'en'
-                            ? { 'today': 'Today', '7d': 'Last 7 days', '30d': 'Last 30 days', '1y': 'Last 12 months' }
-                            : { 'today': t('today'), '7d': t('last7days'), '30d': t('last30days'), '1y': t('last12months') };
-                          generateMonthlyReport(data, { ...user, preferences: { ...(user?.preferences || {}), currency: displayCurrency } }, labelsMap[period]);
+                            if (!data) return;
+                            generateMonthlyReport(data,{...user,preferences:{...(user?.preferences || {}),language,currency:displayCurrency}},periodLabel);
                         }}
                         type="button"
                         disabled={loading || !data}
@@ -249,9 +252,9 @@ const Stats = () => {
                                                 <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.8rem' }}>{p.quantite} {t('unitsSold')}</p>
                                             </div>
                                             <div className="lumo-stats-ranked-amount">
-                                                <div>{getDisplayAmount(p.revenu, 'CDF', displayCurrency, exchangeRate).main}</div>
+                                                <div>{amount(Number(p.revenu))}</div>
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 'normal' }}>
-                                                    ≈ {getDisplayAmount(p.revenu, 'CDF', displayCurrency, exchangeRate).sub}
+                                                    ≈ {amount(Number(p.revenu),altCurrency)}
                                                 </div>
                                             </div>
                                         </div>
@@ -280,7 +283,7 @@ const Stats = () => {
                                 {monthlyAmounts.map(({label,value}: {label: string; value: number}, i: number) => (
                                     <li key={i}>
                                         <div className="lumo-stats-metric">
-                                            <span>{label}</span><strong>{format(value)}</strong>
+                                            <span>{label}</span><strong>{amount(Number(monthlyValues[i]) || 0)}</strong>
                                         </div>
                                         <div className="lumo-stats-track" aria-hidden="true">
                                             <span className={value < 0 ? 'is-negative' : undefined} style={{width: `${Math.abs(value) / maxMonthly * 100}%`}} />

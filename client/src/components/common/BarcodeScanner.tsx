@@ -29,6 +29,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
     const [tab, setTab] = useState<'camera' | 'usb' | 'manual'>('camera');
     const [usbBuffer, setUsbBuffer] = useState('');
     const cooldownRef = useRef(false);
+    const decodeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // ─── INITIALISATION CAMERA ────────────────────────────────────────────────
     const initCamera = useCallback(async () => {
@@ -92,7 +93,8 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
                         setStatus('success');
 
                         // Petit délai visuel avant de fermer
-                        setTimeout(() => {
+                        decodeTimer.current = setTimeout(() => {
+                            decodeTimer.current = null;
                             onDetected(code);
                             cooldownRef.current = false;
                         }, 800);
@@ -130,6 +132,9 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
             initCamera();
         }
         return () => {
+            if (decodeTimer.current) clearTimeout(decodeTimer.current);
+            decodeTimer.current = null;
+            cooldownRef.current = false;
             if (readerRef.current) {
                 readerRef.current.reset();
                 readerRef.current = null;
@@ -157,12 +162,13 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onDetected, onClose }) 
             lastKeyTime = now;
 
             if (e.key === 'Enter') {
-                if (buffer.length >= 3) {
-                    const finalCode = buffer.trim();
-                    setStatus('success');
-                    setTimeout(() => onDetected(finalCode), 600);
-                }
+                const finalCode = buffer.trim();
                 buffer = '';
+                setUsbBuffer('');
+                if (finalCode.length >= 3) {
+                    e.preventDefault();
+                    onDetected(finalCode);
+                }
             } else if (e.key.length === 1) {
                 buffer += e.key;
                 setUsbBuffer(buffer);

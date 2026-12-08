@@ -15,6 +15,10 @@ const formatSmart = (num: number): string => {
   });
 };
 
+// For exports that declare their source currency: retain USD cents and an explicit label.
+export const formatCurrencyAmount = (amount: number, currency: string, locale?: string) =>
+  `${amount.toLocaleString(locale, { maximumFractionDigits: currency === 'USD' ? 2 : 0 })} ${currency}`;
+
 /**
  * Normalize a currency value to a target currency
  */

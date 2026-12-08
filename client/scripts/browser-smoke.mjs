@@ -35,7 +35,7 @@ const server=createServer(async(req,res)=>{
   if(!role)return send(401,{message:'Synthetic unauthenticated API'});
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
-  const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
+  const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:statsScenario?'USD':'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
   if(endpoint==='auth/profile')return send(200,{user:{...user,workspaceModules:modulePlan.configured?modulePlan.enabled:null}});
   if(endpoint==='workspace/module-settings'&&role==='admin'){
    if(req.method==='GET')return send(200,{data:{plan:modulePlan,catalog:moduleCatalog,core:['products','sales','clients']}});
@@ -93,7 +93,7 @@ const server=createServer(async(req,res)=>{
   if(statsScenario&&role==='admin'&&endpoint==='stats/analytics'){
    const period=new URL(req.url,'http://127.0.0.1').searchParams.get('period');
    return send(200,{success:true,data:{
-    periodData:period==='today'?[{date:'2026-12-08',revenue:80000}]:[{date:'2026-12-07',revenue:47000},{date:'2026-12-08',revenue:80000}],
+    periodData:period==='today'?[{date:'2026-12-08',revenue:8125}]:[{date:'2026-12-07',revenue:47000},{date:'2026-12-08',revenue:8125}],
     stockByCategory:[{id:1,label:'Accessoires et pièces de rechange',value:9},{id:2,label:'Papeterie',value:24},{id:3,label:'Électronique',value:30}],
     topProducts:[{nom:longProductName,quantite:900,revenu:880000000}],
     monthlyRevenue:{labels:['Juil.','Août','Sept.','Oct.','Nov.','Déc.'],values:[80000,43000,49000,200000000,-15000,127000]}
@@ -109,7 +109,7 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
-  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,metadata:{posVariantMode:'options'},variantes:[{nom:'Format',valeur:'Petit, Familial'},{nom:'Mouture',valeur:'Fine, Grosse'}]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',codeBarre:'00077',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,metadata:{posVariantMode:'options'},variantes:[{nom:'Format',valeur:'Petit, Familial'},{nom:'Mouture',valeur:'Fine, Grosse'}]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
   if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
   if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
@@ -285,7 +285,7 @@ try{
     if(document.documentElement.scrollWidth>innerWidth+2 || root.scrollWidth>root.clientWidth+2) return 'Statistics overflow';
     const boxes=[...root.querySelectorAll('.lumo-stats-card')].map(el=>el.getBoundingClientRect());
     const controls=[...root.querySelectorAll('.lumo-stats-actions button,.lumo-stats-actions select')];
-    if(controls.length!==3||controls.some(el=>{const b=el.getBoundingClientRect();return b.left<0||b.right>innerWidth+1||b.height<44||el.disabled}))return 'Statistics control clipped or disabled';
+    if(controls.length!==4||controls.some(el=>{const b=el.getBoundingClientRect();return b.left<0||b.right>innerWidth+1||b.height<44||el.disabled}))return 'Statistics control clipped or disabled';
     if(boxes.some(b=>b.left<0||b.right>innerWidth+1))return 'Statistics card clipped';
     if(${width}<=768 && boxes.some((b,i)=>i>0&&b.top<boxes[i-1].bottom-1))return 'Mobile cards do not stack';
     if(${width}===1440 && boxes[0].top!==boxes[1].top)return 'Desktop statistics grid missing';
@@ -303,6 +303,31 @@ try{
  }
  await evaluate(`(()=>{const select=document.querySelector('.lumo-stats-actions select');select.value='today';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait(()=>evaluate(`document.querySelector('.lumo-stats .dc-chart-detail select')?.options.length===2`));
+ const statsOutput=await evaluate(`(async()=>{
+   const getPrint=(button)=>{
+     document.querySelectorAll('iframe[title="print"]').forEach(e=>e.remove());
+     button.click();
+     return document.querySelector('iframe[title="print"]')?.contentDocument?.body?.textContent || '';
+   };
+   const simple=getPrint(document.querySelector('[aria-label="Exporter les statistiques en PDF"]'));
+   const detailed=getPrint(document.querySelector('.lumo-stats-actions .primary'));
+   document.querySelectorAll('iframe[title="print"]').forEach(e=>e.remove());
+   let filename='', blobFile;
+   const create=URL.createObjectURL, click=HTMLAnchorElement.prototype.click;
+   URL.createObjectURL=function(blob) { blobFile=blob; return create.call(URL,blob); };
+   HTMLAnchorElement.prototype.click=function(){ if(this.download)filename=this.download; else click.call(this); };
+   try {
+      document.querySelector('[aria-label="Exporter les statistiques en Excel"]').click();
+      for(let i=0;i<60&&!filename;i++)await new Promise(resolve=>setTimeout(resolve,100));
+      const magic=blobFile?Array.from(new Uint8Array(await blobFile.arrayBuffer()).slice(0,2)).join(','):'';
+      return {simple,detailed,filename,magic};
+   } finally { URL.createObjectURL=create; HTMLAnchorElement.prototype.click=click; }
+ })()`);
+ const hasValue=text=>/3[.,]25\s*USD/.test(text);
+ if(!hasValue(statsOutput.simple)||!hasValue(statsOutput.detailed)||statsOutput.simple.split('Synthetic company').length!==2||
+    statsOutput.detailed.split('Synthetic company').length!==2||!statsOutput.filename.endsWith('.xlsx')||statsOutput.magic!=='80,75')
+    throw Error('Stats PDF or Excel output mismatch: '+JSON.stringify(statsOutput).slice(0,500));
+ results.push({route:'/stats',checks:'both PDF buttons convert 8,125 CDF to 3.25 USD; merchant once; Excel button produces an XLSX',synthetic:true});
  statsScenario=false;modulePlan=beforeStatsModules;
  // Direct Settings links must honor their destination and device display toggles must persist.
  role='admin';
@@ -622,7 +647,31 @@ try{
  })()`);
  if(!await clickText('Rechercher le produit'))throw Error('Manual code submission missing');
  await wait(()=>evaluate(`!document.querySelector('[role=dialog]')&&document.querySelector('#lumo-pos-cart')?.innerText.includes('Article de recette')`));
- results.push({route:'/pos',width:412,checks:'French scanner labels in USB and manual modes; leading-zero code matched without camera'});
+ const scanManual=async(code)=>{
+  await evaluate(`document.querySelector('button[title="Scanner un code-barres"]').click()`);
+  await wait(()=>evaluate(`document.querySelector('[role=dialog] h2')?.textContent==='Scanner un produit'`));
+  if(!await clickText('Saisie'))throw Error('Manual mode missing');
+  await wait(()=>evaluate(`!!document.querySelector('[role=dialog] input[type=text]')`));
+  await evaluate(`(()=>{
+   const input=document.querySelector('[role=dialog] input[type=text]');
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(code)});
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);
+  if(!await clickText('Rechercher le produit'))throw Error('Manual code submission missing');
+ };
+ await scanManual('0123');
+ await wait(()=>evaluate(`document.body.innerText.includes('Inconnu : 0123')`));
+ await scanManual('00123');
+ await wait(()=>evaluate(`document.body.innerText.includes('Stock disponible insuffisant')`));
+ if(!await evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('1 articles sélectionnés')`))throw Error('Unknown or exhausted item modified the basket');
+ await scanManual('00077');
+ await wait(()=>evaluate(`!!document.querySelector('.pos-variant-picker') && document.body.innerText.includes('Article trouvé.')`));
+ if(!await evaluate(`!document.querySelector('#lumo-pos-cart')?.innerText.includes('Café de Matadi') && ![...document.querySelectorAll('[data-sonner-toast]')].some(el=>el.textContent.includes('Café de Matadi')&&el.textContent.includes('ajouté'))`))throw Error('Scanner confirmed the variant before selection');
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Familial"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Fine"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
+ await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Fine') && [...document.querySelectorAll('[data-sonner-toast]')].some(el=>el.textContent.includes('Café de Matadi')&&el.textContent.includes('ajouté'))`));
+ results.push({route:'/pos',width:412,checks:'exact leading-zero lookup, unknown code and unavailable stock do not add, configuration confirmed before success',synthetic:true});
  role='admin';
  modulePlan={...modulePlan,enabled:modulePlan.enabled.filter(id=>id!=='ai')};
  await call('Page.navigate',{url:origin+'/'});

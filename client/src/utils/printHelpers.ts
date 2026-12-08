@@ -493,7 +493,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
     const html = `
       <html>
         <head>
-          <title>${t(lang, 'Bilan Mensuel - LUMO', 'Monthly Report - LUMO')}</title>
+          <title>${t(lang, 'Bilan financier - LUMO', 'Financial Report - LUMO')}</title>
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
             body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; background: #fff; }
@@ -530,7 +530,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
                 <div style="color: #64748b; font-weight: 600; margin-top: 4px;">${esc(user?.entreprise?.nom || 'LUMO Pro')}</div>
               </div>
             </div>
-            <div class="period">${esc(periodLabel)}</div>
+            <div class="period">${esc(periodLabel)} · UTC</div>
           </div>
 
           <div class="stats-grid">
@@ -558,7 +558,7 @@ export const generateMonthlyReport = (data: any, user: any, periodLabel: string)
             <tbody>
               ${(data?.periodData || []).map((d: any) => `
                 <tr>
-                  <td style="padding: 12px 6px; vertical-align: top;">${formatPrintDate(d.date, lang)}</td>
+                  <td style="padding: 12px 6px; vertical-align: top;">${esc(new Date(d.date).toLocaleDateString(lang === 'en' ? 'en-GB' : 'fr-FR',{timeZone:'UTC'}))}</td>
                   <td style="text-align: right; padding: 12px 6px; white-space: nowrap; vertical-align: top;">
                     <span style="font-weight: 700;">${formatAmount(getMainAmount(Number(d.revenue)), displayCurrency)}</span><br/>
                     <span style="font-size: 11px; color: #94a3b8; font-weight: 600;">≈ ${formatAltAmount(getAltAmount(Number(d.revenue)), altCurrency)}</span>

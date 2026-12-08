@@ -279,7 +279,7 @@ export const translations: Record<string, Record<string, string>> = {
     bestSellers: 'Les plus vendus',
     noData: 'Aucune donnée',
     unitsSold: 'unités vendues',
-    monthlyRevenue: 'Revenu des 6 derniers mois',
+    monthlyRevenue: 'Revenus mensuels de la période',
     monthlyRevenueSubtitle: 'Chiffre d\'affaires mensuel en',
     noSalesRecorded: 'Aucune vente enregistrée',
     settingsSystem: 'Paramètres Système',

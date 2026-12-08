@@ -1,5 +1,5 @@
 import {reportTheme as theme} from './reportTheme';
-import { normalizeAmount, getDisplayAmount, getEffectiveRate } from './currencyHelpers';
+import { normalizeAmount, getDisplayAmount, getEffectiveRate, formatCurrencyAmount } from './currencyHelpers';
 import { openPrintWindow, writeAndPrint } from './printHelpers';
 
 const normalizeCurrency = (currency?: string): 'USD' | 'CDF' => {
@@ -30,6 +30,8 @@ export interface ReportOptions {
   subtitle?: string;
   user: any;
   columns?: ReportColumn[]; // si absent : colonnes déduites des données
+  sourceCurrency?: 'USD' | 'CDF'; // currencies from the API, not the shop preference
+  exchangeRate?: number;
   moneyKeys?: string[]; // clés à traiter comme montants (heuristique)
   totals?: { label: string; value: number; devise?: string }[]; // lignes de totaux
   footerNote?: string;
@@ -125,17 +127,6 @@ const inferColumns = (data: any[], moneyKeys?: string[]): ReportColumn[] => {
   }));
 };
 
-const formatCell = (val: any, col: ReportColumn, opts: ReportOptions, lang: Lang, shopCurrency: string, displayCurrency: string, rate: number) => {
-  if (val === null || val === undefined || val === '') return '';
-  if (col.date) return esc(formatDate(val, lang));
-  if (col.money && typeof val === 'number' && Number.isFinite(val)) {
-    const display = getDisplayAmount(val, shopCurrency, displayCurrency, rate);
-    return `<span class="amt-main">${esc(display.main)}</span><span class="amt-sub">≈ ${esc(display.sub)}</span>`;
-  }
-  if (typeof val === 'boolean') return val ? (lang === 'fr' ? 'Oui' : 'Yes') : (lang === 'fr' ? 'Non' : 'No');
-  return esc(val);
-};
-
 export const buildReportHtml = (data: any[], opts: ReportOptions) => {
   const lang = getLang(opts.user);
   const rows = Array.isArray(data) ? data : [];
@@ -144,10 +135,16 @@ export const buildReportHtml = (data: any[], opts: ReportOptions) => {
   const columns = opts.columns && opts.columns.length ? opts.columns : inferColumns(rows, opts.moneyKeys);
   const shopCurrency = normalizeCurrency(opts.user?.entreprise?.devise || 'CDF');
   const displayCurrency = normalizeCurrency(opts.user?.preferences?.currency || shopCurrency);
-  const rate = getEffectiveRate();
+  const rate = opts.exchangeRate ?? getEffectiveRate();
   const entreprise = opts.user?.entreprise || {};
 
   const altCurrency = displayCurrency === 'CDF' ? 'USD' : 'CDF';
+  const printMoney = (amount: number, from = opts.sourceCurrency ?? shopCurrency) => {
+    if (!opts.sourceCurrency) return getDisplayAmount(amount, from, displayCurrency, rate);
+    const locale = lang === 'en' ? 'en-GB' : 'fr-FR';
+    const format = (currency: string) => formatCurrencyAmount(normalizeAmount(amount, from, currency, rate),currency,locale);
+    return {main:format(displayCurrency),sub:format(altCurrency)};
+  };
 
   const logo = entreprise.logo
     ? `<img src="${esc(entreprise.logo)}" alt="Logo" style="height:64px;width:64px;object-fit:contain;border-radius:14px;border:1px solid #e2e8f0;padding:6px;background:#fff;"/>`
@@ -169,7 +166,7 @@ export const buildReportHtml = (data: any[], opts: ReportOptions) => {
           const val = row[c.key];
           const align = c.align || 'left';
           if (c.money && typeof val === 'number' && Number.isFinite(val)) {
-            const display = getDisplayAmount(val, shopCurrency, displayCurrency, rate);
+            const display = printMoney(val);
             return `<td style="text-align:right;padding:10px 12px;border-bottom:1px solid #eef2f7;">
               <span style="font-weight:700;color:#0f172a;">${esc(display.main)}</span>
               <span style="display:block;font-size:10px;color:#94a3b8;font-weight:600;">≈ ${esc(display.sub)}</span>
@@ -188,7 +185,7 @@ export const buildReportHtml = (data: any[], opts: ReportOptions) => {
 
   const totalsHtml = (opts.totals || [])
     .map((tot) => {
-      const display = getDisplayAmount(Number(tot.value) || 0, shopCurrency, displayCurrency, rate);
+      const display = printMoney(Number(tot.value) || 0, opts.sourceCurrency && tot.devise ? normalizeCurrency(tot.devise) : undefined);
       return `
         <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 18px;border-bottom:1px solid #e2e8f0;">
           <span style="font-weight:800;color:#475569;font-size:13px;text-transform:uppercase;letter-spacing:0.5px;">${esc(tot.label)}</span>

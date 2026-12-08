@@ -32,6 +32,7 @@ import TicketPreview from '../components/common/TicketPreview';
 import ProductVariantPicker from '../components/common/ProductVariantPicker';
 import { variantRows } from '../utils/productVariants';
 import { indexPosCatalog, searchPosCatalog } from '../utils/posCatalogSearch';
+import { resolvePosBarcode } from '../utils/posBarcode';
 import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -115,8 +116,7 @@ const POS = () => {
 
     const altCurrency = currency === 'CDF' ? 'USD' : 'CDF';
 
-    const productsRef = React.useRef(products);
-    useEffect(() => { productsRef.current = products; }, [products]);
+    const scanRef = React.useRef<(code: string) => void>(() => {});
 
     useEffect(() => {
         const init = async () => {
@@ -164,7 +164,7 @@ const POS = () => {
         // ── Hardware USB/HID Barcode Scanner Listener ────────────────────────────
         // USB HID scanners send keystrokes very fast (<30ms/char), terminated by Enter.
         // This distinguishes them from human typing (>100ms between keystrokes).
-        if (!enabledModules.includes('barcode') || editingCartId) return;
+        if (!enabledModules.includes('barcode') || editingCartId || selectedProductForVariants || showCameraModal || showCashModal || showClientModal || loading) return;
 
         let barcodeBuffer = '';
         let lastKeyTime = Date.now();
@@ -172,8 +172,9 @@ const POS = () => {
 
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement;
-            // Allow capture only when NOT focused on a user input (unless it's POS search)
-            if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+            // Never consume ordinary keyboard input, modifiers, or modal keystrokes.
+            if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey ||
+                target?.closest?.('input,textarea,select,[contenteditable], [role="dialog"]')) return;
 
             const now = Date.now();
             const gap = now - lastKeyTime;
@@ -189,14 +190,14 @@ const POS = () => {
 
             if (e.key === 'Enter') {
                 if (barcodeBuffer.length >= 3) {
-                    processBarcode(barcodeBuffer);
+                    scanRef.current(barcodeBuffer);
                 }
                 barcodeBuffer = '';
             } else if (e.key === 'Tab') {
                 // Some scanners use Tab as terminator instead of Enter
                 if (barcodeBuffer.length >= 3) {
                     e.preventDefault();
-                    processBarcode(barcodeBuffer);
+                    scanRef.current(barcodeBuffer);
                     barcodeBuffer = '';
                 }
             } else if (e.key.length === 1) {
@@ -204,7 +205,7 @@ const POS = () => {
                 // Auto-flush after 300ms if no Enter (some scanners omit it)
                 bufferTimer = setTimeout(() => {
                     if (barcodeBuffer.length >= 3) {
-                        processBarcode(barcodeBuffer);
+                        scanRef.current(barcodeBuffer);
                     }
                     barcodeBuffer = '';
                 }, 300);
@@ -216,44 +217,7 @@ const POS = () => {
             window.removeEventListener('keydown', handleKeyDown);
             if (bufferTimer) clearTimeout(bufferTimer);
         };
-    }, [enabledModules, editingCartId]);
-
-    const processBarcode = (code: string) => {
-        // Nettoyage agressif du code
-        const normalized = code.trim().replace(/[\n\r\t]/g, '');
-        if (!normalized) return;
-
-        console.log('Barcode Scanned:', normalized);
-
-        // 1. Recherche exacte
-        let found = productsRef.current.find(p => 
-            (p.codeBarre && p.codeBarre === normalized) || 
-            (p.sku && p.sku === normalized) ||
-            (p.reference && p.reference === normalized)
-        );
-
-        // 2. Recherche avec suppression des zéros non significatifs (fallback)
-        if (!found) {
-            const trimmedNormalized = normalized.replace(/^0+/, '');
-            found = productsRef.current.find(p => 
-                (p.codeBarre && p.codeBarre.replace(/^0+/, '') === trimmedNormalized) ||
-                (p.sku && p.sku.replace(/^0+/, '') === trimmedNormalized)
-            );
-        }
-
-        if (found) {
-            handleProductClick(found);
-            toast.success(`${t('posProductAdded').replace('{name}', found.nom)}`, {
-                icon: 'check',
-                style: { borderRadius: '16px', background: 'var(--bg-card)', border: '1px solid var(--primary)' }
-            });
-        } else {
-            toast.error(t('posBarcodeUnknown').replace('{code}', normalized), {
-                description: "Le produit n'existe pas ou le code est mal renseigné.",
-                icon: <HelpCircle size={18} aria-hidden="true" />
-            });
-        }
-    };
+    }, [enabledModules, editingCartId, selectedProductForVariants, showCameraModal, showCashModal, showClientModal, loading]);
 
     const checkCashSession = async (branch=cashBranchRef.current) => {
         const run=++cashRequest.current;
@@ -288,12 +252,48 @@ const POS = () => {
     const catalogIndex = React.useMemo(() => indexPosCatalog(products), [products]);
     const filteredProducts = React.useMemo(() => searchPosCatalog(catalogIndex, searchTerm), [catalogIndex, searchTerm]);
 
-    const handleProductClick = (product: any) => {
-            if (editingCartId) return;
-            if(Number(product.stock)<=cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)){toast.error(language==='fr'?'Stock disponible insuffisant':'Insufficient available stock');return;}
-            if (variantRows(product).length) setSelectedProductForVariants(product);
-            else addToCart(product, currency, liveRate);
-        };
+    const insufficientStock = () => toast.error(language === 'en' ? 'Insufficient available stock' : 'Stock disponible insuffisant');
+
+    const handleProductClick = (product: any): 'added' | 'configuration' | 'blocked' => {
+        if (editingCartId || selectedProductForVariants || loading || catalogError) return 'blocked';
+        const quantity = useCartStore.getState().cart.filter(item => item.id === product.id).reduce((sum,item) => sum + item.quantite,0);
+        if (!Number.isFinite(Number(product.stock)) || Number(product.stock) <= quantity) {
+            insufficientStock();
+            return 'blocked';
+        }
+        if (variantRows(product).length) {
+            setSelectedProductForVariants(product);
+            return 'configuration';
+        }
+        if (addToCart(product,currency,liveRate)) return 'added';
+        insufficientStock();
+        return 'blocked';
+    };
+
+    const processBarcode = (raw: string) => {
+        const {code,product,ambiguous} = resolvePosBarcode(products,raw);
+        if (!code) return;
+        if (ambiguous) {
+            toast.error(language === 'en'
+                ? 'Code shared by multiple products. Choose one from the catalog.'
+                : 'Code partagé par plusieurs articles. Choisis le bon dans le catalogue.');
+            return;
+        }
+        if (!product) {
+            toast.error(t('posBarcodeUnknown').replace('{code}',code));
+            return;
+        }
+        const result = handleProductClick(product);
+        if (result === 'added') toast.success(t('posProductAdded').replace('{name}',product.nom));
+        if (result === 'configuration') toast.info(language === 'en'
+            ? 'Product found. Choose its configuration before adding it.'
+            : 'Article trouvé. Choisis sa configuration avant de l’ajouter.');
+    };
+    React.useLayoutEffect(() => { scanRef.current = processBarcode; });
+    const onScannerDetected = React.useCallback((code: string) => {
+        setShowCameraModal(false);
+        scanRef.current(code);
+    }, []);
 
         // Dédoublonne les variantes sélectionnées (par nom) pour l'affichage panier / payload
         const dedupeSelectedVariantes = (variants: { nom: string; valeur: string }[] = []): { nom: string; valeur: string }[] => {
@@ -752,7 +752,9 @@ const POS = () => {
                 remaining={Math.max(0, Number(selectedProductForVariants.stock) - cart.filter(item => item.id === selectedProductForVariants.id).reduce((n,item) => n + item.quantite,0))}
                 onClose={() => setSelectedProductForVariants(null)}
                 onAdd={choices => {
-                    addToCart(selectedProductForVariants, currency, liveRate, choices);
+                    if (addToCart(selectedProductForVariants,currency,liveRate,choices)) {
+                        toast.success(t('posProductAdded').replace('{name}',selectedProductForVariants.nom));
+                    } else insufficientStock();
                     setSelectedProductForVariants(null);
                 }}
             />}
@@ -917,10 +919,7 @@ const POS = () => {
             <AnimatePresence>
                 {showCameraModal && (
                     <React.Suspense fallback={<div role="status" className="glass" style={{position:'fixed',inset:0,zIndex:1000,display:'grid',placeContent:'center',gap:12,background:'var(--bg-card)'}}><Loader2 className="animate-spin" size={24}/><span>{language==='en'?'Loading scanner…':'Chargement du scanner…'}</span><button className="btn-premium secondary" onClick={()=>setShowCameraModal(false)}>{language==='en'?'Cancel':'Annuler'}</button></div>}><BarcodeScanner
-                        onDetected={(code) => {
-                            processBarcode(code);
-                            setShowCameraModal(false);
-                        }}
+                        onDetected={onScannerDetected}
                         onClose={() => setShowCameraModal(false)}
                     /></React.Suspense>
                 )}

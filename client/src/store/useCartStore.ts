@@ -22,7 +22,7 @@ type EditConfigurationResult = 'saved' | 'missing' | 'serials' | 'unavailable' |
 
 interface CartState {
   cart: CartItem[];
-  addToCart: (product: any, globalCurrency?: string, exchangeRate?: number, selectedVariantes?: { nom: string; valeur: string }[]) => void;
+  addToCart: (product: any, globalCurrency?: string, exchangeRate?: number, selectedVariantes?: { nom: string; valeur: string }[]) => boolean;
   editConfiguration: (cartId: string, product: VariantSource & {id: number}, choices: VariantChoice[]) => EditConfigurationResult;
   removeFromCart: (cartId: string) => void;
   updateQuantity: (cartId: string, qte: number) => void;
@@ -47,7 +47,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   addToCart: (product, globalCurrency = 'CDF', exchangeRate = 2250, selectedVariantes = []) => {
     const { cart } = get();
     const available=Number(product.stock);
-    if(Number.isFinite(available)&&cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)>=available)return;
+    if(!Number.isFinite(available)||cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)>=available)return false;
     const rawPrice = product.prixVente ?? product.prix ?? 0;
     const productDevise = product.devise || globalCurrency;
     const normalizedPrice = normalize(rawPrice, productDevise, globalCurrency, exchangeRate);
@@ -75,6 +75,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         cartId
       }] });
     }
+    return true;
   },
   editConfiguration: (cartId, product, choices) => {
     const {cart} = get();
