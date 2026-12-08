@@ -26,13 +26,14 @@ import { useTranslation } from '../hooks/useTranslation';
 const BarcodeScanner=React.lazy(()=>import('../components/common/BarcodeScanner'));
 import api from '../api/axios';
 import { hasPendingSale, postFinancial } from '../api/financialOperation';
+import TicketPreview from '../components/common/TicketPreview';
 import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
 import {useWarehouseOptions} from '../hooks/useWarehouseOptions';
 import { toast } from 'sonner';
 import { normalizeAmount, getEffectiveRate } from '../utils/currencyHelpers';
-import { generateInvoice, generateTicket } from '../utils/printHelpers';
+import { generateInvoice } from '../utils/printHelpers';
 
 const POS = () => {
     const { t } = useTranslation();
@@ -350,6 +351,7 @@ const POS = () => {
 
     const [showSuccess, setShowSuccess] = useState(false);
     const [lastSale, setLastSale] = useState<any>(null);
+    const [ticketPreview,setTicketPreview]=useState(false);
     const [saleCurrency, setSaleCurrency] = useState(currency || 'USD');
 
     useEffect(() => {
@@ -826,9 +828,9 @@ const POS = () => {
                             <h2 style={{ fontSize: '2.5rem', fontWeight: 800, marginBottom: '16px' }}>{t('saleSuccessful')}</h2>
                             {canPrint() && (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '40px' }}>
-                                <button onClick={() => (generateTicket as any)(lastSale, user)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                                <button onClick={() => setTicketPreview(true)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                                     <Download size={24} color="var(--primary)" />
-                                    <span style={{ fontWeight: 800 }}>{t('ticket')}</span>
+                                    <span style={{ fontWeight: 800 }}>{language==='fr'?'Aperçu du ticket':'Receipt preview'}</span>
                                 </button>
                                 <button onClick={() => (generateInvoice as any)(lastSale, user)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
                                     <Download size={24} color="#155E58" />
@@ -841,6 +843,8 @@ const POS = () => {
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            {ticketPreview&&lastSale&&canPrint()&&<TicketPreview sale={lastSale} user={user} onClose={()=>setTicketPreview(false)}/>}
 
             {/* Modal Sélection Client */}
             <AnimatePresence>

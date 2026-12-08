@@ -34,7 +34,8 @@ import { getEffectiveRate } from '../utils/currencyHelpers';
 import { useTranslation } from '../hooks/useTranslation';
 import api from '../api/axios';
 import { toast } from 'sonner';
-import { generateInvoice, generateTicket } from '../utils/printHelpers';
+import TicketPreview from '../components/common/TicketPreview';
+import { generateInvoice } from '../utils/printHelpers';
 import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { exportToPDF } from '../utils/reportPDF';
@@ -70,6 +71,7 @@ const Sales = () => {
     const [loadError, setLoadError] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [showDetailsModal, setShowDetailsModal] = useState(false);
+    const [ticketSale,setTicketSale]=useState<Sale|null>(null);
     const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
     const [showFilters, setShowFilters] = useState(false);
     const [filterDate, setFilterDate] = useState('');
@@ -154,10 +156,7 @@ const Sales = () => {
         generateInvoice(sale, user);
     };
 
-    const handlePrintTicket = (sale: any) => {
-        toast.success(t('printReceiptToast'));
-        generateTicket(sale, user);
-    };
+    const handlePrintTicket = (sale: Sale) => setTicketSale(sale);
 
     const deleteSale = async (id: number) => {
         setConfirmModal({
@@ -714,6 +713,7 @@ const Sales = () => {
                 title={confirmModal.title}
                 message={confirmModal.message}
             />
+            {ticketSale&&<TicketPreview sale={ticketSale} user={user} onClose={()=>setTicketSale(null)}/>}
         </div>
     );
 };

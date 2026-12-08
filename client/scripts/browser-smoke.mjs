@@ -9,8 +9,10 @@ const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
-let role=null, backupScenario='demo';const requests=[];
+let role=null, backupScenario='demo', successfulCheckout=false;const requests=[];
 const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics']};
+const profileKeys=['name','address','phone','email','registration','taxId','footer'];
+let billingFixture={revision:0,fields:Object.fromEntries(profileKeys.map(k=>[k,''])),issuer:{name:'Synthetic company'}};
 let modulePlan={revision:0,enabled:['pos','purchases','documents'],configured:false};
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
@@ -36,6 +38,15 @@ const server=createServer(async(req,res)=>{
    modulePlan={revision:modulePlan.revision+1,enabled,configured:true};
    return send(200,{data:{plan:modulePlan,added:enabled.filter(x=>!before.includes(x))}});
   }
+  if(endpoint==='documents/billing-profile'&&role==='admin'){
+   if(req.method==='PUT'){
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const next=JSON.parse(Buffer.concat(chunks).toString());
+    if(next.revision!==billingFixture.revision)return send(409,{message:'Conflict'});
+    billingFixture={revision:next.revision+1,fields:next.fields,issuer:{name:next.fields.name}};
+   }
+   return send(200,{data:billingFixture});
+  }
   if(endpoint==='backup/history'&&role==='admin'){
    if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
    if(backupScenario==='denied')return send(403,{message:'No access'});
@@ -53,6 +64,10 @@ const server=createServer(async(req,res)=>{
    saleFixture.attempts++;
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
    const body=JSON.parse(Buffer.concat(chunks).toString());
+   if(successfulCheckout&&body.operationId&&body.devise==='CDF'&&body.montantTotal===125000&&body.items?.length===1){
+    saleFixture.stock--;
+    return send(201,{success:true,data:{id:702,createdAt:'2026-12-08T12:00:00Z',devise:body.devise,montantTotal:body.montantTotal,montantRecu:body.montantRecu,methodePaiement:body.methodePaiement,items:body.items}});
+   }
    if(saleFixture.recorded||!body.operationId||body.devise!=='CDF'||body.montantTotal!==125000||body.items?.length!==1||body.items[0].quantite!==1||req.headers['x-lumo-client']!=='1')return send(409,{message:'Unexpected synthetic checkout'});
    saleFixture.recorded={operationId:body.operationId,id:701};
    saleFixture.stock--;
@@ -222,6 +237,16 @@ try{
  await evaluate(`(() => {const select=document.querySelector('select[aria-label="Taille du texte"]');select.value='standard';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait(()=>evaluate(`document.documentElement.dataset.lumoText==='standard'`));
  results.push({route:'/settings#appearance',width:412,checks:'unique module icons, deep-link selection, persistent reading preference',icons:icons.count});
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester l’impression').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-paper')?.srcdoc.includes('SANS VALEUR')`));
+ await evaluate(`(() => {const el=document.querySelector('.lumo-ticket-panel select');el.value='58';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-paper')?.srcdoc.includes('--ticket-width: 58mm')`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Tester l’impression')`));
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Tester l’impression').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-ticket-panel select')?.value==='58'`));
+ await evaluate(`document.querySelector('.lumo-modal-close').click()`);
+ await wait(()=>evaluate(`!document.querySelector('.lumo-ticket-paper')`));
  // Each related screen must open from the phone selector and keep one shared heading.
  const destinations=[['/notifications','Notifications'],['/subscription','Abonnement'],['/support','Assistance'],['/access-governance','Accès et permissions'],['/documents','Documents commerciaux']];
  const pickSetting=async value=>evaluate(`(() => {
@@ -234,6 +259,21 @@ try{
   await pickSetting(path);
   await wait(()=>evaluate(`location.pathname===${JSON.stringify(path)} && document.querySelector('.settings-linked-header h1')?.textContent===${JSON.stringify(title)}`));
   if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Horizontal overflow on '+path);
+  if(path==='/documents'){
+   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Profil de facturation').click()`);
+   await wait(()=>evaluate(`!!document.querySelector('.lumo-modal form input')`));
+   await evaluate(`(() => {
+    const input=document.querySelector('.lumo-modal form input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Boutique de recette');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);
+   await wait(()=>evaluate(`!document.querySelector('.lumo-modal form button[type="submit"], .lumo-modal form button.sa-primary')?.disabled`));
+   await evaluate(`document.querySelector('.lumo-modal form button.sa-primary').click()`);
+   await wait(()=>evaluate(`document.querySelector('.lumo-modal [role=status]')?.textContent.includes('enregistré')`));
+   if(billingFixture.fields.name!=='Boutique de recette'||billingFixture.revision!==1)throw Error('Billing profile did not persist through API');
+   await evaluate(`document.querySelector('.lumo-modal-close').click()`);
+   await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
+  }
   await evaluate(`document.querySelector('.settings-back-link').click()`);
  }
  await wait(()=>evaluate(`!!document.querySelector('.settings-mobile-picker select')`));
@@ -318,6 +358,23 @@ try{
  const receipt=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(path.join(out,'pos-mobile-recovery.png'),Buffer.from(receipt.data,'base64'));
  results.push({route:'/pos',width:412,scenario:'offline then lost response, reload same tab, unconfirmed then committed',saleWrites:saleFixture.attempts,recoveryReads:saleFixture.checks,initialStock:3,finalStock:saleFixture.stock,synthetic:true});
+ successfulCheckout=true;
+ await call('Page.navigate',{url:origin+'/pos'});
+ await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ if(!await clickText('Finaliser la vente'))throw Error('Checkout missing in receipt validation');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
+ if(!await clickText('Client de passage'))throw Error('Missing customer selection in receipt validation');
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Aperçu du ticket')`));
+ if(!await clickText('Aperçu du ticket'))throw Error('Missing receipt preview button');
+ await wait(()=>evaluate(`(() => {
+  const frame=document.querySelector('.lumo-ticket-paper');
+  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR');
+ })()`));
+ if(saleFixture.attempts!==2||saleFixture.stock!==1)throw Error('Preview changed stock or wrote another sale');
+ const paper=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'pos-ticket-preview-58mm.png'),Buffer.from(paper.data,'base64'));
+ results.push({route:'/pos',width:412,checks:'sample print test, device-local 58 mm persistence, confirmed CDF receipt preview, no extra write'});
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
 }finally{

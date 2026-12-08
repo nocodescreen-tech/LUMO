@@ -4,6 +4,7 @@ import {settingsSection,visibleSettings,workspaceIcons,relatedSettings,settingsS
 import {readDisplayPreferences,saveDisplayPreferences,type DisplayPreferences} from '../design-system/displayPreferences';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import TicketPreview from '../components/common/TicketPreview';
 import BackupCenter from './BackupCenter';
 import ModuleSettings from './ModuleSettings';
 import {moduleEnabled} from '../design-system/workspaceModulePreferences';
@@ -336,6 +337,7 @@ const Settings = () => {
   const activeTab=settingsSection(location.hash,user?.role);
   const [display,setDisplay]=useState(readDisplayPreferences);
   const fr=language!=='en';
+  const [showPrintTest,setShowPrintTest]=useState(false);
   function updateDisplay(next:Partial<DisplayPreferences>){
     const value={...display,...next};setDisplay(value);saveDisplayPreferences(value);
   }
@@ -758,6 +760,9 @@ const Settings = () => {
                 </div>
 
                 <div className="settings-preference-list">
+                  <div className="settings-preference"><span><strong>{fr?'Impression des tickets':'Receipt printing'}</strong><small>{fr?'Réglez le rouleau pour cet appareil et imprimez un exemple fictif.':'Set the roll width for this device and print a sample.'}</small></span>
+                    <button type="button" className="sa-button sa-secondary" onClick={()=>setShowPrintTest(true)}>{fr?'Tester l’impression':'Test printing'}</button>
+                  </div>
                   <label className="settings-preference"><span><strong>{fr?'Thème':'Theme'}</strong><small>{fr?'Choisissez le contraste de l’interface.':'Choose the interface contrast.'}</small></span>
                     <select value={theme} onChange={e=>setTheme(e.target.value==='dark'?'dark':'light')}>
                       <option value="light">{fr?'Clair':'Light'}</option><option value="dark">{fr?'Sombre':'Dark'}</option>
@@ -919,6 +924,7 @@ const Settings = () => {
           </div>}
         </div>
       </div>
+      {showPrintTest&&<TicketPreview onClose={()=>setShowPrintTest(false)}/>}
       {/* Logout Confirmation Modal */}
       <Modal
         isOpen={showLogoutConfirm}

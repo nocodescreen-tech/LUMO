@@ -13,3 +13,10 @@ Ce candidat regroupe les correctifs de livraison/sécurité et de TLS de la PR #
 - [ ] Archiver les éléments de preuve : SHA, résultats et liens CI, appareils, date, décision de mise en ligne et plan de retour arrière.
 
 Aucune mise en ligne ni migration de données réelles tant que ces étapes bloquantes ne sont pas signées. Les ventes restent en ligne uniquement : la vérification après coupure ne restaure pas le panier et ne renvoie pas un paiement.
+
+## Réglages destinés aux boutiques
+
+- [ ] Faire un test physique des rouleaux 58 et 80 mm et vérifier un ticket USD puis un ticket CDF sur Android.
+- [ ] Modifier le profil de facturation sur deux entreprises fictives. Vérifier que les nouveaux documents utilisent les coordonnées de la bonne entreprise et que les anciens PDF réimprimés conservent leur émetteur d’origine.
+- [ ] Valider le circuit achat → stock → vente → retour/remboursement → clôture → rapports dans le pilote avec des données fictives.
+- [ ] Faire valider les mentions et la numérotation par le responsable de la boutique avant usage réel. Le profil de facturation ne certifie pas fiscalement un document et ne modifie pas la séquence annuelle actuelle de l’entreprise.

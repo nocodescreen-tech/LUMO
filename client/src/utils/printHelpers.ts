@@ -1,3 +1,4 @@
+import {readTicketFormat, type TicketFormat} from './ticketFormat';
 import { normalizeAmount, getEffectiveRate } from './currencyHelpers';
 
 type Lang = 'fr' | 'en';
@@ -88,6 +89,7 @@ export const openPrintWindow = (lang: Lang, fr: string, en: string) => {
   document.body.appendChild(iframe);
   const printWindow = iframe.contentWindow;
   if (!printWindow) {
+    iframe.remove();
     alert(t(lang, fr, en));
     return null;
   }
@@ -103,22 +105,33 @@ export const writeAndPrint = (printWindow: Window, html: string) => {
   printWindow.document.open();
   printWindow.document.write(html);
   printWindow.document.close();
+  const iframe = printWindow.frameElement;
+  let printed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cleanup: ReturnType<typeof setTimeout> | undefined;
+  const remove = () => {
+    if (cleanup) clearTimeout(cleanup);
+    iframe?.remove();
+  };
   const doPrint = () => {
+    if (printed) return;
+    printed = true;
+    if (timer) clearTimeout(timer);
+    printWindow.removeEventListener('load', doPrint);
+    printWindow.addEventListener('afterprint', remove, { once: true });
+    cleanup = setTimeout(remove, 120000);
     try {
       printWindow.focus();
       printWindow.print();
     } catch (error) {
+      remove();
       console.error('Print trigger error:', error);
     }
   };
-  // Si le document n'est pas encore prêt (polices/images), on attend son load ;
-  // sinon (déjà interactive/complete) on imprime après un court délai.
-  if (printWindow.document.readyState === 'loading') {
+  if (printWindow.document.readyState === 'complete') timer = setTimeout(doPrint, 100);
+  else {
     printWindow.addEventListener('load', doPrint, { once: true });
-    // Filet de sécurité : n'attend jamais plus de 2 s.
-    setTimeout(doPrint, 2000);
-  } else {
-    setTimeout(doPrint, 400);
+    timer = setTimeout(doPrint, 2000);
   }
 };
 
@@ -297,12 +310,13 @@ export const generateInvoice = (data: any, user: any = null) => {
   }
 };
 
-export const generateTicket = (data: any, user: any = null) => {
-  const lang = getPrintLanguage(user);
-  try {
+export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat = readTicketFormat()) => {
+    const lang = getPrintLanguage(user);
+    const widthMm = width === 58 ? 58 : 80;
     const shopCurrency = normalizeCurrency(user?.entreprise?.devise);
     const saleCurrency = normalizeCurrency(data?.devise || data?.currency || shopCurrency);
-    const rate = Number(data?.tauxChange || getEffectiveRate());
+    const rate = Number(data?.tauxChange);
+    const hasRate = Number.isFinite(rate) && rate > 0;
     const storedTotal = Number(data?.montantTotal || data?.total || 0);
     // storedTotal is already in saleCurrency (data.devise). No need to normalize it from shopCurrency!
     const displayTotal = storedTotal;
@@ -326,13 +340,6 @@ export const generateTicket = (data: any, user: any = null) => {
     const altCurrency = ticketData.currency === 'CDF' ? 'USD' : 'CDF';
     const getAltAmount = (amount: number) => normalizeAmount(amount, ticketData.currency, altCurrency, rate);
 
-    const printWindow = openPrintWindow(
-      lang,
-      "Le navigateur a bloqué l'ouverture du document. Veuillez autoriser les pop-ups pour ce site.",
-      'The browser blocked document opening. Please allow pop-ups for this site.',
-    );
-    if (!printWindow) return;
-
     const companyName = esc(ticketData.entreprise?.nom || 'LumoCommerce');
     const companyAddress = esc(ticketData.entreprise?.adresse || '');
     const companyPhone = esc(ticketData.entreprise?.telephone || '');
@@ -340,22 +347,36 @@ export const generateTicket = (data: any, user: any = null) => {
     const total = Number(ticketData.montantTotal || ticketData.total || 0);
     const clientName = esc(ticketData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
     const paymentMethod = esc(ticketData.methodePaiement || t(lang, 'Espèces', 'Cash'));
-    const amountReceived = Number(ticketData.montantRecu || total);
+    const amountReceived = Number(ticketData.montantRecu ?? 0);
+    const method = String(ticketData.methodePaiement ?? '').trim().toLowerCase();
+    const isCash = ['espèces', 'especes', 'cash'].includes(method);
+    const isCredit = ['crédit', 'credit'].includes(method);
+    const canShowTender = isCash && Number.isFinite(amountReceived) && amountReceived > 0 && !isRefundedSale(ticketData);
+    const stamp = ticketData.date || ticketData.createdAt;
     const changeDue = Math.max(0, amountReceived - total);
     const refunded = isRefundedSale(ticketData);
+    const creditDeposit = Number.isFinite(amountReceived) && amountReceived > 0 && amountReceived < total ? amountReceived : 0;
+    const initialBalance = Number((total - creditDeposit).toFixed(ticketData.currency === 'USD' ? 2 : 0));
 
-    const html = `
-      <html>
+    return `<!doctype html>
+      <html lang="${lang}">
         <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
           <title>${t(lang, 'Ticket', 'Receipt')} #${ticketNumber}</title>
           <style>
             @page { margin: 0; }
             body { 
               font-family: 'Courier New', Courier, monospace; 
-              width: 80mm; 
+              --ticket-width: ${widthMm}mm;
+              width: var(--ticket-width);
+              max-width: 100%;
+              box-sizing: border-box;
               margin: 0; 
-              padding: 5mm;
-              font-size: 12px;
+              padding: ${widthMm===58?3:4}mm;
+              background: #fff;
+              overflow-wrap: anywhere;
+              font-size: ${widthMm===58?11:12}px;
               color: #000;
             }
             .text-center { text-align: center; }
@@ -366,18 +387,19 @@ export const generateTicket = (data: any, user: any = null) => {
             .separator { border-top: 1px dashed #000; margin: 2mm 0; }
             .total-row { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; align-items: center; }
             .footer { margin-top: 5mm; font-size: 10px; border-top: 1px dashed #000; padding-top: 2mm; }
-            @media print { body { width: 80mm; } }
+            .item-row > div { min-width: 0; }
+            @media print { body { width: var(--ticket-width); } }
           </style>
         </head>
         <body>
           <div class="header text-center">
             ${ticketData.entreprise?.logo ? `<img src="${esc(ticketData.entreprise.logo)}" alt="Logo" style="height: 40px; object-fit: contain; margin-bottom: 4mm;">` : `<div class="logo">${companyName}</div>`}
-            <div style="font-weight: bold; font-size: 14px;">${companyName}</div>
+            ${ticketData.entreprise?.logo ? `<div style="font-weight: bold; font-size: 14px;">${companyName}</div>` : ''}
             <div>${companyAddress}</div>
             <div>${companyPhone ? `${t(lang, 'Tel', 'Tel')}: ${companyPhone}` : ''}</div>
             <div class="separator"></div>
             <div class="bold">${t(lang, 'TICKET', 'RECEIPT')} #${ticketNumber}</div>
-            <div>${t(lang, 'Date', 'Date')}: ${formatPrintDate(ticketData.date || ticketData.createdAt || Date.now(), lang)}</div>
+            <div>${t(lang, 'Date', 'Date')}: ${stamp?formatPrintDate(stamp,lang):'—'}</div>
             <div>${t(lang, 'Client', 'Customer')}: ${clientName}</div>
             <div>${t(lang, 'Paiement', 'Payment')}: ${paymentMethod}</div>
             ${refunded ? `<div style="font-weight:bold;margin-top:2mm;">${t(lang, 'REMBOURSÉ', 'REFUNDED')}</div>` : ''}
@@ -396,8 +418,7 @@ export const generateTicket = (data: any, user: any = null) => {
               <div class="item-row">
                               <div style="flex: 2;">${esc(item.nomAffiche || item.nom)}${metaStr ? `<br/><span style="font-size:9px;">${metaStr}</span>` : ''}<br/><span style="font-size:9px;">${formatAmount(pu, ticketData.currency)} x${quantity}</span></div>
                 <div style="flex: 1.5; text-align: right;">
-                  ${formatAmount(lineTotal, ticketData.currency)}<br/>
-                  <span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>
+                  ${formatAmount(lineTotal, ticketData.currency)}${hasRate?`<br/><span style="font-size: 9px;">(≈${formatAltAmount(getAltAmount(lineTotal), altCurrency)})</span>`:''}
                 </div>
               </div>
               `;
@@ -410,13 +431,19 @@ export const generateTicket = (data: any, user: any = null) => {
             <span>${t(lang, 'TOTAL', 'TOTAL')}</span>
             <div style="text-align: right;">
               <div>${formatAmount(total, ticketData.currency)}</div>
-              <div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>
+              ${hasRate?`<div style="font-size: 11px; font-weight: normal; margin-top: 2px;">${t(lang, 'Soit ≈', 'Approx.')} ${formatAltAmount(getAltAmount(total), altCurrency)}</div>`: ''}
             </div>
           </div>
-          ${amountReceived > 0 ? `
+          ${canShowTender ? `
           <div style="margin-top:2mm;font-size:11px;">
             <div style="display:flex;justify-content:space-between;"><span>${t(lang, 'Montant reçu', 'Amount received')}</span><span>${formatAmount(amountReceived, ticketData.currency)}</span></div>
             <div style="display:flex;justify-content:space-between;font-weight:bold;"><span>${t(lang, 'Monnaie à rendre', 'Change')}</span><span>${formatAmount(changeDue, ticketData.currency)}</span></div>
+          </div>` : ''}
+
+          ${isCredit && !refunded && Number.isFinite(total) && total > 0 ? `
+          <div style="margin-top:2mm;font-size:11px;">
+            ${creditDeposit > 0 ? `<div class="item-row"><span>${t(lang,'Acompte encaissé','Deposit received')}</span><span>${formatAmount(creditDeposit, ticketData.currency)}</span></div>` : ''}
+            <div class="item-row"><strong>${t(lang,'Solde à la vente','Balance at sale')}</strong><span>${formatAmount(initialBalance, ticketData.currency)}</span></div>
           </div>` : ''}
 
           <div class="footer text-center">
@@ -429,10 +456,17 @@ export const generateTicket = (data: any, user: any = null) => {
       </html>
     `;
 
-    writeAndPrint(printWindow, html);
+};
+
+export const generateTicket = (data: any, user: any = null, width: TicketFormat = readTicketFormat()) => {
+  const lang = getPrintLanguage(user);
+  try {
+    const html = buildTicketHtml(data, user, width);
+    const target = openPrintWindow(lang, 'Le navigateur ne peut pas ouvrir le ticket.', 'The browser cannot open the receipt.');
+    if (target) writeAndPrint(target, html);
   } catch (error) {
     console.error('Receipt generation error:', error);
-    alert(t(lang, 'Une erreur est survenue lors de la génération du ticket.', 'An error occurred while generating the receipt.'));
+    alert(t(lang, 'Impossible de préparer le ticket.', 'Unable to prepare the receipt.'));
   }
 };
 

@@ -1,4 +1,4 @@
-type ServiceDocument={title:string;reference:string;company:string;address?:string;phone?:string;fields:[string,string][];notice:string;signatures?:boolean};
+type ServiceDocument={title:string;reference:string;company:string;address?:string;phone?:string;footer?:string;fields:[string,string][];notice:string;signatures?:boolean};
 export function openServiceDocument():Window{
  const win=window.open('','_blank');
  if(!win)throw new Error('Autorisez les fenêtres contextuelles pour imprimer.');
@@ -17,6 +17,7 @@ export function buildServiceDocument(doc:Document,data:ServiceDocument,onPrint:(
  const head=node('header');head.append(node('div','LUMO','brand'),node('h1',data.title),node('p',data.reference),node('h2',data.company),node('p',[data.address,data.phone].filter(Boolean).join(' · ')));
  const table=node('table');for(const [label,value] of data.fields){const tr=node('tr');tr.append(node('th',label),node('td',value||'—'));table.append(tr);}
  const children=[button,head,table,node('p',data.notice,'notice')];
+ if(data.footer)children.push(node('p',data.footer,'notice'));
  if(data.signatures){const sign=node('div',undefined,'sign');sign.append(node('div','Signature client'),node('div','Signature entreprise'));children.push(sign);}
  children.push(node('footer','Document édité par LUMO · '+new Date().toLocaleDateString('fr-FR')));
  doc.body.replaceChildren(...children);
