@@ -435,7 +435,10 @@ try{
   if(error) throw Error(error);
  }
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
- await evaluate(`document.querySelectorAll('.lumo-pos-product')[1].click()`);
+ await evaluate(`document.querySelector('.lumo-pos-toolbar input[type=search]').focus()`);
+ await call('Input.insertText',{text:'mouture fine'});
+ await wait(()=>evaluate(`document.querySelectorAll('.lumo-pos-product').length===1 && document.querySelector('.lumo-pos-product').innerText.includes('Café de Matadi')`));
+ await evaluate(`document.querySelector('.lumo-pos-product').click()`);
  await wait(()=>evaluate(`!!document.querySelector('.pos-variant-picker')`));
  if(!await evaluate(`document.querySelector('.pos-variant-footer button').disabled`))throw Error('Incomplete variant can be added');
  await evaluate(`document.querySelector('.pos-variant-choice input[value="Familial"]').click()`);
@@ -445,7 +448,7 @@ try{
  if(!await evaluate(`document.querySelector('.pos-variant-picker').getBoundingClientRect().right <= innerWidth`))throw Error('Variant picker overflows on mobile');
  await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
  await wait(()=>evaluate(`document.querySelector('.pc-cart').innerText.includes('Familial') && document.querySelector('.pc-cart').innerText.includes('Fine')`));
- results.push({route:'/pos',width:412,scenario:'complete variant selection, no overflow, selection retained in cart',synthetic:true});
+ results.push({route:'/pos',width:412,scenario:'attribute search, complete variant selection, no overflow, selection retained in cart',synthetic:true});
  await call('Page.reload');
  await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
  await evaluate(`document.querySelector('.lumo-pos-product').click()`);

@@ -30,6 +30,7 @@ import { hasPendingSale, postFinancial } from '../api/financialOperation';
 import TicketPreview from '../components/common/TicketPreview';
 import ProductVariantPicker from '../components/common/ProductVariantPicker';
 import { variantRows } from '../utils/productVariants';
+import { indexPosCatalog, searchPosCatalog } from '../utils/posCatalogSearch';
 import PendingSaleNotice from './PendingSaleNotice';
 import { useCartStore } from '../store/useCartStore';
 import { useAuthStore } from '../store/useAuthStore';
@@ -280,10 +281,8 @@ const POS = () => {
         finally{if(run===catalogRequest.current)setLoading(false)}
     };
 
-    const filteredProducts = products.filter(p =>
-        p.nom.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.categorie?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const catalogIndex = React.useMemo(() => indexPosCatalog(products), [products]);
+    const filteredProducts = React.useMemo(() => searchPosCatalog(catalogIndex, searchTerm), [catalogIndex, searchTerm]);
 
     const handleProductClick = (product: any) => {
             if(Number(product.stock)<=cart.filter(i=>i.id===product.id).reduce((sum,i)=>sum+i.quantite,0)){toast.error(language==='fr'?'Stock disponible insuffisant':'Insufficient available stock');return;}
@@ -480,9 +479,10 @@ const POS = () => {
                     <div style={{ position: 'relative', flex: 1 }}>
                         <Search style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} size={20} />
                         <input 
-                            type="text" 
-                            aria-label={t('searchProduct')}
-                            placeholder={t('searchProduct')} 
+                            type="search"
+                            aria-label={language === 'fr' ? 'Rechercher par nom, catégorie, caractéristique ou code-barres' : 'Search by name, category, attribute or barcode'}
+                            placeholder={language === 'fr' ? 'Nom, RAM, code-barres…' : 'Name, RAM, barcode…'}
+                            maxLength={150}
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                             style={{ width: '100%', padding: enabledModules.includes('barcode') ? '12px 116px 12px 44px' : '12px 12px 12px 44px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-main)', fontSize: '1rem', outline: 'none' }}
