@@ -8,10 +8,10 @@ const scheduleFromPreferences=(preferences,available)=>({
  timezone:TZ,
  available,
 });
-// Old clients echo these keys when saving general preferences; the dedicated endpoint owns them.
+// Keep dedicated backup and lot alert settings out of generic profile writes.
 function profilePreferences(input){
  if(!input||typeof input!=='object'||Array.isArray(input))return null;
- const {autoBackupEnabled,backupTime,...safe}=input;
+ const {autoBackupEnabled,backupTime,expiryNoticeDays,...safe}=input;
  return Object.keys(safe).length?safe:null;
 }
 module.exports={TZ,DEFAULT_TIME,validTime,ownerCanSchedule,scheduleFromPreferences,profilePreferences};

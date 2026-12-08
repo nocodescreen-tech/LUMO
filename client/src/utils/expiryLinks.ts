@@ -5,9 +5,14 @@ export function expiryFilter(value: string | null): ExpiryFilter | '' {
   return expiryFilters.find(filter=>filter===value) ?? '';
 }
 
+export const expiryNoticeDaysOptions = [7,14,30] as const;
+export function expiryNoticeDays(value:unknown){
+  return expiryNoticeDaysOptions.find(days=>value===days||value===String(days))??30;
+}
+
 const expiryTargets = ['expired','today','near'].map(filter=>'/inventory?tab=lots&expiry='+filter);
 const notificationTargets = new Set([
-  '/inventory','/inventory?tab=lots',...expiryTargets,
+  '/inventory','/inventory?tab=lots',...expiryTargets,...expiryNoticeDaysOptions.map(days=>'/inventory?tab=lots&expiry=near&days='+days),
   '/expense-approvals','/budgets','/receivables','/leave','/access-governance',
 ]);
 

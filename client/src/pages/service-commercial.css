@@ -121,3 +121,7 @@
 .lumo-backup-proof p,.lumo-backup-proof [role=status]{margin:0;color:var(--text-muted);font-size:.875rem;line-height:1.45}
 .lumo-backup-proof textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:8px;resize:vertical;border:1px solid var(--border);border-radius:8px;background:var(--bg-main);color:var(--text-main);font-size:.84rem;overflow-wrap:anywhere}
 .lumo-backup-proof .sa-button{justify-self:start;min-height:44px}
+
+.lumo-expiry-notice-setting{display:grid;gap:6px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-main)}
+.lumo-expiry-notice-setting small{color:var(--text-muted);line-height:1.45}
+.lumo-expiry-notice-setting select{min-height:44px}

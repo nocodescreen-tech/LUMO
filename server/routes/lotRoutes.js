@@ -5,12 +5,16 @@ const {sequelize}=require('../config/database');
 const {sendResponse}=require('../utils/response');
 const {invalidateCache}=require('../utils/cache');
 const lots=require('../utils/lotService');
-const {expiryWindow,EXPIRY_NOTICE_DAYS}=require('../utils/expiryWindow');
+const {expiryWindow,validExpiryNoticeDays}=require('../utils/expiryWindow');
+const {fail}=require('../utils/transactionSafety');
 const pageOf=q=>({page:Math.max(1,Math.min(100000,parseInt(q.page)||1)),limit:Math.max(1,Math.min(100,parseInt(q.limit)||25))});
 router.get('/',async(req,res,next)=>{try{
  const {page,limit}=pageOf(req.query),where={userId:req.user.tenantId};
- const {today,tomorrow,limit:deadline}=expiryWindow(lots.today());
  const filter=req.query.expiry;
+ const days=req.query.days;
+ if(days!==undefined&&(!['near','soon'].includes(filter)||typeof days!=='string'||!validExpiryNoticeDays(Number(days))||String(Number(days))!==days))
+  throw fail('Délai de filtre invalide.',400);
+ const {today,tomorrow,limit:deadline,days:noticeDays}=expiryWindow(lots.today(),days===undefined?undefined:Number(days));
  if(['expired','today','near','soon'].includes(filter)){
   if(filter==='expired')where.expiresOn={[Op.lt]:today};
   if(filter==='today')where.expiresOn=today;
@@ -23,7 +27,7 @@ router.get('/',async(req,res,next)=>{try{
  const r=await InventoryLot.findAndCountAll({where,order:[[sequelize.literal('"expiresOn" ASC NULLS LAST')],['createdAt','ASC'],['id','ASC']],limit,offset:(page-1)*limit});
  const products=await Product.findAll({where:{userId:req.user.tenantId,id:r.rows.map(x=>x.productId)},attributes:['id','nom']});
  const names=new Map(products.map(p=>[p.id,p.nom]));
- return sendResponse(res,200,{rows:r.rows.map(x=>({...x.toJSON(),productName:names.get(x.productId)})),total:r.count,page,limit,today,expiryUntil:deadline,noticeDays:EXPIRY_NOTICE_DAYS},'Lots');
+ return sendResponse(res,200,{rows:r.rows.map(x=>({...x.toJSON(),productName:names.get(x.productId)})),total:r.count,page,limit,today,expiryUntil:deadline,noticeDays},'Lots');
 }catch(e){next(e)}});
 router.get('/movements',async(req,res,next)=>{try{const {page,limit}=pageOf(req.query),where={userId:req.user.tenantId};if(req.query.lotId)where.lotId=Number(req.query.lotId);const r=await LotMovement.findAndCountAll({where,order:[['id','DESC']],limit,offset:(page-1)*limit});return sendResponse(res,200,{rows:r.rows,total:r.count,page,limit},'Traçabilité');}catch(e){next(e)}});
 router.get('/reorder',async(req,res,next)=>{try{const {page,limit}=pageOf(req.query),uid=req.user.tenantId;

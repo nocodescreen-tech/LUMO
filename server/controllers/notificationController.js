@@ -12,7 +12,7 @@ exports.center=async(req,res,next)=>{try{const {page,limit}=paging(req.query),ba
 exports.summary=async(req,res,next)=>{try{res.set('Cache-Control','no-store');return sendResponse(res,200,{unread:await Notification.count({where:{...svc.visibility(req.user),lu:false}})},'Notifications non lues');}catch(e){next(e)}};
 exports.refresh=async(req,res,next)=>{try{return sendResponse(res,200,await svc.scan(req.user.id),'Contrôle des alertes');}catch(e){next(e)}};
 exports.getPreferences=async(req,res,next)=>{try{return sendResponse(res,200,await svc.preferences(req.user.id),'Préférences');}catch(e){next(e)}};
-exports.setPreferences=async(req,res,next)=>{try{if(!Array.isArray(req.body.muted))throw fail('Préférences requises');return sendResponse(res,200,await svc.preferences(req.user.id,req.body.muted),'Préférences enregistrées');}catch(e){next(e)}};
+exports.setPreferences=async(req,res,next)=>{try{if(!Array.isArray(req.body?.muted))throw fail('Préférences requises');return sendResponse(res,200,await svc.preferences(req.user.id,req.body.muted,req.body.expiryNoticeDays),'Préférences enregistrées');}catch(e){next(e)}};
 async function update(req,res,next,all,patch){try{const where=svc.visibility(req.user);if(!all)where.id=req.params.id;const [n]=await Notification.update(patch,{where});if(!all&&!n)throw fail('Notification introuvable',404);return sendResponse(res,200,{updated:n},'Notifications mises à jour');}catch(e){next(e)}}
 exports.markAsRead=(req,res,next)=>update(req,res,next,false,{lu:true});
 exports.markAllAsRead=(req,res,next)=>update(req,res,next,true,{lu:true});

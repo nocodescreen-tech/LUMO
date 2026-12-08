@@ -27,7 +27,7 @@ let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=fa
 const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 let slowPos=null;
-let familyScenario=false,familyWrites=0,expiryScenario=false,expiryMarkRead=0;
+let familyScenario=false,familyWrites=0,expiryScenario=false,expiryMarkRead=0,expiryWindowDays=30,expiryPrefWrites=0;
 const familyRows=[
  {id:41,nom:'Portable 3 Go Intel',categorie:'Informatique',codeBarre:'000410',devise:'CDF',prix:180000,stock:4,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
  {id:42,nom:'Portable 8 Go NVIDIA GTX 1650',categorie:'Informatique',codeBarre:'000420',devise:'CDF',prix:290000,stock:1,metadata:{posFamilyName:'Pavilion Recette'},variantes:[]},
@@ -97,16 +97,21 @@ const server=createServer(async(req,res)=>{
    return send(200,{data:{created,available:true}});
   }
   if(expiryScenario&&role==='admin'){
+   if(endpoint==='notifications/preferences'){
+    if(req.method==='PUT'){const items=[];for await(const chunk of req)items.push(chunk);const body=JSON.parse(Buffer.concat(items));if(body.expiryNoticeDays!==7||!Array.isArray(body.muted))return send(400,{});expiryWindowDays=7;expiryPrefWrites++;}
+    return send(200,{data:{muted:[],categories:[{key:'EXPIRY',label:'Péremption des lots'}],lastScanAt:null,expiryNoticeDays:expiryWindowDays,expiryNoticeOptions:[7,14,30]}});
+   }
+   if(endpoint==='notifications/center'&&expiryWindowDays===7)return send(200,{data:{rows:[{id:9002,titre:'Lots proches de la péremption',contenu:'Lot à échéance dans les 7 jours.',category:'EXPIRY',type:'WARNING',lu:false,targetPath:'/inventory?tab=lots&expiry=near&days=7',createdAt:'2026-12-08T12:00:00Z'}],total:1,unread:1}});
    if(endpoint==='notifications/center')return send(200,{data:{rows:[{id:9001,titre:'Lots qui expirent aujourd’hui',contenu:'Le lot EXPIRE-MAINTENANT a une unité restante.',category:'EXPIRY',type:'ERROR',lu:false,targetPath:'/inventory?tab=lots&expiry=today',createdAt:'2026-12-08T12:00:00Z'}],total:1,unread:1}});
-   if(endpoint==='notifications/9001/read'&&req.method==='PUT'){expiryMarkRead++;return send(200,{data:{updated:1}});}
+   if(['notifications/9001/read','notifications/9002/read'].includes(endpoint)&&req.method==='PUT'){expiryMarkRead++;return send(200,{data:{updated:1}});}
    if(endpoint==='workspace/context')return send(200,{data:{organization:{id:1,name:'Synthétique'}}});
    if(endpoint==='workspace/branches'||endpoint==='workspace/warehouses')return send(200,{data:[]});
    if(endpoint==='inventory/lots'){
-    const filter=new URL(req.url,'http://127.0.0.1').searchParams.get('expiry');
+    const url=new URL(req.url,'http://127.0.0.1'),filter=url.searchParams.get('expiry'),days=Number(url.searchParams.get('days')||30);
     const rows=filter==='near'?[{id:901,productId:1,productName:'Lait fictif',code:'EXPIRE-BIENTÔT',locationKey:0,quantity:3,expiresOn:'2026-12-11'}]:
      [{id:900,productId:1,productName:'Lait fictif',code:'EXPIRE-MAINTENANT',locationKey:0,quantity:1,expiresOn:'2026-12-08'}];
     if(!['near','today'].includes(filter))return send(400,{message:'Unexpected filter'});
-    return send(200,{data:{rows,total:1,page:1,today:'2026-12-08',expiryUntil:'2027-01-07',noticeDays:30}});
+    return send(200,{data:{rows,total:1,page:1,today:'2026-12-08',expiryUntil:days===7?'2026-12-15':'2027-01-07',noticeDays:days}});
    }
   }
   if(endpoint==='notifications/center'&&role==='admin'){
@@ -917,6 +922,18 @@ try{
  await wait(()=>evaluate(`new URLSearchParams(location.search).get('expiry')==='near' && document.body.innerText.includes('EXPIRE-BIENTÔT') && !document.body.innerText.includes('EXPIRE-MAINTENANT')`));
  if(await evaluate('document.documentElement.scrollWidth>innerWidth+2'))throw Error('Filtered inventory overflows the mobile page');
  results.push({route:'/inventory?tab=lots&expiry=today',width:412,checks:'notification marks read and selects the lots due today; near-expiry filter updates the URL and list',synthetic:true});
+ await call('Page.navigate',{url:origin+'/notifications?expiry-fixture=2'});
+ await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Préférences'&&!b.disabled)`));
+ if(!await clickText('Préférences'))throw Error('Expiry preferences unavailable');
+ await wait(()=>evaluate(`document.querySelector('.lumo-expiry-notice-setting select')?.value==='30'`));
+ await evaluate(`(()=>{const select=document.querySelector('.lumo-expiry-notice-setting select');select.value='7';select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ if(!await clickText('Enregistrer'))throw Error('Could not save expiry horizon');
+ await wait(()=>expiryPrefWrites===1);
+ await wait(()=>evaluate(`document.body.innerText.includes('Lot à échéance dans les 7 jours.')`));
+ if(!await clickText('Voir les lots concernés'))throw Error('Custom expiry link not available');
+ await wait(()=>evaluate(`new URLSearchParams(location.search).get('days')==='7'&&document.querySelector('[aria-label="Péremption"] option:checked')?.textContent.includes('7 prochains jours')&&document.body.innerText.includes('15/12/2026')`));
+ if(expiryMarkRead!==2)throw Error('Did not mark the custom alert read');
+ results.push({route:'/inventory?tab=lots&expiry=near&days=7',width:412,checks:'owner changes alert horizon, reopens a 7-day notification and inventory uses the exact filter',synthetic:true});
  expiryScenario=false;
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');

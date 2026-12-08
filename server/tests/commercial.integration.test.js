@@ -943,6 +943,42 @@ suite('Commercial PostgreSQL integration',()=>{
    expect(response.body.data.rows.map(row=>row.code)).toEqual(expected);
   }
  });
+ test('expiry preference is owner-only and binds the notification to its exact lot horizon',async()=>{
+  const {InventoryLot,Notification}=require('../models'),service=require('../utils/notificationService');
+  const date=require('../utils/lotService').today(),after=n=>new Date(Date.parse(date)+n*86400000).toISOString().slice(0,10);
+  const sessionId='expiry-range-control';
+  const owner=await User.create({nom:'Range owner',email:'range-owner@example.invalid',motDePasse:'TestOnlyPassword123!',role:'admin',
+   isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}],entreprise:{nom:'Range fixture',devise:'CDF'}});
+  const staff=await User.create({nom:'Range staff',email:'range-staff@example.invalid',motDePasse:'TestOnlyPassword123!',role:'vendeur',
+   parentId:owner.id,isVerified:true,isAdminValidated:true,activeSessions:[{sessionId}]});
+  const tFor=u=>'Bearer '+generateToken(u.id,sessionId).accessToken;
+  const prefs=(body,u=owner)=>request(app).put('/notifications/preferences').set('Authorization',tFor(u)).send(body);
+  const inventory=days=>request(app).get('/inventory/lots').set('Authorization',tFor(owner)).query({expiry:'near',...(days==null?{}:{days})});
+  expect((await request(app).get('/notifications/preferences').set('Authorization',tFor(owner))).body.data.expiryNoticeDays).toBe(30);
+  expect((await prefs({muted:[],expiryNoticeDays:8})).status).toBe(400);
+  expect((await prefs({muted:[],expiryNoticeDays:'7'})).status).toBe(400);
+  expect((await prefs({muted:[],expiryNoticeDays:7},staff)).status).toBe(403);
+  expect((await prefs({muted:[],expiryNoticeDays:7})).body.data.expiryNoticeDays).toBe(7);
+  const product=await Product.create({nom:'À vérifier',prix:100,stock:8,userId:owner.id});
+  await InventoryLot.bulkCreate([[0,'TODAY'],[1,'DAY-01'],[7,'DAY-07'],[8,'DAY-08'],[14,'DAY-14']].map(([offset,code])=>({code,expiresOn:after(offset),quantity:1,productId:product.id,userId:owner.id,locationKey:0})));
+  const manual=await request(app).post('/notifications/refresh').set('Authorization',tFor(owner)).send({});
+  expect(manual.status).toBe(200);
+  expect(await service.scanExpiry(owner.id,{date})).toEqual({created:0});
+  const warning=await Notification.findOne({where:{userId:owner.id,dedupeKey:'EXPIRY:'+date+':near'}});
+  expect(warning.targetPath).toBe('/inventory?tab=lots&expiry=near&days=7');
+  expect(warning.contenu).toContain('DAY-07');expect(warning.contenu).not.toMatch(/DAY-08|DAY-14|TODAY/);
+  expect((await prefs({muted:[],expiryNoticeDays:14})).body.data.expiryNoticeDays).toBe(14);
+  expect(await service.scanExpiry(owner.id,{date})).toEqual({created:0});
+  expect((await warning.reload()).targetPath).toBe('/inventory?tab=lots&expiry=near&days=7');
+  const seven=(await inventory(7)).body.data,fourteen=(await inventory(14)).body.data;
+  expect(seven).toMatchObject({noticeDays:7,expiryUntil:after(7),total:2});
+  expect(seven.rows.map(row=>row.code)).toEqual(['DAY-01','DAY-07']);
+  expect(fourteen.rows.map(row=>row.code)).toEqual(['DAY-01','DAY-07','DAY-08','DAY-14']);
+  expect((await inventory('007')).status).toBe(400);
+  await service.scanExpiry(owner.id,{date:after(1)});
+  const next=await Notification.findOne({where:{userId:owner.id,dedupeKey:'EXPIRY:'+after(1)+':near'}});
+  expect(next.targetPath).toBe('/inventory?tab=lots&expiry=near&days=14');
+ });
  test('CRM assignment, versioning and financial targets use tenant-scoped journal data',async()=>{
  const {Opportunity,OpportunityEvent,SalesTarget}=require('../models'),url='/workspace/crm';
  const make=async(email,sid)=>{const u=await User.create({nom:email,email,motDePasse:'TestOnlyPassword123!',role:'vendeur',parentId:a.id,isVerified:true,isAdminValidated:true,permissions:['crm.manage'],activeSessions:[{sessionId:sid}]});return {u,token:generateToken(u.id,sid).accessToken}};
