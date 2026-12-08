@@ -50,3 +50,11 @@
 .pos-family-picker span{min-width:0;overflow-wrap:anywhere;display:grid;gap:4px}
 .pos-family-picker small{color:var(--text-muted);font-size:.76rem}
 .pos-family-picker .pos-family-price{text-align:end}
+
+.pc-tender{display:grid;gap:8px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-main)}
+.pc-tender label{font-size:.8rem;font-weight:750;color:var(--text-main)}
+.pc-tender input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--text-main);font-size:1rem;font-variant-numeric:tabular-nums}
+.pc-tender input[aria-invalid=true]{border-color:var(--danger)}
+.pc-tender [role=status]{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-size:.8rem;color:var(--text-muted)}
+.pc-tender [data-state=paid]{color:var(--success)}.pc-tender :is([data-state=short],[data-state=invalid]){color:var(--danger)}
+.pc-tender strong{font-variant-numeric:tabular-nums}

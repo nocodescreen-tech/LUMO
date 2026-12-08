@@ -660,15 +660,32 @@ try{
  await call('Page.navigate',{url:origin+'/pos'});
  await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
  await evaluate(`document.querySelector('.lumo-pos-product').click()`);
+ const fillTender=async value=>evaluate(`(()=>{const el=document.querySelector('#pos-cash-tender');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ const canCheckout=()=>evaluate(`![...document.querySelectorAll('button')].find(el=>el.textContent.trim()==='Finaliser la vente')?.disabled`);
+ await fillTender('124999');
+ await wait(()=>evaluate(`document.querySelector('#pos-cash-feedback')?.dataset.state==='short'`));
+ if(await canCheckout()||saleFixture.attempts!==1)throw Error('POS allowed a short cash payment');
+ await fillTender('150000,50');
+ await wait(()=>evaluate(`document.querySelector('#pos-cash-feedback')?.dataset.state==='invalid'`));
+ if(await canCheckout())throw Error('POS allowed fractional francs');
+ await fillTender('150000');
+ await wait(()=>evaluate(`document.querySelector('#pos-cash-feedback')?.innerText.replace(/\\s/g,'').includes('25000CDF')`));
  if(!await clickText('Finaliser la vente'))throw Error('Checkout missing in receipt validation');
  await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
  if(!await clickText('Client de passage'))throw Error('Missing customer selection in receipt validation');
+ // A different tender is a new payload. Acknowledge the earlier committed sale before a new submit.
+ await wait(()=>evaluate(`document.body.innerText.includes('La transaction précédente est déjà enregistrée')`));
+ if(saleFixture.attempts!==1)throw Error('Reconciliation unexpectedly wrote another sale');
+ await wait(()=>evaluate(`document.querySelector('#pos-cash-tender')?.value==='150000'`));
+ if(!await clickText('Client de passage'))throw Error('New sale could not be submitted after reconciliation');
  await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Aperçu du ticket')`));
  if(!await clickText('Aperçu du ticket'))throw Error('Missing receipt preview button');
  await wait(()=>evaluate(`(() => {
   const frame=document.querySelector('.lumo-ticket-paper');
-  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR')&&frame.srcdoc.includes('RAM : 8 Go')&&frame.srcdoc.includes('GPU : Intel UHD')&&frame.srcdoc.includes('N° de série : 000ABC');
+  return frame?.srcdoc.includes('#702')&&frame.srcdoc.includes('125,000 CDF')&&frame.srcdoc.includes('150,000 CDF')&&frame.srcdoc.includes('>25,000 CDF<')&&frame.srcdoc.includes('--ticket-width: 58mm')&&!frame.srcdoc.includes('SANS VALEUR')&&frame.srcdoc.includes('RAM : 8 Go')&&frame.srcdoc.includes('GPU : Intel UHD')&&frame.srcdoc.includes('N° de série : 000ABC');
  })()`));
+ if(!await evaluate(`document.querySelector('#pos-cash-tender')?.value===''`))throw Error('Cash tender from previous basket was retained');
+ results.push({route:'/pos',width:412,checks:'cash underpayment and fractional francs blocked, change printable, tender cleared after checkout',synthetic:true});
  if(saleFixture.attempts!==2||saleFixture.stock!==1)throw Error('Preview changed stock or wrote another sale');
  const paper=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
  await writeFile(path.join(out,'pos-ticket-preview-58mm.png'),Buffer.from(paper.data,'base64'));

@@ -243,7 +243,13 @@ exports.createSale = async (req, res, next) => {
     const deposit=round(convertCurrency(depositRaw,saleCurrency,shopCurrency,finalRate),shopCurrency);
     if(depositRaw>0&&(deposit<=0||deposit>=baseAmount))throw fail('Acompte incompatible après conversion');
     if(credit&&baseAmount<=0)throw fail('Créance strictement positive requise');
-    if(!credit && montantRecu!=null && money(montantRecu)<montantTotalNormalized)throw fail('Montant reçu insuffisant');
+    let cashTender = montantTotalNormalized;
+    if (!credit && montantRecu != null) {
+      if (!['number','string'].includes(typeof montantRecu) || !String(montantRecu).trim()) throw fail('Montant reçu invalide');
+      cashTender = money(montantRecu);
+      if (cashTender !== round(cashTender,saleCurrency)) throw fail('Précision du montant reçu invalide');
+      if (cashTender < montantTotalNormalized) throw fail('Montant reçu insuffisant');
+    }
     if(!credit && devisePaiement && devisePaiement!==saleCurrency)throw fail('Le paiement doit utiliser la devise de vente pour le moment');
     const {CashSession}=require('../models');
     const activeSession=await require('../utils/cashScope').open(userId,wh?.branchId??0,transaction);
@@ -262,7 +268,7 @@ exports.createSale = async (req, res, next) => {
       devise: saleCurrency,
       tauxChange: finalRate,
       devisePaiement: devisePaiement || saleCurrency,
-      montantRecu: credit ? depositRaw : (montantRecu ?? montantTotalNormalized),
+      montantRecu: credit ? depositRaw : cashTender,
       statut: credit ? 'Dette' : 'Complétée',
       sellerId: req.user.id, warehouseId:wh?.id??null, accountingCurrency:shopCurrency,cashSessionId:credit?null:activeSession?.id
     }, { transaction });

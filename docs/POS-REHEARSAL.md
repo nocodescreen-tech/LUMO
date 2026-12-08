@@ -86,3 +86,9 @@ Sur le pilote fictif, créer des lots distincts périmé, prévu aujourd'hui, pr
 Relancer le contrôle le même jour ne crée pas une seconde notification par catégorie de péremption. Les alertes résument l'état au moment du contrôle ; le bouton affiche le stock en cours, qui a pu changer. Le filtre uniquement se modifie via l'URL, jamais le stock. Dans un environnement commercial validé, le planificateur d'alertes est prévu toutes les 15 minutes par lots de comptes ; le contrôle manuel et le planificateur partagent les mêmes règles.
 
 Le propriétaire peut régler le délai **7, 14 ou 30 jours** dans **Notifications → Préférences → Délai d’alerte avant péremption**. Le délai de 30 jours est conservé si aucun choix n’a été fait. Une nouvelle alerte ouvre le filtre avec le délai qui a servi à la créer ; les anciennes alertes restent consultables et ne sont pas recréées le même jour pour la même catégorie. L’inventaire permet aussi de changer temporairement le délai du filtre, sans modifier la préférence ni les données de lot. Les lots périmés et ceux dont l’échéance est aujourd’hui restent signalés séparément.
+
+### Encaissement en espèces et monnaie à rendre
+
+- Pour un panier à 125 000 CDF, saisir 124 999 CDF : la caisse indique qu’il manque 1 CDF et bloque la vente. Saisir 150 000 CDF : la caisse et le ticket doivent indiquer 25 000 CDF à rendre. Le solde attendu de la caisse augmente seulement de 125 000 CDF.
+- Pour un panier à 12,35 USD, saisir `20,10` : la monnaie à rendre doit être de 7,75 USD. Le CDF n’accepte que des francs entiers, l’USD au plus deux décimales. Ce parcours n’accepte pas un règlement dans une devise différente de celle du panier.
+- Laisser le champ vide équivaut à un paiement exact. Vérifier que le montant reçu n’est pas reporté après une vente, un panier vidé ou un changement de devise ou de mode de paiement.

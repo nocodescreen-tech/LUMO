@@ -1539,10 +1539,16 @@ suite('Commercial PostgreSQL integration',()=>{
   await ok('put',orderPath,200,{statut:'Payé'});await ok('put',orderPath,200,{statut:'Payé'});
   expect(await stock()).toBe(4);expect(await currentCash()).toBe(60000);
 
-  const paidCDF=payload(item,1,25000,{devise:'CDF',montantRecu:25000,operationId:'retail-sale-cdf-001'});
-  const paidUSD=payload(item,1,10,{devise:'USD',montantRecu:10,operationId:'retail-sale-usd-001'});
+  const paidCDF=payload(item,1,25000,{devise:'CDF',montantRecu:30000,operationId:'retail-sale-cdf-001'});
+  const paidUSD=payload(item,1,10,{devise:'USD',montantRecu:10.75,operationId:'retail-sale-usd-001'});
+  await ok('post','/sales',400,{...paidCDF,montantRecu:24999,operationId:'retail-tender-short-001'});
+  await ok('post','/sales',400,{...paidCDF,montantRecu:30000.5,operationId:'retail-tender-franc-001'});
+  await ok('post','/sales',400,{...paidUSD,montantRecu:10.755,operationId:'retail-tender-cent-001'});
+  expect(await stock()).toBe(4);expect(await currentCash()).toBe(60000);
   const kept=(await ok('post','/sales',201,paidCDF)).data;
   const reversed=(await ok('post','/sales',201,paidUSD)).data;
+  expect(Number(kept.montantRecu)).toBe(30000);
+  expect(Number(reversed.montantRecu)).toBe(10.75);
   expect((await ok('post','/sales',200,paidUSD)).data.id).toBe(reversed.id);
   expect(await stock()).toBe(2);expect(await currentCash()).toBe(110000);
   expect((await get('/stats/dashboard')).data.summary).toMatchObject({totalSales:2,revenue:50000,revenueUSD:20});

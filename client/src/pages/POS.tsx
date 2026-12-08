@@ -1,3 +1,4 @@
+import { posCashTender } from '../utils/posCashTender';
 import SetupGuide from '../components/setup/SetupGuide';
 import '../design-system/warehouse.css';
 import './checkout-commercial.css';
@@ -52,7 +53,6 @@ const POS = () => {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [amountReceived, setAmountReceived] = useState('');
-    const [receivedCurrency, setReceivedCurrency] = useState('LOCAL'); // 'LOCAL' or 'ALT'
     const [clientName, setClientName] = useState('');
     const [clientPhone, setClientPhone] = useState('');
     const [clientEmail, setClientEmail] = useState('');
@@ -132,7 +132,7 @@ const POS = () => {
         init();
     }, []);
 
-    useEffect(()=>{clearCart();setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
+    useEffect(()=>{clearCart();setAmountReceived('');setSelectedProductForVariants(null);setSelectedFamilyKey(null);setEditingCartId(null);setWarehouseId('');setStaffLocation(null);staffLocationRef.current=null;cashBranchRef.current=null;setCashBranch(null);setCashSession(null);},[user?.id]);
     useEffect(() => {
         void fetchProducts(warehouseId);
         return () => {
@@ -260,7 +260,7 @@ const POS = () => {
             if (staffMode && user) {
                 const assigned = { actor: user.id, id: assignedId, name: warehouseName };
                 if (staffLocationRef.current && staffLocationRef.current.id !== assigned.id) {
-                    clearCart();
+                    clearCart();setAmountReceived('');
                     setSelectedProductForVariants(null);
                     setSelectedFamilyKey(null);
                     setEditingCartId(null);
@@ -369,6 +369,7 @@ const POS = () => {
     const [showSuccess, setShowSuccess] = useState(false);
     const [lastSale, setLastSale] = useState<any>(null);
     const [ticketPreview,setTicketPreview]=useState(false);
+    useEffect(() => { if (cart.length === 0) setAmountReceived(''); }, [cart.length]);
     const [saleCurrency, setSaleCurrency] = useState(currency || 'USD');
 
     useEffect(() => {
@@ -415,17 +416,29 @@ const POS = () => {
         return cart.reduce((acc, item) => acc + (getCartItemPriceInSaleCurrency(item) * item.quantite), 0);
     };
 
+    const rawSaleTotal = getSaleTotal();
+    const saleTotal = saleCurrency === 'CDF' ? Math.round(rawSaleTotal) : Math.round((rawSaleTotal + Number.EPSILON) * 100) / 100;
+    const tender = posCashTender(amountReceived, saleTotal, saleCurrency);
+    const tenderBlocked = paymentMethod === 'Espèces' && (tender.state === 'short' || tender.state === 'invalid');
+    const fr = language === 'fr';
+    const invalidTenderMessage = saleCurrency === 'USD'
+        ? (fr ? 'Saisissez un montant positif ou nul avec deux décimales au maximum.' : 'Enter a non-negative amount with up to two decimal places.')
+        : (fr ? 'Saisissez un montant positif ou nul en francs entiers.' : 'Enter a non-negative amount in whole francs.');
+    const formatTender = (value: number) =>
+        value.toLocaleString(fr ? 'fr-FR' : 'en-US', { maximumFractionDigits: saleCurrency === 'USD' ? 2 : 0 }) + ' ' + saleCurrency;
+
     const displayCartItemPrice = (item: any) => {
         return `${Number(getCartItemPriceInSaleCurrency(item)).toLocaleString()} ${saleCurrency}`;
     };
 
     const handleCheckout = () => {
-        if (cart.length === 0) return;
+        if (cart.length === 0 || tenderBlocked) return;
         setClientSearch(clientName === t('walkInClient') ? '' : clientName);
         setShowClientModal(true);
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
+        if (!cart.length || tenderBlocked) { if(tenderBlocked) toast.error(tender.state === 'invalid' ? invalidTenderMessage : t('insufficientAmount')); return; }
         if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
         if(!navigator.onLine){toast.error(language==='fr'?'Connexion requise : aucune vente ne sera validée hors ligne.':'Connection required to complete a sale.');return;}
         const identifiers=cart.filter(item=>item.serialTracked).flatMap(item=>(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
@@ -436,7 +449,6 @@ const POS = () => {
         setClientPhone(finalClientPhone);
         setClientEmail(finalClientEmail);
         
-        const saleTotal = getSaleTotal();
                 const salePayload = {
                     warehouseId:staffMode?staffLocation?.id??null:warehouseId?Number(warehouseId):null,
                     items: cart.map(item => {
@@ -464,7 +476,7 @@ const POS = () => {
             tauxChange: liveRate,
             methodePaiement: paymentMethod || 'Espèces',
             ...(isCreditPayment?{acompte:Number(deposit||0),dueOn:dueOn||null}:{}),
-            montantRecu: paymentMethod === 'Espèces' ? (amountReceived===''?saleTotal:Number(amountReceived)) : 0,
+            montantRecu: paymentMethod === 'Espèces' ? tender.received : 0,
             clientId: allClients.find(c=>c.nom.toLowerCase()===finalClientName.trim().toLowerCase() && (!finalClientPhone || c.telephone===finalClientPhone))?.id || null,
             clientInfo: {
                 nom: finalClientName.trim()===t('walkInClient')?'Client de passage':(finalClientName.trim()||'Client de passage'),
@@ -482,7 +494,7 @@ const POS = () => {
             setShowSuccess(true);
             setShowClientModal(false);
             setClientEmail('');
-            clearCart();
+            clearCart();setAmountReceived('');
             await fetchProducts(warehouseId);
         } catch (error: any) {
             if(!error.response && (['ERR_NETWORK','ECONNABORTED','ETIMEDOUT'].includes(error.code)||!navigator.onLine)){
@@ -636,7 +648,7 @@ const POS = () => {
                         </div>
                     </div>
                     {cart.length > 0 && (
-                        <button onClick={clearCart} style={{ background: 'none', border: 'none', color: 'var(--danger)', fontWeight: 700, cursor: 'pointer', fontSize: '0.9rem' }}>{t('clearCart')}</button>
+                        <button onClick={()=>{clearCart();setAmountReceived('');}} style={{ background: 'none', border: 'none', color: 'var(--danger)', fontWeight: 700, cursor: 'pointer', fontSize: '0.9rem' }}>{t('clearCart')}</button>
                     )}
                 </div>
 
@@ -741,7 +753,7 @@ const POS = () => {
                                 <button
                                     key={m.value}
                                     aria-pressed={paymentMethod===m.value}
-                                    onClick={() => {setPaymentMethod(m.value);setDeposit('');setDueOn('');}}
+                                    onClick={() => {setPaymentMethod(m.value);setAmountReceived('');setDeposit('');setDueOn('');}}
                                     style={{
                                         padding: '6px 12px', borderRadius: '10px', cursor: 'pointer', flex: 1,
                                         border: `1.5px solid ${paymentMethod === m.value ? 'var(--primary)' : 'var(--border)'}`,
@@ -760,41 +772,27 @@ const POS = () => {
                     {/* Calculateur de monnaie à rendre (uniquement Espèces) */}
                     {isCreditPayment&&<div className="lumo-pos-location"><label>Acompte encaissé ({saleCurrency})<input type="number" min={0} step={saleCurrency==='CDF'?1:0.01} value={deposit} onChange={e=>setDeposit(e.target.value)} placeholder="0"/></label><label>Échéance facultative<input type="date" value={dueOn} onChange={e=>setDueOn(e.target.value)}/></label><small>Solde : {Math.max(0,getSaleTotal()-Number(deposit||0)).toLocaleString('fr-FR')} {saleCurrency}. La créance est enregistrée dans la devise comptable.</small></div>}
                     {paymentMethod === 'Espèces' && (
-                        <div style={{ background: 'linear-gradient(135deg, rgba(21,94,88,0.1), rgba(168,85,247,0.05))', borderRadius: '16px', border: '1px solid rgba(21,94,88,0.2)', padding: '16px' }}>
-                            <div style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>{t('changeToReturn')}</div>
-                            <div style={{ position: 'relative', marginBottom: '8px' }}>
-                                <span style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: 'var(--primary)', fontSize: '1rem' }}>{saleCurrency === 'USD' ? '$' : 'CDF'}</span>
-                                <input
-                                    type="number"
-                                    placeholder={t('amountReceived')}
-                                    value={amountReceived}
-                                    onChange={(e) => setAmountReceived(e.target.value)}
-                                    style={{ width: '100%', padding: '10px 16px 10px 40px', borderRadius: '12px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.1rem', fontWeight: 800, outline: 'none' }}
-                                />
+                        <div className="pc-tender">
+                            <label htmlFor="pos-cash-tender">{t('amountReceived')} ({saleCurrency})</label>
+                            <input id="pos-cash-tender" type="text"
+                                inputMode={saleCurrency === 'CDF' ? 'numeric' : 'decimal'}
+                                value={amountReceived} onChange={e => setAmountReceived(e.target.value)}
+                                aria-describedby="pos-cash-feedback" aria-invalid={tenderBlocked}
+                                placeholder={formatTender(saleTotal)}
+                            />
+                            <div id="pos-cash-feedback" role="status" data-state={tender.state}>
+                                {tender.state === 'exact' ? (fr ? 'Champ vide : paiement exact.' : 'Leave blank for exact payment.') :
+                                 tender.state === 'invalid' ? invalidTenderMessage :
+                                 <><span>{tender.state === 'short' ? t('insufficientAmount') : t('changeToGive')}</span><strong>{formatTender(tender.difference)}</strong></>}
                             </div>
-                            {amountReceived && !isNaN(parseFloat(amountReceived)) && (
-                                <div style={{ 
-                                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                                    background: parseFloat(amountReceived) >= getSaleTotal() ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)',
-                                    borderRadius: '12px', padding: '10px 14px',
-                                    border: `1px solid ${parseFloat(amountReceived) >= getSaleTotal() ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`
-                                }}>
-                                    <span style={{ fontWeight: 800, fontSize: '0.85rem', color: parseFloat(amountReceived) >= getSaleTotal() ? 'var(--success)' : 'var(--danger)' }}>
-                                        {parseFloat(amountReceived) >= getSaleTotal() ? t('changeToGive') : t('insufficientAmount')}
-                                    </span>
-                                    <span style={{ fontWeight: 800, fontSize: '1.1rem', color: parseFloat(amountReceived) >= getSaleTotal() ? 'var(--success)' : 'var(--danger)' }}>
-                                        {Math.abs(parseFloat(amountReceived) - getSaleTotal()).toLocaleString()} {saleCurrency}
-                                    </span>
-                                </div>
-                            )}
                         </div>
                     )}
 
                     <button
                         onClick={handleCheckout}
-                        disabled={checkingSession||cashCheckFailed||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
+                        disabled={tenderBlocked||checkingSession||cashCheckFailed||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
                         className="btn-premium primary"
-                        style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: ((enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
+                        style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: (tenderBlocked || (enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
                     >
                         <CreditCard size={20} /> {(enabledModules?.includes('cash') && !cashSession) ? t('openCashFirst') : t('finalizeSale')} <ChevronRight size={16} />
                     </button>
