@@ -106,6 +106,12 @@ suite('Daily backup scheduler on isolated PostgreSQL',()=>{
    const disabled=await put('/backup/schedule',{enabled:false,time:'20:45'});
    expect(disabled.status).toBe(200);
    expect((await get()).body.data.schedule).toEqual({available:false,enabled:false,time:'20:45',timezone:'Africa/Kinshasa'});
+   const archiveId=randomUUID(),digest='c'.repeat(64);
+   await BackupRun.create({ownerId:actor.id,mode:'SCHEDULED',scheduleKey:'2026-12-31',status:'PARTIAL',archiveId,digest});
+   await BackupRun.create({ownerId:other.id,mode:'SCHEDULED',scheduleKey:'2026-12-31',status:'STORED',archiveId:randomUUID(),digest:'d'.repeat(64)});
+   const history=await get();
+   expect(history.status).toBe(200);
+   expect(history.body.data.rows).toEqual([expect.objectContaining({ownerId:actor.id,archiveId,digest,status:'PARTIAL'})]);
    expect(storage.save).not.toHaveBeenCalled();
   }finally{jest.restoreAllMocks();}
  });

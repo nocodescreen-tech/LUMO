@@ -4,6 +4,8 @@ import React,{useEffect,useState,useRef} from 'react';
 import {Clock3,Database,Download,ShieldCheck,Mail,RefreshCw,FileCheck,AlertTriangle} from 'lucide-react';
 import api from '../api/axios';
 import Modal from '../components/common/Modal';
+import BackupRecoveryDetails from '../components/common/BackupRecoveryDetails';
+import {backupNeedsReview,backupRecoveryReference,type BackupRecoveryReference} from '../utils/backupRecoveryReference';
 import {PageSkeleton} from '../design-system/PageSkeleton';
 import {LoadFailure} from '../design-system/LoadFailure';
 import {toast} from 'sonner';
@@ -56,6 +58,7 @@ export default function BackupCenter({platform=false}:{platform?:boolean}){
  const {language}=useTranslation(),fr=language!=='en';
  const [data,setData]=useState<any>(null),[loading,setLoading]=useState(true),[failure,setFailure]=useState<null|'demo'|'denied'|'temporary'>(null),[version,setVersion]=useState(0),[page,setPage]=useState(1),[busy,setBusy]=useState(false),[preview,setPreview]=useState<any>(null),[email,setEmail]=useState(false);
  const [statusFilter,setStatusFilter]=useState('');
+ const [reference,setReference]=useState<BackupRecoveryReference|null>(null);
  const input=useRef<HTMLInputElement>(null),refresh=()=>setVersion(v=>v+1);
  useEffect(()=>{
   if(!platform&&import.meta.env.VITE_LUMO_PILOT==='1'){setFailure('demo');setLoading(false);return}
@@ -84,7 +87,21 @@ export default function BackupCenter({platform=false}:{platform?:boolean}){
  {!platform&&data.schedule&&<BackupScheduleForm fr={fr} schedule={data.schedule} onSaved={schedule=>setData((current:any)=>({...current,schedule}))}/>}
  <div className="sa-notice"><AlertTriangle size={18}/> L’archive de l’entreprise ne remplace pas une sauvegarde PostgreSQL complète. « Vérifier » contrôle le fichier sans restaurer de données.</div>
  {!platform&&<div className="sa-toolbar" style={{marginTop:16}}><button className="sa-button sa-primary" disabled={busy||!data.ready} onClick={download}><Download size={16}/> Télécharger</button><button className="sa-button sa-secondary" disabled={busy||!data.ready} onClick={()=>setEmail(true)}><Mail size={16}/> Envoyer par email</button><button className="sa-button sa-secondary" disabled={busy||!data.ready} onClick={()=>input.current?.click()}><FileCheck size={16}/> Vérifier une archive</button><input ref={input} type="file" accept=".json,application/json" hidden onChange={verify}/></div>}
- <div className="sa-toolbar"><label>Statut sur cette page<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">Tous</option>{['GENERATED','DELIVERED','STORED','PARTIAL','FAILED','RUNNING'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label><small>{data.rows.filter((r:any)=>!statusFilter||r.status===statusFilter).length} opérations affichées sur cette page</small></div><div className="sa-table-wrap"><table className="sa-table"><thead><tr>{platform&&<th>Entreprise</th>}<th>Mode</th><th>Statut</th><th>Date</th><th>Taille</th></tr></thead><tbody>{data.rows.filter((r:any)=>!statusFilter||r.status===statusFilter).map((r:any)=><tr key={r.id}>{platform&&<td>#{r.ownerId}</td>}<td>{labels[r.mode]||r.mode}</td><td><span className={'sa-pill '+(['FAILED','PARTIAL'].includes(r.status)?'sa-negative':r.status==='RUNNING'?'sa-neutral':'sa-positive')}>{labels[r.status]||r.status}</span>{r.failure&&<small>{failures[String(r.failure)]||r.failure}</small>}</td><td>{new Date(r.createdAt).toLocaleString('fr-FR')}</td><td>{r.bytes==null?'—':Math.ceil(r.bytes/1024)+' Ko'}</td></tr>)}</tbody></table>{!data.rows.some((r:any)=>!statusFilter||r.status===statusFilter)&&<div className="sa-empty">Aucune opération correspondante sur cette page.</div>}</div><footer className="sa-pager"><span>{data.total} opérations · Page {page}</span><div><button className="sa-button sa-secondary" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Précédent</button><button className="sa-button sa-secondary" disabled={page*20>=data.total} onClick={()=>setPage(p=>p+1)}>Suivant</button></div></footer></>}
+ <div className="sa-toolbar"><label>Statut sur cette page<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">Tous</option>{['GENERATED','DELIVERED','STORED','PARTIAL','FAILED','RUNNING'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></label><small>{data.rows.filter((r:any)=>!statusFilter||r.status===statusFilter).length} opérations affichées sur cette page</small></div>
+ <div className="sa-table-wrap"><table className="sa-table lumo-backup-runs"><thead><tr>{platform&&<th>Entreprise</th>}<th>Mode</th><th>Statut</th><th>Date (Kinshasa)</th><th>Taille</th></tr></thead><tbody>
+ {data.rows.filter((r:any)=>!statusFilter||r.status===statusFilter).map((r:any)=>{
+   const evidence=platform?null:backupRecoveryReference(r);
+   const pendingReview=backupNeedsReview(r);
+   return <tr key={r.id}>{platform&&<td>#{r.ownerId}</td>}<td>{labels[r.mode]||r.mode}</td><td>
+    <span className={'sa-pill '+(['FAILED','PARTIAL'].includes(r.status)?'sa-negative':r.status==='RUNNING'?'sa-neutral':'sa-positive')}>{pendingReview?(fr?'Résultat à vérifier':'Result needs review'):(labels[r.status]||r.status)}</span>
+    {pendingReview&&<small>{fr?'Le serveur n’a pas confirmé l’issue de cette tentative.':'The server has not confirmed this attempt’s outcome.'}</small>}
+    {r.failure&&<small>{failures[String(r.failure)]||r.failure}</small>}
+    {evidence&&<button type="button" className="sa-button sa-secondary lumo-backup-proof-trigger" onClick={()=>setReference(evidence)}><FileCheck size={16} aria-hidden="true"/>{fr?'Référence':'Reference'}</button>}
+   </td><td><time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleString(fr?'fr-FR':'en-GB',{timeZone:'Africa/Kinshasa',dateStyle:'short',timeStyle:'short'})}</time></td><td>{r.bytes==null?'—':Math.ceil(r.bytes/1024)+' Ko'}</td></tr>;
+ })}
+ </tbody></table>{!data.rows.some((r:any)=>!statusFilter||r.status===statusFilter)&&<div className="sa-empty">Aucune opération correspondante sur cette page.</div>}</div><footer className="sa-pager"><span>{data.total} opérations · Page {page}</span><div><button className="sa-button sa-secondary" disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Précédent</button><button className="sa-button sa-secondary" disabled={page*20>=data.total} onClick={()=>setPage(p=>p+1)}>Suivant</button></div></footer></>}
+
  </section>{preview&&<section className="sa-panel"><header className="sa-panel-head"><div><h2>Archive authentifiée</h2><p>{new Date(preview.exportedAt).toLocaleString('fr-FR')}</p></div><button className="sa-button sa-secondary" onClick={()=>setPreview(null)}>Fermer</button></header><div className="sa-facts">{Object.entries(preview.counts||{}).map(([k,v])=><div key={k}><span>{names[k]||k}</span><strong>{String(v)}</strong></div>)}</div><div className="sa-notice">Contrôle réussi. Aucune donnée modifiée ; pour une récupération, contactez le support.</div></section>}
+ {reference&&!platform&&<BackupRecoveryDetails reference={reference} fr={fr} onClose={()=>setReference(null)}/>}
  <Modal isOpen={email} onClose={()=>{if(!busy)setEmail(false)}} title="Envoyer une archive chiffrée" icon={Mail}><div className="sa-form"><p>L’archive sera transmise à l’adresse vérifiée de votre compte. La réception effective dépend du service email.</p><button className="sa-button sa-primary" disabled={busy} onClick={send}>Confirmer l’envoi</button></div></Modal></div>
 }

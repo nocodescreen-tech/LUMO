@@ -60,3 +60,7 @@ LUMO_VERIFY_REMOTE_ARCHIVE=true node scripts/verify-remote-archive.cjs \
 ### Régler le planning dans LUMO
 
 Dans l’espace commercial, le propriétaire vérifié ouvre **Paramètres → Sauvegardes → Sauvegarde automatique**, choisit l’heure de Kinshasa et enregistre. Le réglage d’entreprise est distinct de la configuration du serveur : si le serveur ou le stockage ne sont pas configurés, l’activation est refusée, mais un planning déjà actif peut être désactivé. L’enregistrement ne contacte pas les fournisseurs et ne supprime aucune archive. Le planificateur peut rattraper le créneau du jour au prochain passage. Un réglage enregistré ne certifie pas que les destinations sont joignables. Le pilote fictif masque cette commande et refuse le point d’entrée.
+
+### Retrouvez la référence dans l’historique
+
+Dans **Paramètres → Sauvegardes**, le propriétaire peut ouvrir **Référence** sur une tentative planifiée dont l’identifiant et l’empreinte SHA-256 ont été enregistrés. Il peut copier la commande de vérification en lecture seule, sans clé ni contenu d’archive, puis l’exécuter depuis le poste de reprise autorisé, dans le dossier `server`. Une tentative restée en cours au moins deux heures est signalée comme **Résultat à vérifier**, sans être transformée en échec ni relancée. Ce bouton suit le même contrôle d’accès que l’historique ; il n’est pas affiché dans la supervision globale ni dans le pilote fictif.

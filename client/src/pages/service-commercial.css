@@ -110,3 +110,14 @@
 .lumo-backup-schedule .lumo-backup-schedule-state{padding:8px 10px;border:1px solid var(--border);border-radius:8px}
 .lumo-backup-schedule .lumo-backup-schedule-error{color:var(--danger)}
 @media(max-width:500px){.lumo-backup-schedule-controls{display:grid;grid-template-columns:minmax(0,1fr)}.lumo-backup-schedule-controls button{justify-content:center}}
+
+.lumo-backup-runs td small{display:block;margin-top:4px;white-space:normal}
+.lumo-backup-proof-trigger{display:flex;margin-top:6px;min-height:44px}
+.lumo-backup-proof{display:grid;gap:12px;min-width:0}
+.lumo-backup-proof dl{display:grid;gap:10px;margin:0}
+.lumo-backup-proof dl div{padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-main);min-width:0}
+.lumo-backup-proof dt,.lumo-backup-proof label{font-size:.875rem;font-weight:650}
+.lumo-backup-proof dd{margin:4px 0 0;font-size:.875rem;overflow-wrap:anywhere}
+.lumo-backup-proof p,.lumo-backup-proof [role=status]{margin:0;color:var(--text-muted);font-size:.875rem;line-height:1.45}
+.lumo-backup-proof textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:8px;resize:vertical;border:1px solid var(--border);border-radius:8px;background:var(--bg-main);color:var(--text-main);font-size:.84rem;overflow-wrap:anywhere}
+.lumo-backup-proof .sa-button{justify-self:start;min-height:44px}

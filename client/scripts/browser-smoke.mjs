@@ -74,7 +74,11 @@ const server=createServer(async(req,res)=>{
    if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
    if(backupScenario==='denied')return send(403,{message:'No access'});
    if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
-   return send(200,{data:{ready:true,rows:[],total:0,schedule:scheduleFixture,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
+   const rows=backupScenario==='proof'?[{
+    id:991,ownerId:101,mode:'SCHEDULED',status:'RUNNING',archiveId:'01f00000-2be0-4000-8000-000000000004',digest:'a'.repeat(64),
+    bytes:1104,createdAt:'2025-01-01T03:30:00Z',finishedAt:null,
+   },{id:992,ownerId:101,mode:'DOWNLOAD',status:'GENERATED',archiveId:'01f00000-2be0-4000-8000-000000000005',digest:'b'.repeat(64),createdAt:'2025-01-01T06:00:00Z'}]:[];
+   return send(200,{data:{ready:true,rows,total:rows.length,schedule:scheduleFixture,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
   }
   if(endpoint==='backup/schedule'&&role==='admin'&&req.method==='PUT'){
    if(backupScenario!=='ready')return send(403,{code:'PILOT_FEATURE_DISABLED'});
@@ -505,6 +509,16 @@ try{
  await evaluate(`document.querySelector('.lumo-backup-schedule').requestSubmit()`);
  await wait(()=>scheduleWrites===2&&!scheduleFixture.enabled);
  results.push({route:'/settings#backup',width:412,checks:'schedule opts in explicitly, saves and reloads Kinshasa time; owner can disable it when storage is unavailable',synthetic:true});
+ backupScenario='proof';
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelectorAll('.lumo-backup-proof-trigger').length===1 && document.querySelector('.lumo-backup-runs').textContent.includes('Résultat à vérifier')`));
+ await evaluate(`document.querySelector('.lumo-backup-proof-trigger').click()`);
+ await wait(()=>evaluate(`document.querySelector('[role=dialog] textarea')?.value.includes('--owner-id 101 --archive-id 01f00000-2be0-4000-8000-000000000004 --sha256 '+'a'.repeat(64))`));
+ if(await evaluate(`!document.querySelector('[role=dialog] textarea').readOnly || document.querySelector('[role=dialog]').getBoundingClientRect().right>innerWidth+1`))throw Error('Unprotected or overflowing verification reference');
+ await evaluate(`document.querySelector('.lumo-modal-close').click()`);
+ await wait(()=>evaluate(`!document.querySelector('[role=dialog] .lumo-backup-proof')`));
+ results.push({route:'/settings#backup',width:412,checks:'owner can inspect a read-only command for an old scheduled attempt; no metadata action for manual download',synthetic:true});
+ backupScenario='ready';
  // Optional workspaces: remove a module, enable its dependency together, block removal if required.
  await call('Page.navigate',{url:origin+'/settings#modules'});
  const moduleButton=(name)=>`document.querySelector('.lumo-module-settings [role="switch"][aria-label="${name}"]')`;

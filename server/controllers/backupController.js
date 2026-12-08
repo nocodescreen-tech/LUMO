@@ -30,7 +30,7 @@ exports.history=async(req,res,next)=>{
  try{
   const ownerId=req.user.id,page=Math.max(1,Math.min(100000,parseInt(req.query.page)||1)),limit=Math.max(1,Math.min(50,parseInt(req.query.limit)||20));
   const [result,lastSuccess]=await Promise.all([
-   BackupRun.findAndCountAll({where:{ownerId},order:[['id','DESC']],limit,offset:(page-1)*limit}),
+   BackupRun.findAndCountAll({where:{ownerId},attributes:['id','ownerId','mode','scheduleKey','status','archiveId','bytes','digest','failure','createdAt','finishedAt'],order:[['id','DESC']],limit,offset:(page-1)*limit}),
    BackupRun.findOne({where:{ownerId,status:{[Op.in]:['GENERATED','DELIVERED','STORED']},finishedAt:{[Op.ne]:null}},order:[['finishedAt','DESC'],['id','DESC']],attributes:['mode','status','finishedAt']}),
   ]);
   res.set('Cache-Control','no-store');
