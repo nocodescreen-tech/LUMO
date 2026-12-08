@@ -10,6 +10,14 @@ La vérification après rechargement utilise une référence technique conservé
 
 Le test Chromium automatisé (`client/scripts/browser-smoke.mjs`) couvre l'interface en largeur mobile avec un compte caissier fictif et une API simulée : tentative hors ligne bloquée, réponse interrompue après un enregistrement simulé, puis deux vérifications en lecture seule après rechargement du même onglet. Le test contrôle une seule écriture, un seul retrait du stock et l'absence de données client dans l'état de reprise. Il complète les tests PostgreSQL ; il ne remplace pas la validation sur un vrai téléphone Android.
 
+## Recette matérielle rapide : caméra et lecteur USB
+
+- Dans le pilote uniquement, activer le module code-barres si nécessaire. Créer deux articles fictifs en stock, avec les codes `00123` et `123` (sans renseigner ces codes sur des articles existants). Utiliser des étiquettes Code 128 ou Code 39.
+- Dans le POS sur Android, ouvrir **Scanner un code-barres → Caméra**. Autoriser la caméra et vérifier que l'objectif arrière est préféré. Scanner `00123` puis `123` : deux articles différents, une seule ligne ajoutée par lecture.
+- Refaire l'essai avec **Lecteur USB** en mode clavier HID (suffixe Entrée). Laisser le champ d'attente sélectionné. Un mauvais code ne doit jamais être assimilé à un autre.
+- Pendant une demande de permission, passer à **Saisie** ou fermer le scanner. Si la permission arrive ensuite, la caméra doit s'arrêter et le panier rester inchangé. En cas de refus, vérifier que **Saisie** reste utilisable.
+- Noter le modèle du téléphone, la version de Chrome, le lecteur, l'imprimante et le résultat séparément. **Ne pas encaisser** pour le test scanner ; vider le panier de test. Pour l'impression, utiliser l'exemple sans valeur ci-dessous. Les essais automatiques utilisent une caméra virtuelle et des entrées clavier simulées, pas le matériel Android réel.
+
 ## Aperçu et impression du reçu
 
 1. Dans **Paramètres → Apparence → Tester l’impression**, sélectionner un rouleau **58 mm**, imprimer l’exemple sans valeur et vérifier que le bord droit n’est pas coupé. Recharger et vérifier le format mémorisé.

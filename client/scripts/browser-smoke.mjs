@@ -716,6 +716,70 @@ try{
  await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
  await wait(()=>evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Fine') && [...document.querySelectorAll('[data-sonner-toast]')].some(el=>el.textContent.includes('Café de Matadi')&&el.textContent.includes('ajouté'))`));
  results.push({route:'/pos',width:412,checks:'exact leading-zero lookup, unknown code and unavailable stock do not add, configuration confirmed before success',synthetic:true});
+ // Simulated HID input and a real ZXing decode from a virtual media stream.
+ await call('Page.navigate',{url:origin+'/pos?scanner-hardware=fixture'});
+ await wait(()=>evaluate(`!!document.querySelector('button[title="Scanner un code-barres"]') && !!document.querySelector('.lumo-pos-product')`));
+ await evaluate(`(() => {
+  const media=navigator.mediaDevices;
+  let mode='pending', allow, stream, canvas, videoTracks=[];
+  media.getUserMedia = async (constraints) => {
+   if(constraints?.video?.facingMode?.ideal !== 'environment')throw Error('Rear camera preference missing');
+   canvas=document.createElement('canvas');
+   canvas.width=640;canvas.height=360;
+   const context=canvas.getContext('2d');
+   const paint=()=>{
+    context.fillStyle='white';context.fillRect(0,0,640,360);
+    context.fillStyle='black';
+    // Code 39 for *00123*, including start/end and a quiet margin.
+    let x=100;
+    for(const pattern of [0x094,0x034,0x034,0x121,0x061,0x160,0x094]){
+     for(let i=0;i<9;i++){
+      const size=pattern&(1<<(8-i))?9:3;
+      if(i%2===0)context.fillRect(x,105,size,155);
+      x+=size;
+     }
+     x+=3;
+    }
+   };
+   paint();
+   stream=canvas.captureStream(15);
+   videoTracks.push(...stream.getVideoTracks());
+   if(mode==='pending')return new Promise(resolve=>{allow=()=>{resolve(stream); paint()};});
+   const track=stream.getVideoTracks()[0];
+   const frames=setInterval(()=>{
+    if(track.readyState!=='live')clearInterval(frames);
+    else paint();
+   },60);
+   return stream;
+  };
+  window.lumoScannerFixture={
+   permissionWaiting:()=>!!allow,
+   release(){mode='playing';allow();},
+   states:()=>videoTracks.map(track=>track.readyState),
+  };
+ })()`);
+ await evaluate(`document.querySelector('button[title="Scanner un code-barres"]').click()`);
+ await wait(()=>evaluate(`window.lumoScannerFixture.permissionWaiting()`));
+ if(!await clickText('Lecteur USB'))throw Error('Missing HID tab');
+ await wait(()=>evaluate(`!!document.querySelector('#usb-trap')`));
+ await evaluate(`window.lumoScannerFixture.release()`);
+ await wait(()=>evaluate(`window.lumoScannerFixture.states().join() === 'ended'`));
+ if(await evaluate(`document.querySelector('#lumo-pos-cart')?.innerText.includes('Article de recette')`))throw Error('Late camera permission inserted a line');
+ await evaluate(`(()=>{const input=document.querySelector('#usb-trap'); for(const key of ['0','0','0','7','7','Enter'])input.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));})()`);
+ await wait(()=>evaluate(`!!document.querySelector('.pos-variant-picker') && !document.querySelector('#lumo-pos-cart')?.innerText.includes('Café de Matadi')`));
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Familial"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-choice input[value="Fine"]').click()`);
+ await evaluate(`document.querySelector('.pos-variant-footer button').click()`);
+ await wait(()=>evaluate(`!document.querySelector('[role=dialog]') && !document.querySelector('.pos-variant-picker') && document.querySelector('#lumo-pos-cart')?.innerText.includes('Fine')`));
+ await evaluate(`document.querySelector('button[title="Scanner un code-barres"]').click()`);
+ try {
+  await wait(()=>evaluate(`!document.querySelector('[role=dialog]') && document.querySelector('#lumo-pos-cart')?.innerText.includes('Article de recette')`));
+ } catch {
+  const details=await evaluate(`(()=>{const video=document.querySelector('video');return {video:video&&{time:video.currentTime,width:video.videoWidth,playing:!video.paused},tracks:window.lumoScannerFixture.states(),dialog:document.querySelector('[role=dialog]')?.innerText}})()`);
+  throw Error('Virtual camera did not reach the basket: '+JSON.stringify(details));
+ }
+ if(await evaluate(`window.lumoScannerFixture.states().join() !== 'ended,ended'`))throw Error('Virtual camera is still active after decoding');
+ results.push({route:'/pos',width:412,checks:'late camera permission stopped on mode switch; virtual camera Code 39 decoded by ZXing and added once; HID retained leading zeroes and required a variant choice',synthetic:true});
  const makeSlowPos=(fail)=>({fail,pages:[],start:0,last:0,active:0,peak:0});
  const badCatalog=slowPos=makeSlowPos(true);
  const readsBefore=requests.filter(r=>r.endpoint==='cash/current').length;
