@@ -564,11 +564,11 @@ const POS = () => {
                             className="premium-card lumo-pos-product"
                             style={{ padding: '10px', textAlign: 'left', color: 'var(--text-main)', position: 'relative', cursor: 'pointer', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: '190px' }}
                         >
-                            <div style={{ width: '100%', height: '92px', flexShrink: 0, borderRadius: '8px', backgroundColor: 'var(--primary-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: 'var(--primary)', border: '1px solid var(--border)' }}>
-                                {product.image ? <img src={product.image} alt={product.nom} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} /> : <Package size={48} opacity={0.5} />}
+                            <div className="pc-product-visual" style={{ width: '100%', height: '92px', flexShrink: 0, borderRadius: '8px', backgroundColor: 'var(--primary-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: 'var(--primary)', border: '1px solid var(--border)' }}>
+                                {product.image ? <img src={product.image} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} /> : <Package size={48} opacity={0.5} />}
                             </div>
-                            <h3 style={{ fontWeight: 800, fontSize: '1rem', marginBottom: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{product.nom}</h3>
-                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '12px', justifyContent: 'space-between' }}>
+                            <span className="pc-product-name">{product.nom}</span>
+                            <div className="pc-product-meta" style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '12px', justifyContent: 'space-between' }}>
                                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>{product.categorie}</p>
                                     {product.variantes?.length > 0 && <Layers size={12} color="var(--primary)" />}
@@ -577,8 +577,8 @@ const POS = () => {
                                     Stock: {product.stock}
                                 </div>
                             </div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
-                                <div>
+                            <div className="pc-product-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto' }}>
+                                <div className="pc-product-price">
                                     <span style={{ fontWeight: 800, color: 'var(--primary)', fontSize: '1.1rem' }}>{displayPrice(product)}</span>
                                     {displayOriginalPrice(product) && (
                                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>
@@ -586,7 +586,7 @@ const POS = () => {
                                         </div>
                                     )}
                                 </div>
-                                <div style={{ width: '36px', height: '36px', borderRadius: '12px', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <div className="pc-product-add" aria-hidden="true" style={{ width: '36px', height: '36px', borderRadius: '12px', background: 'var(--primary)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                     <Plus size={20} />
                                 </div>
                             </div>

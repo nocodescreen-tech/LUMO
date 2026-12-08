@@ -23,6 +23,7 @@ let sessionFixture=[
 let refundWrites=0;
 const historicalRefundSale={id:7701,devise:'USD',montantTotal:10,tauxChange:2500,methodePaiement:'Espèces',statut:'Complétée',createdAt:'2026-12-08T12:00:00Z',articles:[{nom:'Article de recette',prixUnitaire:10,quantite:1}]};
 let onboardingScenario=false,onboardingRecordedSales=0,cashCheckFixtureFailed=false;
+const longProductName='Café de Matadi torréfié, paquet familial 500 grammes — RéférenceEXTRALONGUE123456789';
 const saleFixture={attempts:0,checks:0,stock:3,recorded:null,visible:false};
 const server=createServer(async(req,res)=>{
  try{
@@ -99,7 +100,7 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
-  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
+  if(role==='caissier'&&endpoint==='products'&&req.method==='GET')return send(200,{data:{data:[{id:1,nom:'Article de recette',categorie:'Démo',codeBarre:'00123',devise:'CDF',prixVente:125000,stock:saleFixture.stock,variantes:[]},{id:2,nom:longProductName,categorie:'Épicerie',image:'/landing/pilot-pos.webp',devise:'CDF',prixVente:25000,stock:8,variantes:[]}],branchKey:0,warehouseId:null,pagination:{pages:1}}});
   if(role==='caissier'&&endpoint==='clients'&&req.method==='GET')return send(200,[]);
   if(role==='caissier'&&endpoint==='cash/current'&&req.method==='GET')return cashCheckFixtureFailed?send(503,{message:'Unavailable'}):send(200,{id:201,status:'open',openingBalance:50000});
   if(role==='caissier'&&endpoint==='sales'&&req.method==='POST'){
@@ -410,6 +411,30 @@ try{
    button.click();return true;
  })()`);
  await wait(()=>evaluate(`document.body.innerText.includes('Article de recette') && document.body.innerText.includes('Caisse ouverte')`));
+ for(const width of [320,360,412,1280]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:width<600});
+  const error=await evaluate(`(() => {
+   const cards=[...document.querySelectorAll('.lumo-pos-product')];
+   if(cards.length!==2 || innerWidth!==${width}) return 'Unexpected catalog or viewport';
+   const expected=['Article de recette', ${JSON.stringify(longProductName)}];
+   for(const [index,card] of cards.entries()){
+    const label=[...card.querySelectorAll('span,h3')].find(el=>el.textContent===expected[index]);
+    if(!label) return 'Missing product name';
+    const range=document.createRange();range.selectNodeContents(label);
+    const lines=[...range.getClientRects()];
+    const box=label.getBoundingClientRect(), outer=card.getBoundingClientRect();
+    const style=getComputedStyle(label);
+    if(!lines.length || style.visibility!=='visible' || style.opacity==='0' || box.height<14 ||
+       lines.some(line=>line.x<Math.max(box.x,outer.x)-1 || line.right>Math.min(box.right,outer.right)+1 ||
+       line.y<box.y-1 || line.bottom>Math.min(box.bottom,outer.bottom)+1)) return 'Clipped product name at ${width}px';
+    if(index===1 && ${width}===360 && lines.length<2) return 'Long product name did not wrap';
+   }
+   if(document.documentElement.scrollWidth>innerWidth+2) return 'Horizontal overflow';
+   return null;
+  })()`);
+  if(error) throw Error(error);
+ }
+ await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
  await evaluate(`document.querySelector('.lumo-pos-product').click()`);
  if(!await clickText('Finaliser la vente'))throw Error('No checkout button');
  await wait(()=>evaluate(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Client de passage')`));
