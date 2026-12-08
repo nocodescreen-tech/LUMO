@@ -383,6 +383,7 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
             .bold { font-weight: bold; }
             .header { margin-bottom: 5mm; border-bottom: 1px dashed #000; padding-bottom: 2mm; }
             .logo { font-size: 16px; font-weight: bold; }
+            .ticket-logo { display: block; width: auto; height: auto; max-width: 100%; max-height: 40px; object-fit: contain; margin: 0 auto 4mm; }
             .item-row { display: flex; justify-content: space-between; margin-bottom: 1mm; align-items: flex-start; word-break: break-word; }
             .separator { border-top: 1px dashed #000; margin: 2mm 0; }
             .total-row { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; align-items: center; }
@@ -393,7 +394,7 @@ export const buildTicketHtml = (data: any, user: any = null, width: TicketFormat
         </head>
         <body>
           <div class="header text-center">
-            ${ticketData.entreprise?.logo ? `<img src="${esc(ticketData.entreprise.logo)}" alt="Logo" style="height: 40px; object-fit: contain; margin-bottom: 4mm;">` : ''}
+            ${ticketData.entreprise?.logo ? `<img class="ticket-logo" src="${esc(ticketData.entreprise.logo)}" alt="Logo">` : ''}
             <div class="logo">${companyName}</div>
             <div>${companyAddress}</div>
             <div>${companyPhone ? `${t(lang, 'Tel', 'Tel')}: ${companyPhone}` : ''}</div>

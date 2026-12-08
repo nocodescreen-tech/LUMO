@@ -70,3 +70,12 @@ test('a load event and the fallback timer do not print twice', () => {
     expect(frame.remove).toHaveBeenCalledTimes(1);
   } finally {vi.useRealTimers();}
 });
+
+test('ticket logos are constrained to the printable content width on both rolls', () => {
+  const profile = { entreprise: { ...company.entreprise, logo: '/test-wide-logo.png' } };
+  for (const width of [58,80] as const) {
+    const dom = new DOMParser().parseFromString(buildTicketHtml({id: 10}, profile, width), 'text/html');
+    expect(dom.querySelector('img.ticket-logo')?.getAttribute('src')).toBe('/test-wide-logo.png');
+    expect(dom.querySelector('style')?.textContent).toMatch(/\.ticket-logo\s*\{[^}]*max-width:\s*100%/);
+  }
+});
