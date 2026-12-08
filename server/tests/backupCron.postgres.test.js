@@ -2,7 +2,7 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {readFile}=require('node:fs/promises');
 const path=require('node:path');
 
-jest.mock('../services/backupStorage',()=>({save:jest.fn()}));
+jest.mock('../services/backupStorage',()=>({save:jest.fn(),configured:jest.fn()}));
 const suite=process.env.LUMO_RUN_INTEGRATION==='1'?describe:describe.skip;
 suite('Daily backup scheduler on isolated PostgreSQL',()=>{
  jest.setTimeout(20000);
@@ -26,6 +26,7 @@ suite('Daily backup scheduler on isolated PostgreSQL',()=>{
   if(sequelize){
    if(owners.length){
     await BackupRun.destroy({where:{ownerId:owners}});
+    await User.destroy({where:{id:owners,parentId:{[require('sequelize').Op.ne]:null}}});
     await User.destroy({where:{id:owners}});
    }
    await sequelize.close();
@@ -69,4 +70,44 @@ suite('Daily backup scheduler on isolated PostgreSQL',()=>{
    await expect(BackupRun.create({ownerId:due.id,mode:'SCHEDULED',scheduleKey:day})).rejects.toMatchObject({name:'SequelizeUniqueConstraintError'});
   }finally{jest.restoreAllMocks();}
  });
+ test('the owner can save and disable a schedule; routine profile updates cannot change it',async()=>{
+  const express=require('express'),request=require('supertest'),token=require('../utils/generateToken');
+  const storage=require('../services/backupStorage');
+  const {protect}=require('../middleware/authMiddleware');
+  const app=express();app.use(express.json());
+  app.put('/profile',protect,require('../controllers/authController').updateProfile);
+  app.use('/backup',require('../routes/backupRoutes'));
+  app.use(require('../middleware/errorHandler'));
+  const actor=await addOwner('00:00'),other=await addOwner('06:00');
+  const staff=await User.create({nom:'Fictitious cashier',email:'staff-'+randomUUID()+'@example.invalid',motDePasse:randomBytes(16).toString('hex'),
+   role:'caissier',isVerified:true,isAdminValidated:true,parentId:actor.id});
+  owners.push(staff.id);
+  for(const row of [actor,staff])await row.update({activeSessions:[{sessionId:'schedule-qa'}]});
+  const bearer=row=>'Bearer '+token(row.id,'schedule-qa').accessToken;
+  const put=(url,body,row=actor)=>request(app).put(url).set('Authorization',bearer(row)).send(body);
+  const get=()=>request(app).get('/backup/history').set('Authorization',bearer(actor));
+  jest.replaceProperty(process,'env',{...process.env,LUMO_AUTO_BACKUP:'true',LUMO_BACKUP_KEY_HEX:randomBytes(32).toString('hex'),
+   LUMO_BACKUP_KEYS_JSON:'',LUMO_BACKUP_ACTIVE_KEY_ID:''});
+  try{
+   storage.configured.mockReturnValue(true);
+   storage.save.mockClear();
+   expect((await put('/backup/schedule',{enabled:true,time:'99:00'})).status).toBe(400);
+   expect((await put('/backup/schedule',{enabled:true,time:'20:45',ownerId:other.id})).status).toBe(400);
+   expect((await put('/backup/schedule',{enabled:true,time:'20:45'},staff)).status).toBe(403);
+   const updated=await put('/backup/schedule',{enabled:true,time:'20:45'});
+   expect(updated.status).toBe(200);
+   expect(updated.body.data).toEqual({available:true,enabled:true,time:'20:45',timezone:'Africa/Kinshasa'});
+   const profile=await put('/profile',{preferences:{theme:'dark',backupTime:'18:00',autoBackupEnabled:false}});
+   expect(profile.status).toBe(200);
+   expect(profile.body.preferences).toMatchObject({theme:'dark',backupTime:'20:45',autoBackupEnabled:true});
+   expect((await other.reload()).preferences.backupTime).toBe('06:00');
+   storage.configured.mockReturnValue(false);
+   expect((await put('/backup/schedule',{enabled:true,time:'21:00'})).status).toBe(503);
+   const disabled=await put('/backup/schedule',{enabled:false,time:'20:45'});
+   expect(disabled.status).toBe(200);
+   expect((await get()).body.data.schedule).toEqual({available:false,enabled:false,time:'20:45',timezone:'Africa/Kinshasa'});
+   expect(storage.save).not.toHaveBeenCalled();
+  }finally{jest.restoreAllMocks();}
+ });
+
 });

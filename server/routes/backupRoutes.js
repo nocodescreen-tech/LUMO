@@ -9,4 +9,5 @@ router.post('/email',controller.exportEmailBackup);
 router.post('/preview',controller.previewBackup);
 router.post('/import',controller.importBackup);
 router.get('/history',controller.history);
+router.put('/schedule',controller.updateSchedule);
 module.exports=router;

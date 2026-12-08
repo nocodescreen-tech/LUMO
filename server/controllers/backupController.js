@@ -1,9 +1,13 @@
-const {BackupRun}=require('../models');
+const {BackupRun,User}=require('../models');
+const {sequelize}=require('../config/database');
+const storage=require('../services/backupStorage');
+const {validTime,ownerCanSchedule,scheduleFromPreferences}=require('../utils/backupSchedule');
 const {Op}=require('sequelize');
 const archive=require('../utils/backupArchive');
 const {sendEmail}=require('../utils/emailService');
 const {fail}=require('../utils/transactionSafety');
 const {sendResponse}=require('../utils/response');
+const available=()=>process.env.LUMO_AUTO_BACKUP==='true'&&archive.ready()&&storage.configured();
 async function run(req,mode,deliver){
  if(!archive.ready())throw fail('Clé de sauvegarde serveur non configurée',503);
  const row=await BackupRun.create({ownerId:req.user.id,mode,status:'RUNNING'});
@@ -30,6 +34,26 @@ exports.history=async(req,res,next)=>{
    BackupRun.findOne({where:{ownerId,status:{[Op.in]:['GENERATED','DELIVERED','STORED']},finishedAt:{[Op.ne]:null}},order:[['finishedAt','DESC'],['id','DESC']],attributes:['mode','status','finishedAt']}),
   ]);
   res.set('Cache-Control','no-store');
-  return sendResponse(res,200,{ready:archive.ready(),rows:result.rows,total:result.count,page,limit,lastSuccess},'Historique des sauvegardes');
+  const schedule=ownerCanSchedule(req.user)?scheduleFromPreferences(req.user.preferences,available()):null;
+  return sendResponse(res,200,{ready:archive.ready(),rows:result.rows,total:result.count,page,limit,lastSuccess,schedule},'Historique des sauvegardes');
  }catch(e){next(e)}
+};
+exports.updateSchedule=async(req,res,next)=>{
+ try{
+  if(!ownerCanSchedule(req.user))throw fail('Réservé au propriétaire vérifié de l’entreprise.',403);
+  const {enabled,time}=req.body||{};
+  if(typeof enabled!=='boolean'||!validTime(time)||Object.keys(req.body).length!==2)
+   throw fail('Choisissez une heure valide au format HH:mm et un état de sauvegarde.',400);
+  const serverReady=available();
+  if(enabled&&!serverReady)throw fail('Les sauvegardes automatiques ne sont pas configurées sur le serveur.',503);
+  const schedule=await sequelize.transaction(async transaction=>{
+   const owner=await User.findByPk(req.user.id,{transaction,lock:transaction.LOCK.UPDATE});
+   if(!ownerCanSchedule(owner))throw fail('Réservé au propriétaire vérifié de l’entreprise.',403);
+   owner.preferences={...owner.preferences,autoBackupEnabled:enabled,backupTime:time};
+   await owner.save({fields:['preferences'],transaction});
+   return scheduleFromPreferences(owner.preferences,serverReady);
+  });
+  res.set('Cache-Control','no-store');
+  return sendResponse(res,200,schedule,'Planification enregistrée');
+ }catch(error){next(error);}
 };

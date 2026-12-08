@@ -56,3 +56,7 @@ LUMO_VERIFY_REMOTE_ARCHIVE=true node scripts/verify-remote-archive.cjs \
 - `ONE_REMOTE_ARCHIVE_VERIFIED` : une copie est exploitable, mais la redondance a échoué ; traiter la destination en défaut. Le code de sortie est non nul.
 - `NO_REMOTE_ARCHIVE_VERIFIED` : aucune copie n’a passé le contrôle ; ne pas déclarer la reprise validée.
 - Le résultat est toujours `databaseRestored: false`. Ce contrôle **ne restaure pas PostgreSQL** et ne remplace pas le test de restauration sur une base isolée. Conserver le rapport dans le registre sécurisé de la recette.
+
+### Régler le planning dans LUMO
+
+Dans l’espace commercial, le propriétaire vérifié ouvre **Paramètres → Sauvegardes → Sauvegarde automatique**, choisit l’heure de Kinshasa et enregistre. Le réglage d’entreprise est distinct de la configuration du serveur : si le serveur ou le stockage ne sont pas configurés, l’activation est refusée, mais un planning déjà actif peut être désactivé. L’enregistrement ne contacte pas les fournisseurs et ne supprime aucune archive. Le planificateur peut rattraper le créneau du jour au prochain passage. Un réglage enregistré ne certifie pas que les destinations sont joignables. Le pilote fictif masque cette commande et refuse le point d’entrée.

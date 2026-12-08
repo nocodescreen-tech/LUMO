@@ -46,4 +46,9 @@ async function save(file,filename,ownerId,digest,settings={}){
  if(r2||copy)return {status:'PARTIAL',failure:r2?'FIREBASE_COPY_FAILED':'R2_COPY_FAILED'};
  return failed('BOTH_COPIES_FAILED');
 }
-module.exports={save,r2Options,uploadR2};
+function configured(env=process.env){
+ const mode=env.LUMO_BACKUP_STORAGE||'firebase';
+ if(!['firebase','dual'].includes(mode)||!env.FIREBASE_STORAGE_BUCKET||mode==='dual'&&!r2Options(env))return false;
+ return require('./firebaseService').storageReady();
+}
+module.exports={save,r2Options,uploadR2,configured};

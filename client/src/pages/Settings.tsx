@@ -357,8 +357,6 @@ const Settings = () => {
     return language === 'en' ? (businessType.labelEn || businessType.label) : businessType.label;
   };
 
-  const [autoBackupEnabled, setAutoBackupEnabled] = useState(user?.preferences?.autoBackupEnabled || false);
-  const [backupTime, setBackupTime] = useState(user?.preferences?.backupTime || '00:00');
   const [notificationSoundEnabled, setNotificationSoundEnabled] = useState(user?.preferences?.notificationSoundEnabled !== false);
 
   const [profileData, setProfileData] = useState({
@@ -398,8 +396,6 @@ const Settings = () => {
           ...user.entreprise
         }
       }));
-      setAutoBackupEnabled(user.preferences?.autoBackupEnabled || false);
-      setBackupTime(user.preferences?.backupTime || '00:00');
       setNotificationSoundEnabled(user.preferences?.notificationSoundEnabled !== false);
     }
   }, [user]);
@@ -483,8 +479,6 @@ const Settings = () => {
           enabledModules:user?.preferences?.enabledModules||[],
           currency,
           exchangeRate,
-          autoBackupEnabled,
-          backupTime,
           notificationSoundEnabled
         },
         ...(profileData.motDePasse ? { motDePasse: profileData.motDePasse,currentPassword } : {})

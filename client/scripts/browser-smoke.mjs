@@ -10,6 +10,7 @@ await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 let role=null, backupScenario='demo', successfulCheckout=false;const requests=[];
+let scheduleFixture={enabled:false,time:'00:00',timezone:'Africa/Kinshasa',available:true},scheduleWrites=0;
 const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
 const moduleDefaults=['pos','purchases','documents','crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
 const profileKeys=['name','address','phone','email','registration','taxId','footer'];
@@ -73,7 +74,14 @@ const server=createServer(async(req,res)=>{
    if(backupScenario==='demo')return send(403,{code:'PILOT_FEATURE_DISABLED'});
    if(backupScenario==='denied')return send(403,{message:'No access'});
    if(backupScenario==='temporary')return send(503,{message:'Temporary failure'});
-   return send(200,{data:{ready:true,rows:[],total:0,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
+   return send(200,{data:{ready:true,rows:[],total:0,schedule:scheduleFixture,lastSuccess:{mode:'DOWNLOAD',status:'GENERATED',finishedAt:'2026-12-08T06:00:00Z'}}});
+  }
+  if(endpoint==='backup/schedule'&&role==='admin'&&req.method==='PUT'){
+   if(backupScenario!=='ready')return send(403,{code:'PILOT_FEATURE_DISABLED'});
+   const chunks=[];for await(const chunk of req)chunks.push(chunk);const prefs=JSON.parse(Buffer.concat(chunks));
+   if(typeof prefs.enabled!=='boolean'||prefs.time!=='20:30'||Object.keys(prefs).length!==2)return send(400,{message:'Wrong schedule'});
+   scheduleWrites++;scheduleFixture={...scheduleFixture,...prefs};
+   return send(200,{data:scheduleFixture});
   }
   if(endpoint==='auth/sessions'&&role==='admin')return send(200,{data:{sessions:sessionFixture}});
   if(endpoint==='auth/sessions/'+'b'.repeat(64)&&req.method==='DELETE'&&role==='admin'){
@@ -477,6 +485,26 @@ try{
  if(!consistent)throw Error('Settings and related links do not share typography and descriptions');
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});
  results.push({route:'/settings#backup',width:412,checks:'five linked pages and return, desktop typography, demo/denied/temporary states and successful retry'});
+ const scheduleInput='.lumo-backup-schedule input[type=time]',scheduleToggle='.lumo-backup-schedule input[type=checkbox]';
+ await wait(()=>evaluate(`document.querySelector('${scheduleInput}')?.disabled === true`));
+ await evaluate(`document.querySelector('${scheduleToggle}').click()`);
+ await evaluate(`(()=>{const input=document.querySelector('${scheduleInput}'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'20:30');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-backup-schedule button')?.disabled===false`));
+ await evaluate(`document.querySelector('.lumo-backup-schedule').requestSubmit()`);
+ await wait(()=>scheduleWrites===1);
+ await wait(()=>evaluate(`document.querySelector('.lumo-backup-schedule [role=status]')?.textContent==='Planification enregistrée.'`));
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('${scheduleInput}')?.value==='20:30' && document.querySelector('${scheduleToggle}')?.checked`));
+ if(await evaluate(`document.documentElement.scrollWidth>innerWidth+2`))throw Error('Schedule overflows on mobile');
+ scheduleFixture={...scheduleFixture,available:false};
+ await call('Page.reload');
+ await wait(()=>evaluate(`document.querySelector('.lumo-backup-schedule-state')?.textContent.includes('pas disponible')`));
+ if(!await evaluate(`document.querySelector('${scheduleInput}').disabled && !document.querySelector('${scheduleToggle}').disabled`))throw Error('Cannot pause a schedule when storage is unavailable');
+ await evaluate(`document.querySelector('${scheduleToggle}').click()`);
+ await wait(()=>evaluate(`document.querySelector('.lumo-backup-schedule button')?.disabled===false`));
+ await evaluate(`document.querySelector('.lumo-backup-schedule').requestSubmit()`);
+ await wait(()=>scheduleWrites===2&&!scheduleFixture.enabled);
+ results.push({route:'/settings#backup',width:412,checks:'schedule opts in explicitly, saves and reloads Kinshasa time; owner can disable it when storage is unavailable',synthetic:true});
  // Optional workspaces: remove a module, enable its dependency together, block removal if required.
  await call('Page.navigate',{url:origin+'/settings#modules'});
  const moduleButton=(name)=>`document.querySelector('.lumo-module-settings [role="switch"][aria-label="${name}"]')`;

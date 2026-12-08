@@ -83,6 +83,11 @@ test('only health is public; real form route keeps API headers intact',async()=>
   const backups=await request(app).get('/api/backup/history').set('Cookie',loginCookie);
   expect(backups.status).toBe(403);
   expect(backups.body.code).toBe('PILOT_FEATURE_DISABLED');
+  for(const route of ['/api/backup/schedule','/api/v1/backup/schedule']){
+   const response=await request(app).put(route).set('Cookie',loginCookie).send({enabled:true,time:'20:00'});
+   expect(response.status).toBe(403);
+   expect(response.body.code).toBe('PILOT_FEATURE_DISABLED');
+  }
 
   expect((await request(app).get('/api/sales').set('Cookie',loginCookie+'x')).status).toBe(401);
 });

@@ -6,12 +6,11 @@ const archive=require('../utils/backupArchive');
 const storage=require('../services/backupStorage');
 const logger=require('../utils/logger');
 
-const TZ='Africa/Kinshasa';
+const {TZ,DEFAULT_TIME,validTime}=require('../utils/backupSchedule');
 const OWNER_BATCH=100;
 const localClock=new Intl.DateTimeFormat('en-GB',{
  timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
 });
-const scheduledTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
 let running=false,task;
 
 function localSlot(now){
@@ -69,8 +68,8 @@ async function executeDailyBackup({now=()=>new Date()}={}){
    if(slot.day!==day)break;
    const {clock}=slot;
    const due=owners.filter(owner=>{
-    const time=owner.preferences?.backupTime??'00:00';
-    return typeof time==='string'&&scheduledTime.test(time)&&time<=clock;
+    const time=owner.preferences?.backupTime??DEFAULT_TIME;
+    return validTime(time)&&time<=clock;
    });
    if(due.length){
     // Skip existing claims in one read per batch, not a failed INSERT every minute per owner.

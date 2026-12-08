@@ -6,6 +6,7 @@ const { logActivite } = require('./activiteController');
 const crypto = require('crypto');
 const {sequelize}=require('../config/database');
 const {fail}=require('../utils/transactionSafety');
+const {profilePreferences}=require('../utils/backupSchedule');
 const emailPattern=value=>String(value??'').replace(/[\\%_]/g,c=>'\\'+c);
 const hashMfa=value=>crypto.createHash('sha256').update(String(value)).digest('hex');
 const { sendEmail, getVerificationTemplate, getResetPasswordTemplate } = require('../utils/emailService');
@@ -460,10 +461,7 @@ const updateProfile = async (req, res, next) => {
       user.changed('entreprise', true);
     }
 
-    if (preferences) {
-      user.preferences = { ...user.preferences, ...preferences };
-      user.changed('preferences', true);
-    }
+    const preferencePatch=profilePreferences(preferences);
 
     if (req.file) {
       user.avatar = await uploadAvatarToCloudinary(req.file.buffer, req.file.mimetype);
@@ -487,13 +485,16 @@ const updateProfile = async (req, res, next) => {
       }
     }
 
-    const updatedUser=motDePasse?await sequelize.transaction(async transaction=>{
+    const updatedUser=(motDePasse||preferencePatch)?await sequelize.transaction(async transaction=>{
       const locked=await User.findByPk(user.id,{transaction,lock:transaction.LOCK.UPDATE});
-      if(!locked||locked.motDePasse!==originalHash||!(locked.activeSessions||[]).some(v=>v.sessionId===sessionId))throw fail('Session ou mot de passe modifié, reconnectez-vous',401);
+      if(!locked||locked.isSuspended||motDePasse&&(locked.motDePasse!==originalHash||!(locked.activeSessions||[]).some(v=>v.sessionId===sessionId)))throw fail('Session ou mot de passe modifié, reconnectez-vous',401);
       for(const field of user.changed()||[])locked.set(field,user.get(field));
-      locked.motDePasse=motDePasse;
-      locked.activeSessions=(locked.activeSessions||[]).filter(v=>v.sessionId===sessionId);
-      locked.twoFactorCode=null;locked.twoFactorExpire=null;locked.resetPasswordToken=null;locked.resetPasswordExpire=null;
+      if(preferencePatch)locked.preferences={...locked.preferences,...preferencePatch};
+      if(motDePasse){
+        locked.motDePasse=motDePasse;
+        locked.activeSessions=(locked.activeSessions||[]).filter(v=>v.sessionId===sessionId);
+        locked.twoFactorCode=null;locked.twoFactorExpire=null;locked.resetPasswordToken=null;locked.resetPasswordExpire=null;
+      }
       return locked.save({transaction});
     }):await user.save();
     
