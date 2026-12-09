@@ -23,7 +23,6 @@ import {
   AlertCircle,
   Clock,
   ArrowDownCircle,
-  Download,
   CreditCard,
   X,
   Filter,
@@ -35,7 +34,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import Modal from '../components/common/Modal';
 import ConfirmModal from '../components/common/ConfirmModal';
-import { exportToPDF } from '../utils/reportPDF';
+import { DirectoryExportActions } from '../components/common/DirectoryExportActions';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTranslation } from '../hooks/useTranslation';
 import { normalizeAmount, getEffectiveRate } from '../utils/currencyHelpers';
@@ -51,6 +50,8 @@ const Clients = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [loadedPageKey, setLoadedPageKey] = useState('');
+  const pageKey = JSON.stringify([currentPage,query,debt]);
   const itemsPerPage = 8;
   const user=useAuthStore(state=>state.user),currency=useAuthStore(state=>state.currency);
   const exchangeRate = getEffectiveRate();
@@ -111,6 +112,7 @@ const Clients = () => {
       }
 
       setClients(clientsList);
+      setLoadedPageKey(pageKey);
       setAllClients(clientsList);
       const meta=resData.pagination||resData.data?.pagination;pages=meta?.pages??pages;setTotal(meta?.total??clientsList.length);
       setTotalPages(Math.max(1,pages));if(currentPage>Math.max(1,pages))setCurrentPage(Math.max(1,pages));
@@ -253,10 +255,8 @@ const Clients = () => {
             }}
           />
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button onClick={() => exportToPDF(clients, user?.preferences?.language === 'en' ? 'Clients Report' : 'Rapport des Clients', user)} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }}>
-            <Download size={18} /> {t('report')}
-          </button>
+        <div className="ic-directory-toolbar">
+          <DirectoryExportActions kind="clients" contacts={currentItems} page={currentPage} language={language} busy={loading || loadError || searchTerm.trim() !== query || loadedPageKey !== pageKey}/>
           
           <button onClick={fetchClients} className="glass btn-hover" style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '1px solid var(--border)' }}>
             <RefreshCw size={18} />

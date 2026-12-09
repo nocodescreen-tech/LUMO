@@ -13,6 +13,13 @@ Date : 9 décembre 2026. Données fictives uniquement. Aucun déploiement ni cha
 
 Preuve R2 : l’objet `backups/2012028991/lumo-ad3c2789-c7fe-4c02-9f4f-5ae1912c0cd2.json` est fictif. SHA-256 : `5eebaecc890745f48fc3f5ed76e30e32e9cba4d2c5008c86d78469592f77e68d`. Le test ne restaure aucune base, ne teste pas un second dépôt sur Cloudflare et n’active aucune tâche récurrente.
 
+## Contrôles logiciels terminés sur le candidat isolé
+
+- [x] [Exécution GitHub Actions du candidat de référence](https://github.com/nocodescreen-tech/LUMO/actions/runs/48400604536) : 105 tests interface, 89 tests commerciaux PostgreSQL, 19 tests ciblés sauvegarde, typecheck et compilation. Référence `a7f017d`, pas une preuve de déploiement.
+- [x] Catalogue : le modèle XLSX vierge est réellement vide ; aucun ajout n’est présélectionné.
+- [x] Dettes : même solde comptable et même devise dans le PDF et le XLSX, sans conversion implicite.
+- [x] Clients et fournisseurs : PDF et Excel exportent uniquement les coordonnées de la page affichée. Les zéros initiaux sont conservés, les champs internes sont exclus et l’enseigne apparaît une fois. Les boutons sont inactifs tant que la page n’est pas prête ou ne contient aucun résultat. Contrôles locaux avec données fictives ; pas de déploiement.
+
 ## Recette commerciale encore ouverte
 
 - [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.

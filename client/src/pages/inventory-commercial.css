@@ -26,3 +26,7 @@
 .ic-export p{margin:0;color:var(--text-muted);line-height:1.5}
 .ic-export .ic-export-error{color:var(--danger,#b91c1c)}
 .ic-export button{justify-self:start;min-height:44px}
+
+.ic-directory-toolbar,.ic-directory-exports{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center;min-width:0}
+.ic-directory-exports small{color:var(--text-muted);font-weight:600}
+.ic-directory-exports button{min-height:44px}

@@ -4,11 +4,11 @@ import { LoadFailure } from '../design-system/LoadFailure';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Truck, Plus, Search, Phone, Mail, MapPin, Package, TrendingUp, FileText, Edit2, Trash2, X, Filter, Download, RefreshCw, Loader2, Edit, Building2
+  Truck, Plus, Search, Phone, Mail, MapPin, Package, TrendingUp, FileText, Edit2, Trash2, X, Filter, RefreshCw, Loader2, Edit, Building2
 } from 'lucide-react';
 import api from '../api/axios';
 import { toast } from 'sonner';
-import { exportToPDF } from '../utils/reportPDF';
+import { DirectoryExportActions } from '../components/common/DirectoryExportActions';
 import { useAuthStore } from '../store/useAuthStore';
 import { useTranslation } from '../hooks/useTranslation';
 import Modal from '../components/common/Modal';
@@ -209,10 +209,8 @@ const Fournisseurs = () => {
             }}
           />
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button onClick={() => exportToPDF(suppliers, user?.preferences?.language === 'en' ? 'Suppliers Report' : 'Rapport des Fournisseurs', user)} className="glass btn-hover" style={{ padding: '0 24px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', border: '1px solid var(--border)', fontWeight: '600' }}>
-            <Download size={18} /> {t('report')}
-          </button>
+        <div className="ic-directory-toolbar">
+          <DirectoryExportActions kind="suppliers" contacts={currentItems} page={currentPage} language={language} busy={loading || loadError}/>
 
           <button onClick={fetchSuppliers} className="glass btn-hover" style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '1px solid var(--border)' }}>
             <RefreshCw size={18} />
