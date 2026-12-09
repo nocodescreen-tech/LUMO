@@ -320,9 +320,9 @@ suite('Commercial PostgreSQL integration',()=>{
  expect(h.status).toBe(200);expect(h.headers['cache-control']).toBe('no-store');
  expect(h.body.data.lastSuccess).toEqual({mode:'DOWNLOAD',status:'GENERATED',finishedAt:expect.any(String)});
  const preview=await post('/backup/preview',envelope);
+ expect(preview.status).toBe(200);
  expect(preview.body.counts).toMatchObject({workspaceModulePlan:1,billingProfile:1});
  expect(JSON.stringify(payload.data.subUsers)).not.toContain('motDePasse');expect(payload.owner).not.toHaveProperty('activeSessions');
- expect((await post('/backup/preview',envelope)).status).toBe(200);
  const tampered={...envelope,tag:Buffer.alloc(16).toString('base64')};expect((await post('/backup/preview',tampered)).status).toBe(400);
  const tb=generateToken(b.id,'support-test').accessToken;expect((await request(app).post('/backup/preview').set('Authorization','Bearer '+tb).send(envelope)).status).toBe(400);
  expect((await post('/backup/import',envelope)).status).toBe(409);
@@ -333,6 +333,26 @@ suite('Commercial PostgreSQL integration',()=>{
   const {GlobalSetting}=require('../models');
   await GlobalSetting.destroy({where:{key:['workspace_modules_v1:'+a.id,'document_issuer_v1:'+a.id,'document_issuer_v1:'+b.id,'backup_fixture_platform_excluded']}});
   if(previous===undefined)delete process.env.LUMO_BACKUP_KEY_HEX;else process.env.LUMO_BACKUP_KEY_HEX=previous;}
+ });
+ test('unsupported legacy archives never expose a preview or alter stock',async()=>{
+  const { BackupRun }=require('../models');
+  const crypto=require('node:crypto');
+  const fixtures={version:'1.2',user:a.id,data:{products:[{nom:'Ancienne archive fictive',stock:9000}]}};
+  const iv=crypto.randomBytes(16);
+  const cipher=crypto.createCipheriv('aes-256-ctr',crypto.randomBytes(32),iv);
+  const oldEncrypted={encryptedData:Buffer.concat([iv,cipher.update(JSON.stringify(fixtures)),cipher.final()]).toString('base64')};
+  const count=await BackupRun.count({where:{ownerId:a.id}});
+  const stock=Number((await pa.reload()).stock);
+  for(const input of [fixtures,oldEncrypted]){
+   const reply=await post('/backup/preview',input);
+   expect(reply.status).toBe(400);
+   expect(reply.body).not.toHaveProperty('counts');
+   expect(JSON.stringify(reply.body)).not.toContain('Ancienne archive fictive');
+   expect((await post('/backup/import',input)).status).toBe(409);
+  }
+  expect(Number((await pa.reload()).stock)).toBe(stock);
+  expect(await Product.count({where:{userId:a.id,nom:'Ancienne archive fictive'}})).toBe(0);
+  expect(await BackupRun.count({where:{ownerId:a.id}})).toBe(count);
  });
  test('warehouse transfers preserve global stock and restrict legacy sales',async()=>{
  const {Warehouse,Organization,WarehouseBalance}=require('../models');
