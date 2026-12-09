@@ -1,3 +1,4 @@
+import {emptyProductImportSheet,reviewSelection} from '../utils/productImportWorkbook';
 import ProductImportReview, {type ProductImportPreview} from '../components/common/ProductImportReview';
 import PosFamilyField from '../components/common/PosFamilyField';
 import {familyName} from '../utils/posFamilies';
@@ -124,7 +125,7 @@ const Products = () => {
   const previewExcel=async (rows:unknown[],filename:string,keepSelection?:number[])=>{
     const preview=(await api.post('/products/bulk/preview',{rows})).data.data as ProductImportPreview;
     setExcelReview({preview,rows,filename});
-    setExcelSelection(preview.rows.filter(r=>r.code==='ready'&&(!keepSelection||keepSelection.includes(r.line))).map(r=>r.line));
+    setExcelSelection(reviewSelection(preview.rows,keepSelection));
     setExcelError('');
   };
   const refreshExcel=async()=>{
@@ -233,12 +234,8 @@ const Products = () => {
 
     const allCols = [...standardCols, ...businessCols];
 
-    // ── Feuille 2 : Produits (ligne d'exemple + en-têtes) ──
-    const exampleRow: any = {};
-    allCols.forEach((c) => {
-      exampleRow[c.key] = c.example;
-    });
-    const ws = XLSX.utils.json_to_sheet([exampleRow], { header: allCols.map((c) => c.key) });
+    // Les exemples restent dans Instructions et ne doivent jamais être importés.
+    const ws = emptyProductImportSheet(XLSX, allCols.map(c => c.key));
 
     // Largeurs de colonnes
     ws['!cols'] = allCols.map((c) => ({ wch: Math.max(c.key.length + 2, String(c.example).length + 4) }));
@@ -273,9 +270,9 @@ const Products = () => {
       [L('Étape', 'Step'), L('Détails', 'Details')],
       ['1', L('Remplissez la feuille « Produits » avec vos articles.', 'Fill in the "Products" sheet with your items.')],
       ['2', L('Ne modifiez pas les en-têtes de colonnes (ligne 1).', 'Do not change the column headers (row 1).')],
-      ['3', L('Le Nom et le PrixVente sont obligatoires pour chaque ligne.', 'Name and SalePrice are required for each row.')],
+      ['3', L('Nom, PrixVente et Stock sont obligatoires. Saisissez 0 pour un stock vide.', 'Nom (name), PrixVente (sale price), and Stock are required. Enter 0 for no stock.')],
       ['4', L('Devise : USD, CDF ou FC. Si vide, la devise par défaut est utilisée.', 'Currency: USD, CDF or FC. If empty, the default currency is used.')],
-      ['5', L('Vérifiez l’aperçu avant de créer les articles. Les codes-barres doivent être des cellules texte.', 'Review the preview before creating products. Enter barcodes in text cells.')],
+      ['5', L('Dans l’aperçu, cochez les articles à créer. Formatez les codes-barres en texte avant de les saisir.', 'Select the products to create in the preview. Format barcode cells as text before entering them.')],
       ['6', L('Pour les champs à choix (Oui/Non, options), utilisez les valeurs affichées dans l\'en-tête.', 'For choice fields (Yes/No, options), use the values shown in the header.')],
       ['7', L('Dates au format AAAA-MM-JJ (ex: 2026-12-31).', 'Dates as YYYY-MM-DD (e.g. 2026-12-31).')],
       ['8', L('Maximum 1000 produits par import.', 'Maximum 1000 products per import.')],
