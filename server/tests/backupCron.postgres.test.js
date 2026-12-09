@@ -2,7 +2,7 @@ const {randomBytes,randomUUID}=require('node:crypto');
 const {readFile}=require('node:fs/promises');
 const path=require('node:path');
 
-jest.mock('../services/backupStorage',()=>({save:jest.fn(),configured:jest.fn()}));
+jest.mock('../services/backupStorage',()=>({...jest.requireActual('../services/backupStorage'),save:jest.fn(),configured:jest.fn()}));
 const suite=process.env.LUMO_RUN_INTEGRATION==='1'?describe:describe.skip;
 suite('Daily backup scheduler on isolated PostgreSQL',()=>{
  jest.setTimeout(20000);
@@ -70,6 +70,69 @@ suite('Daily backup scheduler on isolated PostgreSQL',()=>{
    await expect(BackupRun.create({ownerId:due.id,mode:'SCHEDULED',scheduleKey:day})).rejects.toMatchObject({name:'SequelizeUniqueConstraintError'});
   }finally{jest.restoreAllMocks();}
  });
+ test('stores only a verified S3 readback through the real SDK and isolates tenant failures',async()=>{
+  const {createServer}=require('node:http');
+  const {save,uploadR2}=jest.requireActual('../services/backupStorage');
+  const {verifyRemoteArchive,readR2}=require('../scripts/verify-remote-archive.cjs');
+  const storage=require('../services/backupStorage');
+  const good=await addOwner('20:35'),bad=await addOwner('20:36');
+  const bucket='lumo-r2-fixtures';
+  const received=new Map(),writes=[];
+  const server=createServer(async(req,res)=>{
+   const route=req.url.split('?')[0];
+   if(!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256') || !route.startsWith('/'+bucket+'/backups/')){
+    res.writeHead(403).end();return;
+   }
+   if(req.method==='PUT'){
+    const chunks=[];
+    for await(const chunk of req)chunks.push(chunk);
+    if(req.headers['if-none-match']!=='*'||received.has(route)){
+     res.writeHead(412).end();return;
+    }
+    const body=Buffer.concat(chunks);
+    if(require('../utils/backupArchive').digest(body)!==req.headers['x-amz-meta-sha256']){
+     res.writeHead(400).end();return;
+    }
+    received.set(route,body);writes.push(route);
+    res.writeHead(200).end();return;
+   }
+   if(req.method==='GET'&&received.has(route)){
+    const body=Buffer.from(received.get(route));
+    if(route.startsWith('/'+bucket+'/backups/'+bad.id+'/'))body[0]^=1;
+    res.writeHead(200,{'Content-Length':body.length}).end(body);return;
+   }
+   res.writeHead(404).end();
+  });
+  const env={LUMO_R2_BUCKET:bucket,LUMO_R2_ENDPOINT:'https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com',
+   LUMO_R2_ACCESS_KEY_ID:'fixture-only',LUMO_R2_SECRET_ACCESS_KEY:'fixture-only',
+   LUMO_BACKUP_STORAGE:'r2',LUMO_VERIFY_REMOTE_ARCHIVE:'true'};
+  jest.replaceProperty(process,'env',{...process.env,LUMO_AUTO_BACKUP:'true',
+   LUMO_BACKUP_KEY_HEX:randomBytes(32).toString('hex'),LUMO_BACKUP_KEYS_JSON:'',LUMO_BACKUP_ACTIVE_KEY_ID:''});
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  try{
+   const endpoint='http://127.0.0.1:'+server.address().port;
+   storage.save.mockImplementation((file,name,ownerId,digest)=>save(file,name,ownerId,digest,{
+    env,uploadR2:(opts,...rest)=>uploadR2({...opts,endpoint},...rest),
+   }));
+   const {executeDailyBackup}=require('../cron/backupCron');
+   await executeDailyBackup({now});await executeDailyBackup({now});
+   const records=await BackupRun.findAll({where:{ownerId:[good.id,bad.id],scheduleKey:day},order:[['ownerId','ASC']]});
+   expect(records.map(r=>[r.ownerId,r.status,r.failure])).toEqual([
+    [good.id,'STORED',null],[bad.id,'FAILED','R2_BACKUP_UNVERIFIED'],
+   ]);
+   expect(writes).toEqual(records.map(r=>'/'+bucket+'/backups/'+r.ownerId+'/lumo-'+r.archiveId+'.json'));
+   const [verified,corrupt]=await Promise.all(records.map(r=>verifyRemoteArchive(
+    {ownerId:r.ownerId,archiveId:r.archiveId,sha256:r.digest},
+    {env,r2:(opts,...rest)=>readR2({...opts,endpoint},...rest)},
+   )));
+   expect(verified).toMatchObject({ok:true,code:'R2_ARCHIVE_VERIFIED',databaseRestored:false});
+   expect(corrupt).toMatchObject({ok:false,copy:{status:'HASH_MISMATCH'}});
+  }finally{
+   storage.save.mockReset();jest.restoreAllMocks();
+   await new Promise(resolve=>server.close(resolve));
+  }
+ });
+
  test('the owner can save and disable a schedule; routine profile updates cannot change it',async()=>{
   const express=require('express'),request=require('supertest'),token=require('../utils/generateToken');
   const storage=require('../services/backupStorage');
