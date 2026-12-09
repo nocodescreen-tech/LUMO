@@ -29,4 +29,4 @@
 
 .ic-directory-toolbar,.ic-directory-exports{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center;min-width:0}
 .ic-directory-exports small{color:var(--text-muted);font-weight:600}
-.ic-directory-exports button{min-height:44px}
+.lumo-shell .ic-directory-exports .btn-premium{min-height:44px;min-width:44px}

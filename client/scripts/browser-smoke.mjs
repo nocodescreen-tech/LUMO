@@ -10,6 +10,7 @@ const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
+const reportsOnly=process.env.LUMO_REPORTS_SMOKE_ONLY==='1';
 let role=null, backupScenario='demo', successfulCheckout=false, purchaseCurrencyScenario=false;const requests=[];
 let scheduleFixture={enabled:false,time:'00:00',timezone:'Africa/Kinshasa',available:true},scheduleWrites=0;
 const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
@@ -170,6 +171,22 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='auth/logout'){role=null;return send(200,{success:true})}
   if(endpoint==='notifications/summary')return send(200,{success:true,data:{unread:role==='admin'?3:0}});
   if(endpoint==='notifications/refresh')return send(200,{success:true,data:{created:0}});
+  if(reportsOnly&&role==='admin'){
+   const params=new URL(req.url,'http://127.0.0.1').searchParams;
+   const date='2026-12-09T23:15:30Z';
+   if(endpoint==='activites'){
+    const filtered=params.get('date')==='2026-12-10';
+    if(filtered)await new Promise(resolve=>setTimeout(resolve,450));
+    return send(200,{success:true,data:{total:1,pages:1,activities:[{id:1,type:'PRODUIT',description:filtered?'Activité filtrée':'Activité initiale',createdAt:date,source:'META-A-EXCLURE'}]}});
+   }
+   if(endpoint==='products/all/history')return send(200,{success:true,data:[
+    {id:1,type:'SORTIE',createdAt:date,product:{nom:'Article retenu'},quantite:-2,ancienStock:14,nouveauStock:12,raison:'Vente'},
+    {id:2,type:'ENTREE',createdAt:'2026-12-09T18:00:00Z',product:{nom:'Article à exclure'},quantite:2,ancienStock:2,nouveauStock:4},
+   ]});
+   const contact={id:1,nom:'Client de recette',email:'client@example.invalid',telephone:'000142',adresse:'Adresse fictive',noteInterne:'META-A-EXCLURE'};
+   if(endpoint==='clients')return send(200,{success:true,data:{data:[contact],pagination:{total:1,pages:1}}});
+   if(endpoint==='fournisseurs')return send(200,{success:true,data:[{...contact,nom:'Fournisseur de recette',telephone:'000243',categorie:'Informatique'}]});
+  }
   if(endpoint==='activites'&&role==='admin')return send(200,{success:true,data:{activities:[],total:0,pages:1,currentPage:1}});
   if(role==='admin'&&req.method==='POST'&&endpoint.startsWith('products/bulk')){
    const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -268,6 +285,72 @@ try{
  await call('Page.enable');await call('Runtime.enable');await call('Network.enable');
  await call('Network.setBlockedURLs',{urls:['https://fonts.googleapis.com/*','https://fonts.gstatic.com/*']});
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ if(reportsOnly){
+  const reportWidth=Number(process.env.LUMO_REPORTS_SMOKE_WIDTH||360);
+  if(![320,360,412,768,1440].includes(reportWidth)) throw Error('Unsupported report smoke viewport');
+  role='admin';modulePlan={...modulePlan,configured:true,enabled:[...modulePlan.enabled,'suppliers']};
+  const cases=[
+    {route:'/activities',record:'Activité initiale',expected:'Activité filtrée',excluded:'Activité initiale',table:'Activités',cell:'A6',value:'2026-12-10 00:15:30',filter:true},
+    {route:'/stock-history',record:'Article retenu',expected:'Article retenu',excluded:'Article à exclure',table:'Mouvements',cell:'D6',value:-2,filter:true},
+    {route:'/clients',record:'Client de recette',expected:'Client de recette',table:'Clients',cell:'B6',value:'000142'},
+    {route:'/fournisseurs',record:'Fournisseur de recette',expected:'Fournisseur de recette',table:'Fournisseurs',cell:'B6',value:'000243'},
+  ];
+  const group='.ic-directory-exports';
+  const bounds=()=>evaluate('({overflow:document.documentElement.scrollWidth>innerWidth+2,buttons:[...document.querySelectorAll(".ic-directory-exports button")].map(b=>{const r=b.getBoundingClientRect();return {height:r.height,left:r.left,right:r.right};}),width:innerWidth})');
+  for(const recipe of cases){
+   const {route,record,expected,excluded,table,cell,value,filter}=recipe;
+   try{
+    await call('Emulation.setDeviceMetricsOverride',{width:reportWidth,height:850,deviceScaleFactor:1,mobile:reportWidth<600});
+    await call('Page.navigate',{url:origin+route+'?recette=reports'});
+    await wait(()=>evaluate('location.pathname==='+JSON.stringify(route)+'&&document.body.innerText.includes('+JSON.stringify(record)+')&&!!document.querySelector('+JSON.stringify(group+' button:not(:disabled)')+')'));
+    if(filter){
+     const pending=await evaluate(`(()=>{const date=document.querySelector('input[type=date]');
+      const {set}=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+      set.call(date,'2026-12-10'); date.dispatchEvent(new Event('input',{bubbles:true}));date.dispatchEvent(new Event('change',{bubbles:true}));
+      return [...document.querySelectorAll('.ic-directory-exports button')].every(b=>b.disabled);
+     })()`);
+     if(route==='/activities'&&!pending)throw Error('Previous activity rows could be exported while the new request was pending');
+     await wait(()=>evaluate('document.body.innerText.includes('+JSON.stringify(expected)+')&&!document.body.innerText.includes('+JSON.stringify(excluded)+')&&!!document.querySelector('+JSON.stringify(group+' button:not(:disabled)')+')'));
+    }
+    const b=await bounds();
+    if(b.overflow||b.buttons.length!==2||b.buttons.some(x=>x.height<44||x.left<0||x.right>b.width+1))
+      throw Error('Mobile export menu clipped: '+JSON.stringify(b));
+    const output=await evaluate(`(async()=>{
+      const buttons=[...document.querySelectorAll('.ic-directory-exports button')];
+      document.querySelectorAll('iframe[title=print]').forEach(e=>e.remove());
+      buttons[0].click();
+      let print='';
+      for(let i=0;i<50&&!print;i++){
+        const frame=document.querySelector('iframe[title=print]');
+        if(frame?.contentDocument?.body?.textContent){print=frame.contentDocument.body.textContent;frame.remove();}
+        else await new Promise(r=>setTimeout(r,50));
+      }
+      let file=null,name='';
+      const create=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;
+      URL.createObjectURL=function(blob){file=blob;return create.call(URL,blob);};
+      HTMLAnchorElement.prototype.click=function(){if(this.download)name=this.download;else click.call(this);};
+      try{
+        buttons[1].click();
+        for(let i=0;i<80&&!name;i++)await new Promise(r=>setTimeout(r,50));
+        return {print,name,bytes:file?Array.from(new Uint8Array(await file.arrayBuffer())):[]};
+      } finally {URL.createObjectURL=create;HTMLAnchorElement.prototype.click=click;}
+    })()`);
+    if(!output.print.includes(expected)||output.print.split('Synthetic company').length!==2||
+       output.print.includes('META-A-EXCLURE')||(excluded&&output.print.includes(excluded))||!output.name.endsWith('.xlsx'))throw Error('Incorrect print preview or file extension');
+    const book=XLSX.read(Uint8Array.from(output.bytes),{type:'array'});
+    const sheet=book.Sheets[table],values=XLSX.utils.sheet_to_json(sheet,{header:1}).flat();
+    if(sheet[cell]?.v!==value||!values.includes(expected)||(excluded&&values.includes(excluded))||
+      values.includes('META-A-EXCLURE')||values.filter(x=>x==='Synthetic company').length!==1) throw Error('Downloaded workbook has incorrect rows or types');
+    const capture=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    await writeFile(path.join(out,'reports-'+route.slice(1)+'-'+reportWidth+'.png'),Buffer.from(capture.data,'base64'));
+    results.push({route,width:reportWidth,checks:'visible mobile controls, matching PDF preview and downloaded XLSX, safe scope',synthetic:true});
+   }catch(error){
+    throw Error(route+': '+error.message+' '+JSON.stringify(await evaluate('({path:location.pathname,text:document.body.innerText.slice(-1000)})')));
+   }
+  }
+  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
+  console.log('LUMO_REPORTS_SMOKE '+JSON.stringify(results));
+ }else{
  for(const width of [360,768,1440]){
   const height=width===1440?900:850;
   await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
@@ -1133,7 +1216,8 @@ try{
  expiryScenario=false;
  if(exceptions.length)throw Error('Uncaught browser exceptions: '+exceptions.join('; ').slice(0,1000));
  if(results.some(r=>r.horizontalOverflow))throw Error('Horizontal overflow detected; inspect screenshots');
+ }
 }finally{
- await writeFile(path.join(out,'report.json'),JSON.stringify({commit:process.env.GITHUB_SHA||null,scope:'public and synthetic authenticated role routes, mocked API, local Chromium',results,exceptions},null,2));
+ await writeFile(path.join(out,reportsOnly?'reports-smoke.json':'report.json'),JSON.stringify({commit:process.env.GITHUB_SHA||null,scope:'public and synthetic authenticated role routes, mocked API, local Chromium',results,exceptions},null,2));
  ws?.close();chrome.kill();await new Promise(r=>server.close(r));await sleep(300);await rm(profile,{recursive:true,force:true}).catch(()=>{});
 }
