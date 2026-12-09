@@ -20,6 +20,8 @@ Preuve R2 : l’objet `backups/2012028991/lumo-ad3c2789-c7fe-4c02-9f4f-5ae1912c0
 - [x] Dettes : même solde comptable et même devise dans le PDF et le XLSX, sans conversion implicite.
 - [x] Clients et fournisseurs : PDF et Excel exportent uniquement les coordonnées de la page affichée. Les zéros initiaux sont conservés, les champs internes sont exclus et l’enseigne apparaît une fois. Les boutons sont inactifs tant que la page n’est pas prête ou ne contient aucun résultat. Contrôles locaux avec données fictives ; pas de déploiement.
 
+- [x] Journaux Activités et Stock : PDF A4 et Excel relus avec des données fictives. Les heures sont affichées en heure de Kinshasa. Le journal d’activités filtre le jour, le texte et la catégorie avant de paginer ; le test PostgreSQL vérifie notamment minuit et la séparation des boutiques. 113 tests d’interface et 90 tests commerciaux PostgreSQL réussis en local ; pas de déploiement.
+
 ## Recette commerciale encore ouverte
 
 - [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.

@@ -1,4 +1,4 @@
-import { PageSkeleton } from '../design-system/PageSkeleton';
+import './inventory-commercial.css';
 import { LoadFailure } from '../design-system/LoadFailure';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
@@ -25,22 +25,24 @@ import {
     ChevronRight,
     Database,
     Loader2,
-    Download,
     X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../api/axios';
 import { useTranslation } from '../hooks';
-import { exportToPDF } from '../utils/reportPDF';
-import { useAuthStore } from '../store/useAuthStore';
+import {JournalExportActions} from '../components/common/JournalExportActions';
+import {activityJournalReport} from '../utils/journalReport';
+import {journalTimestamp} from '../utils/journalDate';
 
 const Activities = () => {
-    const { t } = useTranslation();
-    const user = useAuthStore(state => state.user);
+    const {t,language} = useTranslation();
     const [activities, setActivities] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
+    const [query, setQuery] = useState('');
+    const requestRef = React.useRef<AbortController|null>(null);
+    const [loadedKey, setLoadedKey] = useState('');
     const [filter, setFilter] = useState('ALL');
     const [dateFilter, setDateFilter] = useState('');
 
@@ -50,10 +52,18 @@ const Activities = () => {
     const [totalItems, setTotalItems] = useState(0);
     const [totalPages, setTotalPages] = useState(1);
 
+    const requestKey = JSON.stringify([currentPage,filter,query,dateFilter]);
+    const pending = loading || searchTerm.trim() !== query || (!loadError && loadedKey !== requestKey);
     const fetchActivities = async () => {
+        requestRef.current?.abort();
+        const controller = new AbortController();
+        requestRef.current = controller;
         setLoading(true);
+        setLoadError(false);
         try {
-            const response = await api.get(`/activites?page=${currentPage}&limit=${itemsPerPage}&type=${filter === 'ALL' ? '' : filter}&searchTerm=${searchTerm}&_t=${Date.now()}`);
+            const response = await api.get('/activites',{params:{page:currentPage,limit:itemsPerPage,
+                category:filter==='ALL'?undefined:filter,searchTerm:query||undefined,date:dateFilter||undefined},signal:controller.signal});
+            if(controller.signal.aborted) return;
             const resData = response.data;
             
             let activityList = [];
@@ -72,28 +82,29 @@ const Activities = () => {
             }
             
             setActivities(activityList);
+            setLoadedKey(requestKey);
+            if(currentPage>pages) setCurrentPage(pages);
             setTotalItems(total);
             setTotalPages(pages);
             setLoadError(false);
-        } catch (error) {
-            setLoadError(true); console.error('Failed to fetch activities:', error);
+        } catch {
+            if(!controller.signal.aborted) setLoadError(true);
         } finally {
-            setLoading(false);
+            if(!controller.signal.aborted) setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchActivities();
-    }, [currentPage, filter]);
+        void fetchActivities();
+        return () => requestRef.current?.abort();
+    }, [requestKey]);
 
-    // Search debounce or immediate? Let's use useEffect with a timeout for search
     useEffect(() => {
         const timer = setTimeout(() => {
-            if (currentPage !== 1) setCurrentPage(1);
-            else fetchActivities();
-        }, 500);
+            if(searchTerm.trim()!==query) {setCurrentPage(1);setQuery(searchTerm.trim());}
+        }, 350);
         return () => clearTimeout(timer);
-    }, [searchTerm, dateFilter]);
+    }, [searchTerm,query]);
 
     const getIcon = (type: string) => {
         const style = { size: 20 };
@@ -119,23 +130,7 @@ const Activities = () => {
         flexShrink: 0
     };
 
-    const filtered = activities.filter(a => {
-        const matchesSearch = (a.description.toLowerCase().includes(searchTerm.toLowerCase()) || a.module?.toLowerCase().includes(searchTerm.toLowerCase()));
-        const matchesType = filter === 'ALL' || a.type.includes(filter);
-        let matchesDate = true;
-        if (dateFilter) {
-            const actDate = new Date(a.createdAt).toISOString().split('T')[0];
-            matchesDate = actDate === dateFilter;
-        }
-        return matchesSearch && matchesType && matchesDate;
-    });
-
     const currentItems = activities;
-    // const totalPages is now handled by state
-
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [searchTerm, filter, dateFilter]);
 
     if (!loading && loadError) return <LoadFailure onRetry={fetchActivities} />;
     return (
@@ -154,23 +149,10 @@ const Activities = () => {
                     </h1>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>{t('activitiesSubtitle')}</p>
                 </div>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                    <button
-                        onClick={() => {
-                            const rows = filtered.map(a => ({
-                                [t('exportColDescription') || 'Description']: a.description,
-                                [t('exportColType') || 'Type']: a.type,
-                                [t('exportColModule') || 'Module']: a.module || t('systemLabel'),
-                                [t('exportColUser') || 'Utilisateur']: a.userNom || t('systemUserLabel'),
-                                [t('exportColDate') || 'Date']: new Date(a.createdAt).toLocaleString()
-                            }));
-                            exportToPDF(rows, t('exportColDescription') ? 'Rapport des Activités' : 'Rapport des Activités', user);
-                        }}
-                        className="btn-hover"
-                        style={{ padding: '16px 32px', borderRadius: '20px', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--text-main)', fontWeight: '800', cursor: 'pointer', background: 'var(--bg-card)', fontSize: '1rem' }}
-                    >
-                        <Download size={22} /> {t('report')}
-                    </button>
+                <div className="ic-directory-toolbar">
+                    <JournalExportActions language={language} busy={pending||loadError} count={currentItems.length}
+                      file={'LUMO-activites-page-'+currentPage}
+                      report={()=>activityJournalReport(currentItems,language,{page:currentPage,date:dateFilter,total:totalItems})}/>
                     <button
                         onClick={fetchActivities}
                         className="btn-hover primary-glow"
@@ -197,7 +179,7 @@ const Activities = () => {
                     {['ALL', 'VENTE', 'PRODUIT', 'DETTE', 'CONNEXION'].map(f => (
                         <button
                             key={f}
-                            onClick={() => setFilter(f)}
+                            onClick={() => {setCurrentPage(1);setFilter(f);}}
                             style={{
                                 padding: '10px 20px',
                                 borderRadius: '12px',
@@ -219,7 +201,7 @@ const Activities = () => {
                     <input 
                         type="date" 
                         value={dateFilter}
-                        onChange={(e) => setDateFilter(e.target.value)}
+                        onChange={(e) => {setCurrentPage(1);setDateFilter(e.target.value);}}
                         style={{
                             padding: '10px 16px',
                             borderRadius: '12px',
@@ -233,7 +215,7 @@ const Activities = () => {
                         }}
                     />
                     {dateFilter && (
-                        <button onClick={() => setDateFilter('')} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontWeight: '900', fontSize: '0.8rem', padding: '0 10px' }}>
+                        <button onClick={() => {setCurrentPage(1);setDateFilter('');}} style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontWeight: '900', fontSize: '0.8rem', padding: '0 10px' }}>
                             <X size={16} />
                         </button>
                     )}
@@ -241,11 +223,11 @@ const Activities = () => {
             </div>
 
             <div className="premium-card" style={{ padding: '28px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-card)', boxShadow: 'var(--shadow-lg)' }}>
-                {loading ? (
+                {pending ? (
                     <div style={{ textAlign: 'center', padding: '120px' }}>
                         <Loader2 size={60} className="animate-spin" style={{ margin: '0 auto', color: 'var(--primary)', opacity: 0.5 }} />
                     </div>
-                ) : filtered.length === 0 ? (
+                ) : currentItems.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '120px' }}>
                         <Database size={100} style={{ margin: '0 auto 32px', opacity: 0.1, color: 'var(--text-muted)' }} />
                         <h2 style={{ fontSize: '1.8rem', fontWeight: '800' }}>{t('noData')}</h2>
@@ -263,7 +245,7 @@ const Activities = () => {
                                     display: 'flex',
                                     gap: '28px',
                                     padding: '32px 0',
-                                    borderBottom: index === filtered.length - 1 ? 'none' : '1px solid var(--border)',
+                                    borderBottom: index === currentItems.length - 1 ? 'none' : '1px solid var(--border)',
                                     alignItems: 'center'
                                 }}
                             >
@@ -277,7 +259,7 @@ const Activities = () => {
                                             </div>
                                         </div>
                                         <span style={{ fontSize: '0.95rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800' }}>
-                                            <Clock size={16} color="#155E58" /> {new Date(a.createdAt).toLocaleString('fr-FR', { hour12: false })}
+                                            <Clock size={16} color="#155E58" /> {journalTimestamp(a.createdAt) || '—'}
                                         </span>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

@@ -28,6 +28,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.post('/sales/:id/refund',protect,checkPermission('sales.refund'),sale.refundSale);
  app.use('/purchases',require('../routes/purchaseRoutes'));
  app.use('/fournisseurs',require('../routes/fournisseurRoutes'));
+ app.use('/activites',require('../routes/activiteRoutes'));
  app.post('/cash/open',protect,checkPermission('cash.open'),cash.openSession);
  app.get('/cash/current',protect,cash.getCurrentSession);
  app.get('/cash/history',protect,cash.getSessions);
@@ -199,7 +200,26 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await read('/auth/profile',staff.auth)).body.user.workspaceModules).toEqual(financeOn.body.data.plan.enabled);
 
  });
+
+ test('activity journal applies date, literal search, category and tenant before pagination',async()=>{
+  const {Activite}=require('../models');
+  const seed=(shopId,type,description,createdAt)=>Activite.create({shopId,type,description,createdAt:new Date(createdAt)});
+  const matching=await seed(a.id,'PRODUIT','LUMO_JOURNAL% filtre','2026-12-09T23:00:00.000Z');
+  const second=await seed(a.id,'MODIF_PRODUIT','LUMO_JOURNAL% autre','2026-12-10T22:59:59.999Z');
+  await seed(a.id,'PRODUIT','LUMO_JOURNAL% la veille','2026-12-09T22:59:59.999Z');
+  await seed(a.id,'PRODUIT','LUMO_JOURNAL% lendemain','2026-12-10T23:00:00.000Z');
+  await seed(a.id,'PRODUIT','LUMOXJOURNALX faux','2026-12-10T12:00:00.000Z');
+  await seed(a.id,'VENTE','LUMO_JOURNAL% vente','2026-12-10T13:00:00.000Z');
+  await seed(b.id,'PRODUIT','LUMO_JOURNAL% autre boutique','2026-12-10T15:00:00.000Z');
+  const fetchPage=page=>request(app).get('/activites').query({category:'PRODUIT',date:'2026-12-10',searchTerm:'LUMO_JOURNAL%',limit:1,page}).set('Authorization','Bearer '+ta);
+  const first=await fetchPage(1), next=await fetchPage(2);
+  expect(first.status).toBe(200);
+  expect(first.body.data).toMatchObject({total:2,pages:2,activities:[{id:second.id}]});
+  expect(next.body.data).toMatchObject({total:2,pages:2,activities:[{id:matching.id}]});
+  expect((await request(app).get('/activites').query({date:'2026-02-31'}).set('Authorization','Bearer '+ta)).status).toBe(400);
+ });
  test('workspace trial, concurrent quota and tenant isolation',async()=>{
+
  const get=(url,token=ta)=>request(app).get(url).set('Authorization','Bearer '+token);
  const r=await get('/workspace/context');expect(r.status).toBe(200);expect(r.body.data.subscription.plan).toBe('TRIAL');
  const results=await Promise.all([post('/workspace/branches',{name:'Matadi',code:'MAT'}),post('/workspace/branches',{name:'Kinshasa',code:'KIN'})]);

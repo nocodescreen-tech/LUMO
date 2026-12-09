@@ -10,7 +10,6 @@ import {
     Search, 
     Filter, 
     RefreshCw, 
-    Download,
     Package,
     Calendar,
     ChevronRight,
@@ -20,7 +19,9 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../api/axios';
 import { useAuthStore } from '../store/useAuthStore';
-import { exportToPDF } from '../utils/reportPDF';
+import {JournalExportActions} from '../components/common/JournalExportActions';
+import {stockJournalReport} from '../utils/journalReport';
+import {journalDay,journalTimestamp} from '../utils/journalDate';
 import { toast } from 'sonner';
 import { useTranslation } from '../hooks/useTranslation';
 
@@ -82,8 +83,7 @@ const StockHistory = () => {
         const matchesType = typeFilter === 'ALL' || m.type === typeFilter;
         let matchesDate = true;
         if (dateFilter) {
-            const parsed=new Date(m.createdAt);const moveDate=Number.isFinite(parsed.getTime())?new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Kinshasa',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(parsed).filter(p=>['year','month','day'].includes(p.type)).map(p=>p.value).join('-'):'';
-            matchesDate = moveDate === dateFilter;
+            matchesDate = journalDay(m.createdAt) === dateFilter;
         }
         return matchesSearch && matchesType && matchesDate;
     });
@@ -113,25 +113,10 @@ const StockHistory = () => {
                     <h1 className="title-xl"><span className="text-gradient">{t('stockHistoryTitle')} {t('stockHistoryGradient')}</span></h1>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>{t('stockHistoryDesc')}</p>
                 </div>
-                <div style={{ display: 'flex', gap: '16px' }}>
-                    <button 
-                        onClick={() => {
-                            const rows = filtered.map(m => ({
-                                "Date": new Date(m.createdAt).toLocaleString(),
-                                "Produit": m.product?.nom || 'N/A',
-                                "Type": m.type,
-                                "Quantité": m.quantite,
-                                "Ancien Stock": m.ancienStock,
-                                "Nouveau Stock": m.nouveauStock,
-                                "Raison": m.raison
-                            }));
-                            exportToPDF(rows, t('stockHistoryTitle'), user);
-                        }}
-                        className="btn-premium"
-                        style={{ background: 'var(--bg-card)', color: 'var(--text-main)' }}
-                    >
-                        <Download size={18} /> PDF
-                    </button>
+                <div className="ic-directory-toolbar">
+                    <JournalExportActions language={language} busy={loading||loadError} count={filtered.length}
+                      file="LUMO-mouvements-stock"
+                      report={()=>stockJournalReport(filtered.map(m=>({...m,raison:translateReason(m.raison)})),language,{date:dateFilter})}/>
                     <button onClick={fetchMovements} className="btn-premium primary">
                         <RefreshCw size={18} className={loading ? 'animate-spin' : ''} /> {t('refresh')}
                     </button>
@@ -232,7 +217,7 @@ const StockHistory = () => {
                                                 <div>
                                                     <div style={{ fontWeight: 800, fontSize: '1rem' }}>{m.product?.nom || t('deletedProduct')}</div>
                                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                        <Calendar size={12} /> {new Date(m.createdAt).toLocaleString(language === 'fr' ? 'fr-FR' : 'en-US', { hour12: false })}
+                                                        <Calendar size={12} /> {journalTimestamp(m.createdAt) || '—'}
                                                     </div>
                                                 </div>
                                             </div>
