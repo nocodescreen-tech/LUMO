@@ -1,3 +1,5 @@
+import {debtReport} from '../utils/debtReport';
+import {exportStyledWorkbook} from '../utils/exportUtils';
 import {workspaceRouteEnabled} from '../design-system/workspaceModulePreferences';
 import { PageSkeleton } from '../design-system/PageSkeleton';
 import { LoadFailure } from '../design-system/LoadFailure';
@@ -69,7 +71,7 @@ interface ActionMenuState {
 // Component
 // ──────────────────────────────────────────────
 const Dettes = () => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { user, enabledModules } = useAuthStore();
   const { displayCurrency: currency, exchangeRate, convert, format } = useCurrency();
   const shopCurrency = (user as any)?.entreprise?.devise || 'USD';
@@ -265,20 +267,23 @@ const Dettes = () => {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
           <button className="btn-premium secondary" onClick={fetchClients} title={t('refresh')}>
             <RefreshCw size={16} />
           </button>
-          <button className="btn-premium secondary" onClick={() => {
-            const rows = filtered.map(c => ({
-              "Client": c.nom,
-              "Email": c.email || 'N/A',
-              "Téléphone": c.telephone || 'N/A',
-              "Dette Restante": c.detteTotale
-            }));
-            exportToPDF(rows, user?.preferences?.language === 'en' ? 'Debts Report' : 'Rapport des Dettes', user);
+          <button className="btn-premium secondary" disabled={loading||!filtered.length} onClick={() => {
+            const report=debtReport(filtered,user?.entreprise?.devise,language);
+            exportToPDF(report.pdfRows,report.title,{...user,preferences:{...user?.preferences,language}},
+              {columns:report.columns,footerNote:report.note});
           }}>
-            <Download size={16} /> {t('report')}
+            <Download size={16} /> PDF
+          </button>
+          <button className="btn-premium secondary" disabled={loading||!filtered.length} onClick={() => {
+            const report=debtReport(filtered,user?.entreprise?.devise,language);
+            void exportStyledWorkbook([report.sheet],'LUMO-dettes-'+new Date().toISOString().slice(0,10))
+              .catch(()=>toast.error(language==='en'?'Excel export unavailable.':'Export Excel indisponible.'));
+          }}>
+            <Download size={16} /> Excel
           </button>
           <button className="btn-premium primary" onClick={() => navigate('/clients')}>
             <Plus size={16} /> {t('creditClient')}
