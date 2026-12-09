@@ -134,7 +134,7 @@ const Activities = () => {
 
     if (!loading && loadError) return <LoadFailure onRetry={fetchActivities} />;
     return (
-        <motion.div
+        <motion.div className="ic-activity-page"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             style={{ display: 'flex', flexDirection: 'column', gap: '20px', paddingBottom: '32px' }}
@@ -164,8 +164,8 @@ const Activities = () => {
             </div>
 
             {/* Controls */}
-            <div className="premium-card" style={{ display: 'flex', gap: '16px', alignItems: 'center', padding: '16px', borderRadius: '24px', border: '1px solid var(--border)', background: 'var(--bg-card)' }}>
-                <div style={{ position: 'relative', flex: 1 }}>
+            <div className="premium-card ic-activity-filters" style={{ display: 'flex', gap: '16px', alignItems: 'center', padding: '16px', borderRadius: '24px', border: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+                <div className="ic-activity-search" style={{ position: 'relative', flex: 1 }}>
                     <Search size={22} style={{ position: 'absolute', left: '20px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                     <input
                         type="text"
@@ -175,7 +175,7 @@ const Activities = () => {
                         style={{ width: '100%', padding: '16px 16px 16px 60px', borderRadius: '18px', border: '1px solid var(--border)', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1rem', outline: 'none', fontWeight: '700' }}
                     />
                 </div>
-                <div className="premium-card" style={{ padding: '6px', borderRadius: '16px', border: '1px solid var(--border)', display: 'flex', gap: '6px', background: 'var(--bg-main)', overflowX: 'auto' }}>
+                <div className="premium-card ic-activity-options" style={{ padding: '6px', borderRadius: '16px', border: '1px solid var(--border)', display: 'flex', gap: '6px', background: 'var(--bg-main)', overflowX: 'auto' }}>
                     {['ALL', 'VENTE', 'PRODUIT', 'DETTE', 'CONNEXION'].map(f => (
                         <button
                             key={f}
@@ -222,7 +222,7 @@ const Activities = () => {
                 </div>
             </div>
 
-            <div className="premium-card" style={{ padding: '28px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-card)', boxShadow: 'var(--shadow-lg)' }}>
+            <div className="premium-card ic-activity-list" style={{ padding: '28px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-card)', boxShadow: 'var(--shadow-lg)' }}>
                 {pending ? (
                     <div style={{ textAlign: 'center', padding: '120px' }}>
                         <Loader2 size={60} className="animate-spin" style={{ margin: '0 auto', color: 'var(--primary)', opacity: 0.5 }} />
@@ -237,7 +237,7 @@ const Activities = () => {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
                         {currentItems.map((a, index) => (
                             <motion.div
-                                key={a.id}
+                                key={a.id} className="ic-activity-record"
                                 initial={{ opacity: 0, x: -20 }}
                                 animate={{ opacity: 1, x: 0 }}
                                 transition={{ delay: index * 0.03 }}
@@ -250,15 +250,15 @@ const Activities = () => {
                                 }}
                             >
                                 {getIcon(a.type)}
-                                <div style={{ flex: 1 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                                <div className="ic-activity-detail" style={{ flex: 1 }}>
+                                    <div className="ic-activity-row-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                            <p style={{ fontWeight: '800', fontSize: '1.2rem', margin: 0, color: 'var(--text-main)' }}>{a.description}</p>
+                                            <p className="ic-activity-description" style={{ fontWeight: '800', fontSize: '1.2rem', margin: 0, color: 'var(--text-main)' }}>{a.description}</p>
                                             <div style={{ backgroundColor: 'rgba(255,255,255,0.03)', padding: '6px 14px', borderRadius: '10px', border: '1px solid var(--border)', fontSize: '0.7rem', fontWeight: '800', color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                                                 {a.module || t('systemLabel')}
                                             </div>
                                         </div>
-                                        <span style={{ fontSize: '0.95rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800' }}>
+                                        <span className="ic-activity-date" style={{ fontSize: '0.95rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '800' }}>
                                             <Clock size={16} color="#155E58" /> {journalTimestamp(a.createdAt) || '—'}
                                         </span>
                                     </div>

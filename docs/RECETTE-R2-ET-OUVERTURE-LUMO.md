@@ -22,7 +22,7 @@ Preuve R2 : l’objet `backups/2012028991/lumo-ad3c2789-c7fe-4c02-9f4f-5ae1912c0
 
 - [x] Journaux Activités et Stock : PDF A4 et Excel relus avec des données fictives. Les heures sont affichées en heure de Kinshasa. Le journal d’activités filtre le jour, le texte et la catégorie avant de paginer ; le test PostgreSQL vérifie notamment minuit et la séparation des boutiques. 113 tests d’interface et 90 tests commerciaux PostgreSQL réussis en local ; pas de déploiement.
 
-- [x] **Exports sur écran mobile (Chromium local)** : Activités, Stock, Clients et Fournisseurs à 320, 360 et 412 px. Douze parcours sur des données fictives : boutons visibles d’au moins 44 px, aperçu d’impression et véritable classeur téléchargé relu, même sélection et une seule mention de l’enseigne. Le journal désactive les exports pendant le changement de date. Le pilote hébergé n’a pas reçu ce correctif.
+- [x] **Exports sur écran mobile (Chromium local)** : Activités, Stock, Clients et Fournisseurs à 320, 360 et 412 px. Douze parcours sur des données fictives : boutons visibles d’au moins 44 px, aperçu d’impression et véritable classeur téléchargé relu, même sélection et une seule mention de l’enseigne. Le journal désactive les exports pendant le changement de date. La recherche, la description et la date restent lisibles sans débordement dans les cartes du journal sur les trois largeurs. Le pilote hébergé n’a pas reçu ce correctif.
 
 Rejouer dans `client/`, après compilation : `LUMO_REPORTS_SMOKE_ONLY=1 LUMO_REPORTS_SMOKE_WIDTH=360 CHROME_BIN=/chemin/vers/chrome node scripts/browser-smoke.mjs`. Cette recette utilise une API simulée et ne remplace pas un essai Android ou une impression sur matériel.
 

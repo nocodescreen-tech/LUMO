@@ -312,6 +312,16 @@ try{
      if(route==='/activities'&&!pending)throw Error('Previous activity rows could be exported while the new request was pending');
      await wait(()=>evaluate('document.body.innerText.includes('+JSON.stringify(expected)+')&&!document.body.innerText.includes('+JSON.stringify(excluded)+')&&!!document.querySelector('+JSON.stringify(group+' button:not(:disabled)')+')'));
     }
+    if(route==='/activities'&&reportWidth<600){
+      const clipped=await evaluate(`(()=>{const card=document.querySelector('.ic-activity-list').getBoundingClientRect();
+        const search=document.querySelector('.ic-activity-search input').getBoundingClientRect();
+        return search.width<170||['.ic-activity-date','.ic-activity-description'].some(sel=>{
+          const el=document.querySelector(sel),b=el.getBoundingClientRect();
+          return b.right>card.right+1||b.left<card.left-1||el.scrollWidth>el.clientWidth+2;
+        });
+      })()`);
+      if(clipped)throw Error('Activity description, date or search field clipped');
+    }
     const b=await bounds();
     if(b.overflow||b.buttons.length!==2||b.buttons.some(x=>x.height<44||x.left<0||x.right>b.width+1))
       throw Error('Mobile export menu clipped: '+JSON.stringify(b));

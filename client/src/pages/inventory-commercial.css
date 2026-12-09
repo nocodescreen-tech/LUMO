@@ -30,3 +30,18 @@
 .ic-directory-toolbar,.ic-directory-exports{display:flex;flex-wrap:wrap;gap:.625rem;align-items:center;min-width:0}
 .ic-directory-exports small{color:var(--text-muted);font-weight:600}
 .lumo-shell .ic-directory-exports .btn-premium{min-height:44px;min-width:44px}
+
+.ic-activity-detail{min-width:0}
+.ic-activity-description{overflow-wrap:anywhere}
+@media(max-width:640px){
+ .ic-activity-page .ic-activity-filters{flex-direction:column;align-items:stretch!important;gap:.75rem!important}
+ .ic-activity-options{flex-wrap:wrap;overflow:visible!important}
+ .ic-activity-options button{min-height:44px;flex:0 0 auto;padding-inline:.65rem!important}
+ .ic-activity-options input[type=date]{max-width:100%;min-width:0;min-height:44px}
+ .ic-activity-page .ic-activity-list{padding:16px!important}
+ .ic-activity-page .ic-activity-record{align-items:flex-start!important;gap:.75rem!important;padding-block:16px!important}
+ .ic-activity-record>div:first-child{width:36px!important;height:36px!important;border-radius:10px!important}
+ .ic-activity-row-head,.ic-activity-row-head>div,.ic-activity-detail>div{flex-wrap:wrap;gap:.5rem!important;justify-content:flex-start!important;min-width:0}
+ .ic-activity-record .ic-activity-description{font-size:1rem!important}
+ .ic-activity-record .ic-activity-date{font-size:.8rem!important;font-variant-numeric:tabular-nums}
+}
