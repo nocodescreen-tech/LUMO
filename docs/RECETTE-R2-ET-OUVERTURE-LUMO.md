@@ -1,0 +1,24 @@
+# LUMO — Recette R2 et conditions de mise en service
+
+Date : 9 décembre 2026. Données fictives uniquement. Aucun déploiement ni changement de configuration de LUMO en production ou sur le pilote Render.
+
+| Contrôle | Preuve | Statut |
+| --- | --- | --- |
+| Bucket privé | Domaine de développement désactivé ; jeton admin exposé révoqué | Validé dans le tableau de bord Cloudflare |
+| Aller-retour manuel R2 | Archive fictive de 440 octets téléchargée depuis le bucket, SHA-256 identique et déchiffrement authentifié | Validé |
+| Planificateur LUMO | [19 tests ciblés](https://github.com/nocodescreen-tech/LUMO/commit/4744a15fb1de776ef749b520af191e2411bad753), PostgreSQL isolé et serveur S3 simulé : pas de doublon, relecture altérée refusée, entreprises séparées | Validé en recette locale |
+| Écriture puis relecture réelles par le moteur S3 | [GitHub Actions, exécution 48392754798](https://github.com/nocodescreen-tech/LUMO/actions/runs/48392754798), SHA `36364fa2c09ad02afe1c1256e98ea1dcfadb76e9`. Deux identités temporaires limitées à `lumo`. Une archive fictive créée, empreinte vérifiée, déchiffrement authentifié, un article et aucune vente. Jetons révoqués après l’essai. | Validé sur Cloudflare |
+| Restauration PostgreSQL | [Procès-verbal de reprise isolée](https://github.com/nocodescreen-tech/LUMO/blob/844420c6cd756b0a22f242d0eb6244253689893e/docs/PROCES-VERBAL-PILOTE-LUMO.md). Distinct de l’archive logique R2 de boutique. | Validé pour la base de recette décrite |
+| Sauvegarde planifiée hébergée | Héberger le service commercial sur un environnement distinct, configurer le coffre et le planning, puis observer un cycle réel et le statut dans LUMO. Le pilote gratuit ne reçoit pas de secrets R2. | Non activée |
+
+Preuve R2 : l’objet `backups/2012028991/lumo-ad3c2789-c7fe-4c02-9f4f-5ae1912c0cd2.json` est fictif. SHA-256 : `5eebaecc890745f48fc3f5ed76e30e32e9cba4d2c5008c86d78469592f77e68d`. Le test ne restaure aucune base, ne teste pas un second dépôt sur Cloudflare et n’active aucune tâche récurrente.
+
+## Recette commerciale encore ouverte
+
+- [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.
+- [ ] **Deux entreprises fictives sur le même hébergement** : isolation authentifiée et circuit complet jusqu’à la clôture. Les contrôles locaux et les parcours Render déjà exercés ne couvrent pas cette configuration complète.
+- [ ] **Configuration des fournisseurs en préproduction** : réception des codes et second facteur, fraîcheur et droits de l’assistant avec son fournisseur réel, paiement de l’abonnement en mode test. Aucun encaissement réel requis pour cette recette.
+- [ ] **Couverture complète interface et documents** : FR/EN et clair/sombre sur tous les écrans, import sur fichier fictif sans altérer l’existant, export PDF/Excel document par document, numérotation et mentions validées par le responsable.
+- [ ] **Mise en service** : même SHA pour le candidat, rapport CI et dépendances, test TLS de l’hôte retenu, vérification du cycle planifié, critères d’exploitation et retour arrière approuvé. Aucun lancement commercial déclaré à partir de la seule recette R2.
+
+Voir [la checklist commerciale détaillée](RECETTE-COMMERCIALE-LUMO.md).
