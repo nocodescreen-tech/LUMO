@@ -1,6 +1,6 @@
 # Recovery and release control
 ## Application archive V2
-The encrypted per-tenant archive is not a full database backup. Configure LUMO_BACKUP_KEY_HEX as a cryptographically random 32-byte key encoded as 64 hex characters using deployment secrets. Never commit it, print it, or use a predictable value. Preserve it in an independent secret manager: losing it prevents decryption. For new archives, an explicit keyring can be configured with LUMO_BACKUP_KEYS_JSON and LUMO_BACKUP_ACTIVE_KEY_ID. Keep the previous decryption keys (including the legacy hex key for unlabelled V2 archives) until their retention window ends and the older archives have been tested. This does not rotate the separate Firebase service credential. Automatic remote upload is opt-in via LUMO_AUTO_BACKUP=true, Cloudflare R2 storage credentials/bucket and stored owner schedule. Run status STORED requires successful R2 read-back with the expected SHA-256; it does not establish later availability or restoration. No automatic deletion of remote archives. Define retention/access policy in provider configuration. Manual logical archive caps: 5 MiB plaintext and 20,000 total rows. Legacy CTR exports are rejected; handle those offline with authorized operators and treat them as potentially unauthenticated. If the old key was unset or credentials were ever committed, investigate exposure and rotate affected secrets.
+The encrypted per-tenant archive is not a full database backup. Configure LUMO_BACKUP_KEY_HEX as a cryptographically random 32-byte key encoded as 64 hex characters using deployment secrets. Never commit it, print it, or use a predictable value. Preserve it in an independent secret manager: losing it prevents decryption. For new archives, an explicit keyring can be configured with LUMO_BACKUP_KEYS_JSON and LUMO_BACKUP_ACTIVE_KEY_ID. Keep the previous decryption keys (including the legacy hex key for unlabelled V2 archives) until their retention window ends and the older archives have been tested. Automatic remote upload is opt-in via LUMO_AUTO_BACKUP=true, Cloudflare R2 storage credentials/bucket and stored owner schedule. Run status STORED requires successful R2 read-back with the expected SHA-256; it does not establish later availability or restoration. No automatic deletion of remote archives. Define retention/access policy in provider configuration. Manual logical archive caps: 5 MiB plaintext and 20,000 total rows. Legacy CTR exports are rejected; handle those offline with authorized operators and treat them as potentially unauthenticated. If the old key was unset or credentials were ever committed, investigate exposure and rotate affected secrets.
 ## Full PostgreSQL recovery
 The commercial backend workflow creates a PostgreSQL 16 dump from its isolated synthetic test database, restores into a second disposable database, compares row counts and canonical row-content digests for all public tables, compares sequence values and their called state, and verifies key audit triggers. Restore is atomic: any restore error aborts the transaction. Only aggregate counts and names of mismatching relations are reported. The comparison script accepts only the two disposable CI database names on loopback; it is not an installer or a production recovery tool. It never uses production credentials and never uploads the dump.
 For production: use the managed PostgreSQL provider's backup/PITR or authorized pg_dump; encrypt and store independently of the application, record checksum, recovery point and migration version; test restore in an isolated restricted database with external emails/cron disabled. Validate foreign keys, journals, stock, cash, debt balances, sequence values, permissions and all migrations. Reconcile existing historical transactions; have a second authorized reviewer approve cutover. Never restore directly over the running production database. Establish measured RPO/RTO before commercial launch.
@@ -41,3 +41,23 @@ Dans l’espace commercial, le propriétaire vérifié ouvre **Paramètres → S
 ### Retrouvez la référence dans l’historique
 
 Dans **Paramètres → Sauvegardes**, le propriétaire peut ouvrir **Référence** sur une tentative planifiée dont l’identifiant et l’empreinte SHA-256 ont été enregistrés. Il peut copier la commande de vérification en lecture seule, sans clé ni contenu d’archive, puis l’exécuter depuis le poste de reprise autorisé, dans le dossier `server`. Une tentative restée en cours au moins deux heures est signalée comme **Résultat à vérifier**, sans être transformée en échec ni relancée. Ce bouton suit le même contrôle d’accès que l’historique ; il n’est pas affiché dans la supervision globale ni dans le pilote fictif.
+
+### Recette isolée, sans base ni compte de production
+
+Dans `server/`, après `npm ci --ignore-scripts --legacy-peer-deps` :
+
+- `node scripts/recette-r2.cjs --local` utilise le client S3 et le moteur de LUMO
+  contre un serveur simulé en mémoire, lié à localhost. Vérifie le chiffrement,
+  la création conditionnelle, le refus d’un écrasement et la relecture indépendante.
+- Depuis un poste de recette isolé, sans `DATABASE_URL` ni paramètres Render,
+  injecter les variables R2 dans le gestionnaire de secrets. Injecter aussi
+  `LUMO_R2_READ_ONLY_ACCESS_KEY_ID` et `LUMO_R2_READ_ONLY_SECRET_ACCESS_KEY`
+  depuis un deuxième jeton, Object Read uniquement. Ne jamais transmettre ces
+  valeurs dans une conversation ni les versionner. Puis exécuter
+  `LUMO_R2_SYNTHETIC_SMOKE=true node scripts/recette-r2.cjs --cloud`.
+  Cette commande crée un seul nouvel objet fictif dans le bucket privé `lumo`,
+  le relit et le déchiffre dans la même exécution. Elle n’efface aucun objet,
+  ne démarre aucun service et n’active pas le planificateur. La clé de chiffrement
+  jetable n’est pas conservée. Le chemin retourné identifie l’objet de recette.
+- Un succès local ne prouve ni le fonctionnement chez Cloudflare, ni une
+  restauration de base. Ne pas activer les sauvegardes régulières sur cette base.
