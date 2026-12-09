@@ -1,4 +1,5 @@
 const { pick }=require('../utils/transactionSafety');
+const { logActivite } = require('./activiteController');
 const Fournisseur = require('../models/Fournisseur');
 const { validateFournisseur } = require('../middleware/validators');
 const { getPagination, getPagingData } = require('../utils/pagination');

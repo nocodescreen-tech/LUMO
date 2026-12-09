@@ -27,6 +27,7 @@ suite('Commercial PostgreSQL integration',()=>{
  app.get('/sales/export',protect,checkPermission('sales'),sale.exportSales);
  app.post('/sales/:id/refund',protect,checkPermission('sales.refund'),sale.refundSale);
  app.use('/purchases',require('../routes/purchaseRoutes'));
+ app.use('/fournisseurs',require('../routes/fournisseurRoutes'));
  app.post('/cash/open',protect,checkPermission('cash.open'),cash.openSession);
  app.get('/cash/current',protect,cash.getCurrentSession);
  app.get('/cash/history',protect,cash.getSessions);
@@ -1850,4 +1851,23 @@ suite('Commercial PostgreSQL integration',()=>{
   const res=await request(app).get('/cash/current').set('Authorization','Bearer '+token);
   expect(res.status).toBe(401);
  });
+ test('A supplier created from Purchases returns its id and is reusable in a pending purchase',async()=>{
+  const nom='Fournisseur recette factures';
+  const result=await post('/fournisseurs',{nom,entreprise:nom,categorie:'Importé via Achat'});
+  expect(result.status).toBe(201);
+  const id=result.body.data.id;
+  expect(Number.isInteger(id)).toBe(true);
+  const {Activite,Fournisseur}=require('../models');
+  expect(await Activite.count({where:{shopId:a.id,type:'FOURNISSEUR',description:'Nouveau fournisseur: '+nom}})).toBe(1);
+  const purchase=await post('/purchases',{fournisseurId:id,numeroFacture:'000071',montantTotal:4,devise:'USD',statut:'En attente',expectedExchangeRate:2500,
+     articles:[{id:pa.id,nom:pa.nom,quantite:1,prixAchat:4}]});
+  expect(purchase.status).toBe(201);
+  expect(purchase.body.data).toMatchObject({fournisseurId:id,numeroFacture:'000071',devise:'USD',statut:'En attente'});
+  expect((await put('/fournisseurs/'+id,{nom:nom+' corrigé'})).status).toBe(200);
+  const disposable=await post('/fournisseurs',{nom:'Fournisseur jetable recette'});
+  expect(disposable.status).toBe(201);
+  expect((await request(app).delete('/fournisseurs/'+disposable.body.data.id).set('Authorization','Bearer '+ta)).status).toBe(200);
+  expect(await Fournisseur.count({where:{id:disposable.body.data.id,userId:a.id}})).toBe(0);
+ });
+
 });
