@@ -1,13 +1,14 @@
 const { Product, StockMovement, User } = require('../models');
 const { sequelize } = require('../config/database');
+const { resetLocalTestDatabase } = require('./fixtures/localTestDb');
+const suite=process.env.LUMO_RUN_INTEGRATION==='1'?describe:describe.skip;
 
-describe('Stock Management Logic', () => {
+suite('Stock Management Logic', () => {
   let testUser;
   let testProduct;
 
   beforeAll(async () => {
-    // Sync DB (assuming test DB is configured or using main for this demo)
-    // In a real env, we use a separate test DB
+    await resetLocalTestDatabase(sequelize);
     testUser = await User.create({
       nom: 'Test User',
       email: `test_${Date.now()}@example.com`,

@@ -62,9 +62,8 @@ suite('Commercial PostgreSQL integration',()=>{
  const put=(url,body)=>request(app).put(url).set('Authorization','Bearer '+ta).send(body);
  const payload=(product,qty,price,extra={})=>({items:[{id:product.id,nom:product.nom,prix:price,quantite:qty}],montantTotal:qty*price,devise:'USD',methodePaiement:'Cash',...extra});
  beforeAll(async()=>{
-  if(process.env.DB_NAME_TEST!=='lumo_commercial_test'||process.env.DB_HOST!=='127.0.0.1'||process.env.DATABASE_URL)throw new Error('Dedicated local test DB required');
-  await sequelize.sync({force:true});
-  await require('../migrations/run')();await require('../migrations/run')();
+  await require('./fixtures/localTestDb').resetLocalTestDatabase(sequelize);
+  await require('../migrations/run')();
   const user=(email)=>User.create({nom:email,email,motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'test-session'}],entreprise:{nom:'Shop',devise:'CDF'},preferences:{exchangeRate:2500}});
   a=await user('a@example.com');b=await user('b@example.com');ta=generateToken(a.id,'test-session').accessToken;
   pa=await Product.create({nom:'Own item',prix:10,prixAchat:4,devise:'USD',stock:10,userId:a.id});

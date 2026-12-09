@@ -1,6 +1,6 @@
 const {randomBytes,randomUUID}=require('node:crypto');
 const {readFile}=require('node:fs/promises');
-const path=require('node:path');
+const {resetLocalTestDatabase}=require('./fixtures/localTestDb');
 
 jest.mock('../services/backupStorage',()=>({save:jest.fn(),configured:jest.fn()}));
 const suite=process.env.LUMO_RUN_INTEGRATION==='1'?describe:describe.skip;
@@ -12,14 +12,9 @@ suite('Daily backup scheduler on isolated PostgreSQL',()=>{
  const now=()=>new Date('2026-12-08T20:05:00Z');
 
  beforeAll(async()=>{
-  if(process.env.NODE_ENV!=='test'||process.env.DB_NAME_TEST!=='lumo_commercial_test'||process.env.DB_HOST!=='127.0.0.1'||process.env.DATABASE_URL)
-   throw new Error('Dedicated local test DB required');
   ({sequelize}=require('../config/database'));
-  const [[target]]=await sequelize.query('SELECT current_database() AS name');
-  if(target.name!=='lumo_commercial_test')throw new Error('Unexpected test database');
   ({User,BackupRun}=require('../models'));
-  await sequelize.sync();
-  await sequelize.query(await readFile(path.join(__dirname,'../migrations/006-backup-runs.sql'),'utf8'));
+  await resetLocalTestDatabase(sequelize);
  });
 
  afterAll(async()=>{

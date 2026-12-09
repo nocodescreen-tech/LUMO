@@ -1,5 +1,7 @@
 # LUMO · Checklist de recette commerciale
 
+Pour la version du pilote vérifiée le 9 décembre, voir le [procès-verbal actualisé](PROCES-VERBAL-PILOTE-LUMO.md). La checklist historique ci-dessous conserve le SHA correspondant à ses preuves.
+
 Version applicative de référence : [`863c654`](https://github.com/nocodescreen-tech/LUMO/commit/863c6541d1a5145bae1e919ec96f056b09b5a1e4), active le **8 décembre 2026** sur le [pilote Render](https://lumo-pilot-demo.onrender.com). Données fictives uniquement. Cette recette ne constitue ni une validation de la production ni une autorisation d’y déployer.
 
 **Statuts** : **Test local** = critère vérifié sur PostgreSQL isolé, navigateur avec API simulée ou fichiers produits par l’application. **Pilote** = vérifié sur le service Render. **À valider** = preuve insuffisante ou contrôle réel restant. Une suite locale verte ne valide pas les fournisseurs externes, la disponibilité en production ou la conformité des documents.

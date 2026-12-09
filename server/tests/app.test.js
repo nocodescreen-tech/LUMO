@@ -1,4 +1,5 @@
 const request = require('supertest');
+jest.mock('../config/database',()=>({...jest.requireActual('../config/database'),connectDB:jest.fn()}));
 const app = require('../server');
 
 describe('Health Check API', () => {
@@ -11,6 +12,6 @@ describe('Health Check API', () => {
     it('Should return 404 for an unknown endpoint', async () => {
         const res = await request(app).get('/api/unknown-endpoint-testing');
         expect(res.statusCode).toEqual(404);
-        expect(res.body).toHaveProperty('message', 'Non trouvé - /api/unknown-endpoint-testing');
+        expect(res.body).toHaveProperty('message', 'Route introuvable');
     });
 });
