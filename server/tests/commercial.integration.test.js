@@ -122,6 +122,17 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await post('/purchases',{numeroFacture:'bad',articles:[{id:pa.id,nom:pa.nom,quantite:2,prixAchat:4}],montantTotal:1,devise:'USD',statut:'Reçu'})).status).toBe(409);
   expect((await pa.reload()).stock).toBe(before);
  });
+ test('purchase draft uses the shop rate and rejects a stale rate before posting',async()=>{
+  const list=await request(app).get('/purchases').set('Authorization','Bearer '+ta);
+  expect(list.status).toBe(200);
+  expect(list.body.data.purchaseExchangeRate).toBe(2500);
+  const before=(await pa.reload()).stock;
+  const payload={numeroFacture:'obsolete-rate-qa',articles:[{id:pa.id,nom:pa.nom,quantite:1,prixAchat:4}],montantTotal:4,devise:'USD',statut:'Reçu'};
+  expect((await post('/purchases',{...payload,expectedExchangeRate:0})).status).toBe(400);
+  expect((await post('/purchases',{...payload,expectedExchangeRate:2800})).status).toBe(409);
+  expect((await pa.reload()).stock).toBe(before);
+  expect(await Purchase.count({where:{numeroFacture:payload.numeroFacture}})).toBe(0);
+ });
  test('purchase receipt is applied once and payment updates cash',async()=>{
   const before=(await pa.reload()).stock;
   expect((await post('/purchases',{numeroFacture:'order',articles:[{id:pa.id,nom:pa.nom,quantite:2,prixAchat:4}],montantTotal:8,devise:'USD',statut:'En attente'})).status).toBe(201);

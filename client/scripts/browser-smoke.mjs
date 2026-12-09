@@ -10,7 +10,7 @@ const root=path.resolve('build'),out=path.resolve('browser-evidence');
 await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
-let role=null, backupScenario='demo', successfulCheckout=false;const requests=[];
+let role=null, backupScenario='demo', successfulCheckout=false, purchaseCurrencyScenario=false;const requests=[];
 let scheduleFixture={enabled:false,time:'00:00',timezone:'Africa/Kinshasa',available:true},scheduleWrites=0;
 const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
 const moduleDefaults=['pos','purchases','documents','crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
@@ -130,7 +130,9 @@ const server=createServer(async(req,res)=>{
    const rows=all?[item(10,'PAGE-COURANTE'),item(5,'HORS-PAGE')]:[item(10,'PAGE-COURANTE')];
    return send(200,{data:{rows,timezone:'UTC',total:2,...(all?{allRows:true}:{})}});
   }
-  if(role==='admin'&&endpoint==='purchases')return send(200,{success:true,data:{data:[{id:71,numeroFacture:'000071',devise:'USD',montantTotal:42,statut:'Reçu',approvalState:'APPROVED',createdAt:'2026-12-08T10:00:00Z',articles:[]}]}});
+  if(role==='admin'&&endpoint==='purchases')return send(200,{success:true,data:{purchaseExchangeRate:2500,data:[{id:71,numeroFacture:'000071',devise:'USD',montantTotal:42,statut:'Reçu',approvalState:'APPROVED',createdAt:'2026-12-08T10:00:00Z',articles:[]}]}});
+  if(purchaseCurrencyScenario&&role==='admin'&&endpoint==='products'&&req.method==='GET')
+   return send(200,{success:true,data:{data:[{id:82,nom:'Article QA CDF',prixAchat:4000,devise:'CDF'}]}});
   if(role==='admin'&&endpoint==='purchases/export'){
    const params=new URL(req.url,'http://127.0.0.1').searchParams;
    if(params.get('approval')!=='APPROVED'||params.get('status')!=='ALL'||params.get('search')!=='')return send(400,{message:'Missing purchase filters'});
@@ -1057,8 +1059,22 @@ try{
  familyScenario=false;
  role='admin';
  modulePlan={...modulePlan,enabled:[...new Set([...modulePlan.enabled,'purchases'])]};
+ purchaseCurrencyScenario=true;
  await call('Page.navigate',{url:origin+'/purchases'});
  await wait(()=>evaluate(`!!document.querySelector('[data-purchases-export]')&&document.body.innerText.includes('000071')`));
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Enregistrer un Achat').click()`);
+ await wait(()=>evaluate(`!!document.querySelector('input[placeholder="Rechercher un produit..."]')`));
+ await evaluate(`(()=>{const el=document.querySelector('input[placeholder="Rechercher un produit..."]');el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Article QA');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.body.innerText.includes('Article QA CDF')`));
+ await evaluate(`[...document.querySelectorAll('span')].find(e=>e.textContent==='Article QA CDF').click()`);
+ await wait(()=>evaluate(`document.querySelector('input[aria-label^="Prix unitaire Article QA"]')?.value==='1.6'`));
+ await evaluate(`(()=>{const el=[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.includes('Franc Congolais')));el.value='CDF';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait(()=>evaluate(`document.querySelector('input[aria-label="Prix unitaire Article QA CDF (CDF)"]')?.value==='4000'`));
+ const purchaseCurrencyDraft=await evaluate(`document.body.innerText.replace(/\\s/g,' ')`);
+ if(!/1,6 USD|1.60 USD|1.6 USD/.test(purchaseCurrencyDraft))throw Error('Purchase converted total is not 1.60 USD');
+ await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Annuler').click()`);
+ purchaseCurrencyScenario=false;
+ results.push({route:'/purchases',width:412,checks:'invoice currency change converts catalog cost in both directions using shop rate',synthetic:true});
  await evaluate(`(()=>{const el=document.querySelector('.ic-purchases .ic-filters select');el.value='APPROVED';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  const openPurchasesExport=async()=>{
   await evaluate(`document.querySelector('[data-purchases-export]').click()`);

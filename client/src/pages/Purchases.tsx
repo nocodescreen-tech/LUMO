@@ -22,8 +22,8 @@ import {
   Trash2
 } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
-import { normalizeAmount } from '../utils/currencyHelpers';
-import { getDisplayAmount } from '../utils/currencyHelpers';
+import { formatCurrencyAmount } from '../utils/currencyHelpers';
+import { invoiceCurrency, purchaseAmount, validPurchaseRate, type InvoiceCurrency } from '../utils/purchaseCurrency';
 import api from '../api/axios';
 import { postFinancial } from '../api/financialOperation';
 import {useWarehouseOptions} from '../hooks/useWarehouseOptions';
@@ -38,7 +38,7 @@ const Purchases = () => {
     const { t,language } = useTranslation();
     const fr=language!=='en';
     const L=(f:string,e:string)=>fr?f:e;
-    const { currency, user } = useAuthStore();
+    const { user } = useAuthStore();
     const [warehouseId,setWarehouseId]=useState('');
     const warehouseOptions=useWarehouseOptions(user?.role==='admin',user?.id);
     const [purchases, setPurchases] = useState<any[]>([]);
@@ -85,9 +85,22 @@ const Purchases = () => {
         description: '',
         montantTotal: '',
         statut: 'En attente',
-        devise: 'USD'
+        devise: 'USD' as InvoiceCurrency
     });
-    const [exchangeRate, setExchangeRate] = useState<number>(2800); // 1 USD = 2800 CDF
+    const [exchangeRate, setExchangeRate] = useState<number | null>(null);
+    const lineCost = (item: any) => purchaseAmount(item.manualPrice?.value ?? item.prixAchat, item.manualPrice?.currency ?? item.sourceDevise, formData.devise, exchangeRate);
+    const totalAmount = items.reduce((total, item) => total + item.quantite * (lineCost(item) ?? 0), 0);
+    const totalBase = Number(totalAmount.toFixed(formData.devise === 'USD' ? 2 : 0));
+    const invalidLines = items.some(item => lineCost(item) === null);
+    const showMoney = (amount: number, currency: InvoiceCurrency) => formatCurrencyAmount(amount, currency, fr ? 'fr-CD' : 'en-US');
+    const purchaseDisplay = (row: any) => {
+        const original = invoiceCurrency(row.devise);
+        if (!original) return { main: '—', sub: null };
+        const other = original === 'CDF' ? 'USD' : 'CDF';
+        const native = purchaseAmount(row.montantTotal, original, original, null);
+        const converted = purchaseAmount(row.montantTotal, original, other, validPurchaseRate(row.tauxChange));
+        return {main: native === null ? '—' : showMoney(native, original), sub: converted === null ? null : showMoney(converted, other)};
+    };
     const [showFournisseurSuggestions, setShowFournisseurSuggestions] = useState(false);
 
 
@@ -124,6 +137,7 @@ const Purchases = () => {
             };
 
             setPurchases(processData(purRes));
+            setExchangeRate(validPurchaseRate(purRes.data?.data?.purchaseExchangeRate));
             setFournisseurs(processData(fourRes));
             setAllProducts(processData(prodRes));
             setLoadError(false);
@@ -144,6 +158,10 @@ const Purchases = () => {
             return;
         }
         
+        if (exchangeRate === null || invalidLines || !formData.montantTotal || Number(formData.montantTotal) !== totalBase) {
+            toast.error(L('Vérifiez le taux et le total des lignes avant l’enregistrement.', 'Check the exchange rate and line total before saving.'));
+            return;
+        }
         setSubmitting(true);
         try {
             let finalFournisseurId = formData.fournisseurId;
@@ -171,11 +189,12 @@ const Purchases = () => {
                 warehouseId:warehouseId?Number(warehouseId):null,
                 fournisseurId: finalFournisseurId ? Number(finalFournisseurId) : null,
                 montantTotal: Number(formData.montantTotal),
+                expectedExchangeRate: exchangeRate,
                 articles: items.map(item => ({
                     id: item.id,
                     nom: item.nom,
                     quantite: item.quantite,
-                    prixAchat: item.prixAchat
+                    prixAchat: lineCost(item)
                 }))
             },'purchase.create');
             toast.success(owner?t('purchaseRecorded'):'Demande transmise pour approbation');
@@ -390,11 +409,11 @@ const Purchases = () => {
                                         </td>
                                         <td style={{ padding: '16px', textAlign: 'right' }}>
                                             {(() => {
-                                                const result = getDisplayAmount(purchase.montantTotal || 0, purchase.devise || 'USD', currency, exchangeRate);
+                                                const result = purchaseDisplay(purchase);
                                                 return (
                                                     <>
                                                         <div style={{ fontWeight: 900, color: 'var(--text-main)', fontSize: '0.95rem' }}>{result.main}</div>
-                                                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>≙ {result.sub}</div>
+                                                        {result.sub && <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', fontWeight: 600 }}>≙ {result.sub}</div>}
                                                     </>
                                                 );
                                             })()}
@@ -558,7 +577,7 @@ const Purchases = () => {
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', alignItems: 'end' }}>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('invoiceCurrencyLabel')}</label>
-                                            <select value={formData.devise} onChange={e => setFormData({ ...formData, devise: e.target.value })} style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(21,94,88,0.3)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontWeight: 700, appearance: 'none' }}>
+                                            <select value={formData.devise} aria-label={t('invoiceCurrencyLabel')} onChange={e => setFormData({ ...formData, devise: e.target.value as InvoiceCurrency, montantTotal: '' })} style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(21,94,88,0.3)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontWeight: 700, appearance: 'none' }}>
                                                 <option value="USD">🇺🇸 USD — Dollar</option>
                                                 <option value="CDF">🇨🇩 CDF — Franc Congolais</option>
                                             </select>
@@ -567,8 +586,7 @@ const Purchases = () => {
                                             <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('exchangeRateShortLabel')}</label>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                 <input
-                                                    type="number" min={1} value={exchangeRate}
-                                                    onChange={e => setExchangeRate(Number(e.target.value) || 1)}
+                                                    type="text" readOnly aria-label={L("Taux de l’entreprise", "Shop exchange rate")} value={exchangeRate ?? L("Non configuré", "Not configured")}
                                                     style={{ flex: 1, padding: '10px 12px', borderRadius: '10px', border: '1px solid rgba(21,94,88,0.3)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontWeight: 700 }}
                                                 />
                                                 <span style={{ fontWeight: 800, color: 'var(--primary)', whiteSpace: 'nowrap' }}>CDF</span>
@@ -595,21 +613,17 @@ const Purchases = () => {
                                         <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '12px', marginTop: '4px', maxHeight: '180px', overflowY: 'auto', zIndex: 21, boxShadow: '0 8px 24px rgba(0,0,0,0.2)' }}>
                                             {allProducts.filter(p => p.nom.toLowerCase().includes(productSearch.toLowerCase())).map(p => {
                                                 // Show price converted to selected invoice currency
-                                                const displayPrice = formData.devise === 'USD'
-                                                    ? (p.prixAchat || 0)
-                                                    : normalizeAmount(p.prixAchat || 0, p.devise || currency, currency, exchangeRate);
+                                                const sourceDevise = invoiceCurrency(p.devise);
+                                                const displayPrice = purchaseAmount(p.prixAchat, sourceDevise, formData.devise, exchangeRate);
                                                 return (
                                                     <div key={p.id}
                                                         onClick={() => {
                                                             const existing = items.find((i: any) => i.id === p.id);
-                                                            // Store price in invoice currency
-                                                            const convertedPrice = formData.devise === 'USD'
-                                                                ? (p.prixAchat || 0)
-                                                                : normalizeAmount(p.prixAchat || 0, p.devise || currency, currency, exchangeRate);
+                                                            if (displayPrice === null) return;
                                                             if (existing) {
                                                                 setItems(items.map((i: any) => i.id === p.id ? { ...i, quantite: i.quantite + 1 } : i));
                                                             } else {
-                                                                setItems([...items, { id: p.id, nom: p.nom, quantite: 1, prixAchat: convertedPrice }]);
+                                                                setItems([...items, { id: p.id, nom: p.nom, quantite: 1, prixAchat: p.prixAchat, sourceDevise }]);
                                                             }
                                                             setProductSearch('');
                                                             setShowProductSuggestions(false);
@@ -619,7 +633,7 @@ const Purchases = () => {
                                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                                     >
                                                         <span>{p.nom}</span>
-                                                        <span style={{ color: 'var(--primary)', fontWeight: 800 }}>{displayPrice.toLocaleString()} {formData.devise}</span>
+                                                        <span style={{ color: 'var(--primary)', fontWeight: 800 }}>{displayPrice === null ? '—' : showMoney(displayPrice, formData.devise)}</span>
                                                     </div>
                                                 );
                                             })}
@@ -645,28 +659,34 @@ const Purchases = () => {
                                                     style={{ padding: '6px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-main)', textAlign: 'center', fontWeight: 700, width: '100%' }}
                                                 />
                                                 <div style={{ textAlign: 'right', fontWeight: 800, fontSize: '0.9rem' }}>
-                                                    {(item.quantite * item.prixAchat).toLocaleString()}
-                                                    <span style={{ fontSize: '0.7rem', opacity: 0.6, marginLeft: '3px' }}>{formData.devise}</span>
+                                                    <input type="number" min={0} step={formData.devise === 'USD' ? '0.01' : '1'}
+                                                        aria-label={L("Prix unitaire ", "Unit cost ") + item.nom + " (" + formData.devise + ")"}
+                                                        value={item.manualPrice?.currency === formData.devise ? item.manualPrice.value : lineCost(item) ?? ''}
+                                                        onChange={e => {
+                                                            const value = e.target.value;
+                                                            setItems(items.map((line, i) => i === idx ? {...line, manualPrice: {value, currency: formData.devise}} : line));
+                                                            setFormData({...formData, montantTotal: ''});
+                                                        }}
+                                                        style={{width: '100%', marginBottom: '4px', padding: '5px', border: '1px solid var(--border)', borderRadius: '6px', background: 'var(--bg-card)'}}
+                                                    />
+                                                    {lineCost(item) === null ? '—' : showMoney(item.quantite * (lineCost(item) ?? 0), formData.devise)}
                                                 </div>
                                                 <button type="button" onClick={() => setItems(items.filter((_: any, i: number) => i !== idx))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', display: 'flex', justifyContent: 'center' }}><X size={15} /></button>
                                             </div>
                                         ))}
                                         {/* Totals row */}
                                         {(() => {
-                                            const totalBase = items.reduce((acc: number, i: any) => acc + (i.quantite * i.prixAchat), 0);
                                             const otherDevise = formData.devise === 'USD' ? 'CDF' : 'USD';
-                                            const totalConverted = formData.devise === 'USD'
-                                                ? normalizeAmount(totalBase, 'USD', otherDevise, exchangeRate)
-                                                : totalBase;
+                                            const totalConverted = invalidLines ? null : purchaseAmount(totalBase, formData.devise, otherDevise, exchangeRate);
                                             return (
                                                 <div style={{ padding: '12px 14px', background: 'var(--primary-glow)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, color: 'var(--primary)', fontSize: '1rem' }}>
                                                         <span>{t('totalAutoLabel')}</span>
-                                                        <span>{totalBase.toLocaleString()} {formData.devise}</span>
+                                                        <span>{invalidLines ? '—' : showMoney(totalBase, formData.devise)}</span>
                                                     </div>
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: 'var(--text-muted)', fontSize: '0.8rem' }}>
                                                         <span>{t('approxEquivalentLabel')} {otherDevise} :</span>
-                                                        <span>{totalConverted.toLocaleString()} {otherDevise}</span>
+                                                        <span>{totalConverted === null ? '—' : showMoney(totalConverted, otherDevise)}</span>
                                                     </div>
                                                 </div>
                                             );
@@ -678,14 +698,14 @@ const Purchases = () => {
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                     <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('finalAmountLabel')} ({formData.devise})</label>
                                     <input
-                                        required type="number" value={formData.montantTotal}
+                                        required type="number" min={0} step={formData.devise === 'USD' ? '0.01' : '1'} value={formData.montantTotal}
                                         onChange={e => setFormData({ ...formData, montantTotal: e.target.value })}
                                         placeholder={t('totalAmountPlaceholder')}
                                         style={{ width: '100%', padding: '14px', borderRadius: '12px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontSize: '1.2rem', fontWeight: 800, boxSizing: 'border-box' }}
                                     />
                                     {items.length > 0 && (
                                         <button type="button"
-                                            onClick={() => setFormData({ ...formData, montantTotal: items.reduce((acc: number, i: any) => acc + (i.quantite * i.prixAchat), 0).toString() })}
+                                            disabled={invalidLines} onClick={() => setFormData({ ...formData, montantTotal: String(totalBase) })}
                                             style={{ background: 'none', border: 'none', color: 'var(--primary)', fontSize: '0.82rem', fontWeight: 800, cursor: 'pointer', textAlign: 'left', padding: 0 }}
                                         >{t('useCalculatedTotalBtn')}</button>
                                     )}
@@ -812,15 +832,12 @@ const Purchases = () => {
                                 <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-muted)' }}>{t('totalAmount')}</div>
                                 <div style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--primary)' }}>
                                     {(() => {
-                                        const result = getDisplayAmount(selectedPurchase.montantTotal || 0, selectedPurchase.devise || 'USD', currency, exchangeRate);
+                                        const result = purchaseDisplay(selectedPurchase);
                                         return <>{result.main}</>;
                                     })()}
                                 </div>
                                 <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                    ≙ {(() => {
-                                        const result = getDisplayAmount(selectedPurchase.montantTotal || 0, selectedPurchase.devise || 'USD', currency, exchangeRate);
-                                        return <>{result.sub}</>;
-                                    })()}
+                                    {purchaseDisplay(selectedPurchase).sub && '≙ ' + purchaseDisplay(selectedPurchase).sub}
                                 </div>
                             </div>
 

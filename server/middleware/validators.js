@@ -131,7 +131,8 @@ const validatePurchase = (data) => {
         montantTotal: Joi.number().min(0).required(),
         articles: Joi.array().items(Joi.object({id:Joi.number().integer().positive().allow(null).optional(),nom:Joi.string().optional(),quantite:Joi.number().integer().positive().required(),prixAchat:Joi.number().min(0).required(),prix:Joi.number().min(0).optional()}).unknown(true)).min(1).max(1000).required(),
         fournisseurId: Joi.number().allow(null, '').optional(),
-        devise: Joi.string().valid('USD', 'CDF').optional()
+        devise: Joi.string().valid('USD', 'CDF').optional(),
+        expectedExchangeRate: Joi.number().positive().optional()
     }).unknown(true);
     return schema.validate(data);
 };

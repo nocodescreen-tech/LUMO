@@ -32,7 +32,10 @@ exports.getPurchases = async (req, res, next) => {
       offset
     });
 
-    const response = getPagingData(data, page, l);
+    const owner = await User.findByPk(userId, {attributes:['preferences','entreprise']});
+    const configured = Number(owner?.preferences?.exchangeRate ?? owner?.entreprise?.exchangeRate);
+    const response = {...getPagingData(data, page, l),
+      purchaseExchangeRate: Number.isFinite(configured) && configured > 0 ? configured : null};
     const { sendResponse } = require('../utils/response');
     sendResponse(res, 200, response, 'Achats récupérés');
   } catch (error) {
@@ -89,6 +92,8 @@ exports.createPurchase = async (req,res,next)=>{
    if(req.body.warehouseId!=null&&req.user.role!=='admin')throw fail('Sélection d’entrepôt réservée au propriétaire',403);
    const wh=await inventory.warehouse(userId,req.body.warehouseId,transaction);
    const devise=currency(req.body.devise||owner.entreprise?.devise),shopCurrency=currency(owner.entreprise?.devise),rate=rateFor(owner);
+   if(req.body.expectedExchangeRate!=null&&Number(req.body.expectedExchangeRate)!==rate)
+     throw fail('Le taux de change a changé. Actualisez le formulaire d’achat.',409);
    const fournisseurId=req.body.fournisseurId||null;
    if(fournisseurId&&!await Fournisseur.findOne({where:{id:fournisseurId,userId},transaction}))throw fail('Fournisseur introuvable',404);
    const ids=[...new Set(req.body.articles.filter(a=>a.id).map(a=>Number(a.id)))];
