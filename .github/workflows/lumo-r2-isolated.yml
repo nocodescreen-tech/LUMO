@@ -1,0 +1,38 @@
+name: LUMO isolated R2 verification
+on:
+  push:
+    branches: [qa/lumo-recette-r2-isolee]
+    paths: ['.github/workflows/lumo-r2-isolated.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lumo-r2-isolated-verification
+  cancel-in-progress: false
+jobs:
+  r2-smoke:
+    if: github.repository == 'nocodescreen-tech/LUMO' && github.ref == 'refs/heads/qa/lumo-recette-r2-isolee'
+    environment: lumo-r2-recette
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node scripts/recette-r2.cjs --local
+      - name: Verify an encrypted synthetic archive in the private R2 bucket
+        run: node scripts/recette-r2.cjs --cloud
+        env:
+          LUMO_R2_SYNTHETIC_SMOKE: 'true'
+          LUMO_R2_BUCKET: lumo
+          LUMO_R2_ENDPOINT: https://45236f033fd53248083f96072cb89c8a.r2.cloudflarestorage.com
+          LUMO_R2_ACCESS_KEY_ID: ${{ secrets.LUMO_R2_ACCESS_KEY_ID }}
+          LUMO_R2_SECRET_ACCESS_KEY: ${{ secrets.LUMO_R2_SECRET_ACCESS_KEY }}
+          LUMO_R2_READ_ONLY_ACCESS_KEY_ID: ${{ secrets.LUMO_R2_READ_ONLY_ACCESS_KEY_ID }}
+          LUMO_R2_READ_ONLY_SECRET_ACCESS_KEY: ${{ secrets.LUMO_R2_READ_ONLY_SECRET_ACCESS_KEY }}
