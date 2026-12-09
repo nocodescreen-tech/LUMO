@@ -1,5 +1,4 @@
-// Read-only disaster-recovery drill: read the exact recorded object from both real providers.
-const {randomUUID}=require('node:crypto');
+// Read-only disaster-recovery drill: read the exact recorded object from Cloudflare R2.
 const {addAbortSignal}=require('node:stream');
 const {parseArgs}=require('node:util');
 const {r2Options}=require('../services/backupStorage');
@@ -8,7 +7,7 @@ const {verifyArchiveBytes,LIMIT}=require('./verify-archive-copies.cjs');
 
 const TIMEOUT_MS=30000;
 const archiveIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const result=(code,extra={})=>({ok:code==='BOTH_REMOTE_ARCHIVES_VERIFIED',code,...extra,databaseRestored:false});
+const result=(code,extra={})=>({ok:code==='R2_ARCHIVE_VERIFIED',code,...extra,databaseRestored:false});
 const invalidStream=()=>Object.assign(new Error('Invalid archive object size'),{code:'ARCHIVE_SIZE_INVALID'});
 
 async function readBounded(body,signal,length){
@@ -42,17 +41,7 @@ async function readR2(options,key,signal){
  }finally{client.destroy();}
 }
 
-async function readFirebase(options,key,signal){
- const {applicationDefault,deleteApp,initializeApp}=require('firebase-admin/app');
- const {getStorage}=require('firebase-admin/storage');
- const app=initializeApp({credential:applicationDefault(),storageBucket:options.bucket},'lumo-recovery-'+randomUUID());
- try{
-  const body=getStorage(app).bucket().file(key).createReadStream({validation:'crc32c',decompress:false});
-  return await readBounded(body,signal);
- }finally{await deleteApp(app);}
-}
-
-async function verifyRemoteArchive(args,{env=process.env,r2=readR2,firebase=readFirebase}={}){
+async function verifyRemoteArchive(args,{env=process.env,r2=readR2}={}){
  const {ownerId,archiveId,sha256}=args;
  if(!Number.isSafeInteger(ownerId)||ownerId<1||!archiveIdPattern.test(archiveId||'')||typeof sha256!=='string'||!/^[0-9a-f]{64}$/i.test(sha256))
   return result('INVALID_ARGUMENTS');
@@ -60,26 +49,20 @@ async function verifyRemoteArchive(args,{env=process.env,r2=readR2,firebase=read
  if(env.LUMO_VERIFY_REMOTE_ARCHIVE!=='true'||env.RENDER==='true'||env.LUMO_PILOT_MODE||env.LUMO_PILOT_GATE_PASSWORD)
   return result('REMOTE_VERIFICATION_DISABLED');
  const r2Config=r2Options(env);
- const bucket=env.FIREBASE_STORAGE_BUCKET;
- if(!r2Config||!env.GOOGLE_APPLICATION_CREDENTIALS||!bucket||!/^[a-z0-9][a-z0-9.-]{1,221}[a-z0-9]$/.test(bucket)||bucket.includes('..'))
-  return result('REMOTE_CONFIG_MISSING');
+ if(!r2Config)return result('REMOTE_CONFIG_MISSING');
  if(!archive.ready())return result('ARCHIVE_KEY_UNAVAILABLE');
  const expected=Buffer.from(sha256,'hex'),key='backups/'+ownerId+'/lumo-'+archiveId+'.json';
- const inspect=async(read,config)=>{
-  const signal=AbortSignal.timeout(TIMEOUT_MS);
-  try{
-   const bytes=await read(config,key,signal);
-   signal.throwIfAborted();
-   return verifyArchiveBytes(bytes,ownerId,expected,archiveId);
-  }catch(error){
-   return {result:{status:signal.aborted?'READ_TIMEOUT':error?.code==='ARCHIVE_SIZE_INVALID'?'ARCHIVE_SIZE_INVALID':'OBJECT_READ_FAILED'}};
-  }
- };
- const [r2Copy,firebaseCopy]=await Promise.all([inspect(r2,r2Config),inspect(firebase,{bucket})]);
- const copies={r2:r2Copy.result,firebase:firebaseCopy.result};
- const verifiedDestinations=Object.keys(copies).filter(provider=>copies[provider].status==='VERIFIED');
- const code=verifiedDestinations.length===2?'BOTH_REMOTE_ARCHIVES_VERIFIED':verifiedDestinations.length===1?'ONE_REMOTE_ARCHIVE_VERIFIED':'NO_REMOTE_ARCHIVE_VERIFIED';
- return result(code,{archiveId,copies,verifiedDestinations,...(verifiedDestinations.length===2?r2Copy.summary:{})});
+ const signal=AbortSignal.timeout(TIMEOUT_MS);
+ let checked;
+ try {
+  const bytes=await r2(r2Config,key,signal);
+  signal.throwIfAborted();
+  checked=verifyArchiveBytes(bytes,ownerId,expected,archiveId);
+ }catch(error){
+  checked={result:{status:signal.aborted?'READ_TIMEOUT':error?.code==='ARCHIVE_SIZE_INVALID'?'ARCHIVE_SIZE_INVALID':'OBJECT_READ_FAILED'}};
+ }
+ const ok=checked.result.status==='VERIFIED';
+ return result(ok?'R2_ARCHIVE_VERIFIED':'R2_ARCHIVE_NOT_VERIFIED',{archiveId,provider:'r2',copy:checked.result,...(ok?checked.summary:{})});
 }
 
 async function main(){
@@ -95,4 +78,4 @@ async function main(){
  process.exitCode=report.ok?0:2;
 }
 if(require.main===module)void main().catch(()=>{console.log(JSON.stringify(result('VERIFICATION_FAILED')));process.exitCode=2;});
-module.exports={verifyRemoteArchive,readR2,readFirebase,readBounded};
+module.exports={verifyRemoteArchive,readR2,readBounded};

@@ -10,7 +10,7 @@ Ce candidat regroupe les correctifs de livraison/sécurité et de TLS de la PR #
 - [ ] Consigner le résultat du contrôle de sécurité par catégorie : code du candidat, ancien code de la branche principale, secrets historiques. Aucun signal ne doit être ignoré pour obtenir un feu vert ; un ancien secret révoqué peut rester détecté dans Git.
 - [ ] Vérifier en lecture seule l'hébergement actuel et sa branche de déploiement. Identifier le frontend, l'API et la base de préproduction isolée avant toute fusion.
 - [ ] Depuis le backend de préproduction, exécuter la [recette TLS](../server/migrations/README.md#rehearse-the-hosted-tls-connection). Sur une base vide et dédiée seulement, exécuter le contrôle bootstrap en lecture seule. Ne pas enregistrer la chaîne de connexion ou les clés dans les preuves.
-- [ ] Confirmer le traitement de l'ancienne clé Firebase dans IAM. Restaurer une sauvegarde chiffrée dans une base isolée et contrôler les stocks, ventes, créances et écritures.
+- [ ] Vérifier la copie chiffrée R2 en préproduction séparée. Tester la restauration complète PostgreSQL en base isolée et contrôler stocks, ventes, créances et écritures.
 - [ ] Exécuter la [recette de caisse Android](POS-REHEARSAL.md) sur deux entreprises fictives : accès et droits séparés, vente unique après coupure, une seule sortie de stock et clôture cohérente après règlement USD/CDF.
 - [ ] Archiver les éléments de preuve : SHA, résultats et liens CI, appareils, date, décision de mise en ligne et plan de retour arrière.
 

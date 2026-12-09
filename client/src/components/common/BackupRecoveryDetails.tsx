@@ -26,7 +26,7 @@ export default function BackupRecoveryDetails({reference,fr,onClose}:{reference:
     <div><dt>{fr?'Identifiant de l’archive':'Archive ID'}</dt><dd><code>{reference.archiveId}</code></dd></div>
     <div><dt>{fr?'Empreinte enregistrée (SHA-256)':'Recorded fingerprint (SHA-256)'}</dt><dd><code>{reference.sha256}</code></dd></div>
    </dl>
-   <p>{fr?'Cette référence ne prouve pas que les copies sont disponibles. La commande les vérifie sans restaurer de données.':'This reference does not prove the copies are available. The command checks them without restoring any data.'}</p>
+   <p>{fr?'Cette référence ne prouve pas que l’archive est disponible. La commande vérifie sa copie R2 sans restaurer de données.':'This reference does not prove the archive is available. The command verifies its R2 copy without restoring any data.'}</p>
    <label>{fr?'Commande de vérification en lecture seule':'Read-only verification command'}
     <textarea ref={field} readOnly rows={4} value={command}/>
    </label>

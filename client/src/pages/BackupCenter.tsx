@@ -11,7 +11,7 @@ import {LoadFailure} from '../design-system/LoadFailure';
 import {toast} from 'sonner';
 import './superadmin.css';
 const labels:Record<string,string>={GENERATED:'Générée',DELIVERED:'Transmise au service email',STORED:'Stockée à distance',PARTIAL:'Copie de secours incomplète',FAILED:'Échec',RUNNING:'En cours',DOWNLOAD:'Téléchargement',EMAIL:'Email',SCHEDULED:'Planifiée'};
-const failures:Record<string,string>={R2_COPY_FAILED:"R2 non vérifié ; copie Firebase conservée.",FIREBASE_COPY_FAILED:"Copie R2 vérifiée ; copie Firebase manquante.",BOTH_COPIES_FAILED:"Aucune copie confirmée.",BACKUP_STORAGE_CONFIG:"Configuration de stockage incomplète.",FIREBASE_UNAVAILABLE:"Firebase indisponible."};
+const failures:Record<string,string>={R2_COPY_FAILED:"R2 non vérifié ; copie Firebase conservée.",FIREBASE_COPY_FAILED:"Copie R2 vérifiée ; copie Firebase manquante.",BOTH_COPIES_FAILED:"Aucune copie confirmée.",BACKUP_STORAGE_CONFIG:"Configuration Cloudflare R2 incomplète.",BACKUP_STORAGE_MODE:"Le stockage de sauvegarde doit être réglé sur R2.",R2_BACKUP_UNVERIFIED:"La copie R2 n’a pas été confirmée. Vérifiez le registre avant toute nouvelle tentative.",FIREBASE_UNAVAILABLE:"Firebase indisponible."};
 const names:Record<string,string>={products:'Produits',sales:'Ventes',clients:'Clients',fournisseurs:'Fournisseurs',purchases:'Achats',movements:'Mouvements',sessions:'Caisses',journal:'Journal financier',expenses:'Dépenses',staffPayments:'Paiements équipe',workspaceModulePlan:'Modules de l’entreprise',billingProfile:'Profil de facturation',supportTickets:'Tickets',subUsers:'Équipe',branches:'Succursales',warehouses:'Entrepôts'};
 const error=(e:any)=>e.response?.data?.message||e.message||'Opération impossible';
 type BackupSchedule={enabled:boolean;time:string;timezone:string;available:boolean};
@@ -42,7 +42,7 @@ function BackupScheduleForm({schedule,fr,onSaved}:{schedule:BackupSchedule;fr:bo
  return <form className="lumo-backup-schedule" aria-labelledby={id} onSubmit={save}>
   <header><Clock3 size={20} aria-hidden="true"/><div>
    <h3 id={id}>{fr?'Sauvegarde automatique':'Automatic backup'}</h3>
-   <p>{fr?'Une archive chiffrée par jour, à l’heure de Kinshasa.':'One encrypted archive a day, in Kinshasa time.'}</p>
+   <p>{fr?'Une archive chiffrée par jour vers Cloudflare R2, à l’heure de Kinshasa.':'One encrypted archive a day to Cloudflare R2, in Kinshasa time.'}</p>
   </div></header>
   {!schedule.available&&<p role="status" className="lumo-backup-schedule-state">{fr?'L’envoi automatique n’est pas disponible sur ce serveur.':'Automatic backup is unavailable on this server.'}</p>}
   <div className="lumo-backup-schedule-controls">

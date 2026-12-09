@@ -3,10 +3,7 @@ const {spawnSync}=require('node:child_process');
 const {createServer}=require('node:http');
 const {Readable}=require('node:stream');
 const archive=require('../utils/backupArchive');
-const {verifyRemoteArchive,readBounded,readR2,readFirebase}=require('../scripts/verify-remote-archive.cjs');
-
-jest.mock('firebase-admin/app',()=>({initializeApp:jest.fn(()=>({})),applicationDefault:jest.fn(),deleteApp:jest.fn()}));
-jest.mock('firebase-admin/storage',()=>({getStorage:jest.fn()}));
+const {verifyRemoteArchive,readBounded,readR2}=require('../scripts/verify-remote-archive.cjs');
 
 const ownerId=42,archiveId=randomUUID();
 const env={
@@ -15,8 +12,6 @@ const env={
  LUMO_R2_BUCKET:'lumo-recovery-test',
  LUMO_R2_ACCESS_KEY_ID:'local-fake-account',
  LUMO_R2_SECRET_ACCESS_KEY:'local-fake-secret',
- FIREBASE_STORAGE_BUCKET:'lumo-fixture.firebasestorage.app',
- GOOGLE_APPLICATION_CREDENTIALS:'/fixture/injected-no-network',
 };
 let encrypted,args;
 beforeEach(()=>{
@@ -27,39 +22,39 @@ beforeEach(()=>{
  args={ownerId,archiveId,sha256:archive.digest(encrypted)};
 });
 afterEach(()=>{jest.restoreAllMocks();jest.clearAllMocks();});
-const dependencies=(r2=async()=>encrypted,firebase=async()=>encrypted,override={})=>({r2,firebase,env:{...env,...override}});
-test('retrieves two independent copies from the same captured object reference and outputs counts only',async()=>{
- const r2=jest.fn(async()=>encrypted),firebase=jest.fn(async()=>Buffer.from(encrypted));
- const report=await verifyRemoteArchive(args,dependencies(r2,firebase));
- expect(report).toMatchObject({ok:true,code:'BOTH_REMOTE_ARCHIVES_VERIFIED',verifiedDestinations:['r2','firebase'],archiveId,counts:{products:1,sales:0},databaseRestored:false});
- const key='backups/42/lumo-'+archiveId+'.json';
- expect(r2).toHaveBeenCalledWith(expect.objectContaining({bucket:env.LUMO_R2_BUCKET}),key,expect.any(AbortSignal));
- expect(firebase).toHaveBeenCalledWith({bucket:env.FIREBASE_STORAGE_BUCKET},key,expect.any(AbortSignal));
+const dependencies=(r2=async()=>encrypted,override={})=>({r2,env:{...env,...override}});
+test('reads exactly the recorded R2 object, checks the content and reports counts only',async()=>{
+ const r2=jest.fn(async()=>encrypted);
+ const report=await verifyRemoteArchive(args,dependencies(r2));
+ expect(report).toMatchObject({ok:true,code:'R2_ARCHIVE_VERIFIED',provider:'r2',copy:{status:'VERIFIED'},archiveId,counts:{products:1,sales:0},databaseRestored:false});
+ expect(r2).toHaveBeenCalledWith(expect.objectContaining({bucket:env.LUMO_R2_BUCKET}),'backups/42/lumo-'+archiveId+'.json',expect.any(AbortSignal));
  expect(JSON.stringify(report)).not.toMatch(/Fictitious|ciphertext|local-fake/);
  expect(require.cache[require.resolve('../models')]).toBeUndefined();
 });
-test('a corrupt object leaves one independently verified copy but fails the run',async()=>{
- expect(await verifyRemoteArchive(args,dependencies(undefined,async()=>Buffer.from('corrupt')))).toMatchObject({
-  ok:false,code:'ONE_REMOTE_ARCHIVE_VERIFIED',verifiedDestinations:['r2'],
-  copies:{r2:{status:'VERIFIED'},firebase:{status:'HASH_MISMATCH'}},databaseRestored:false,
- });
+test('corruption and provider failure never generate a positive recovery report',async()=>{
+ for(const [read,status] of [[async()=>Buffer.from('corrupt'),'HASH_MISMATCH'],[async()=>{throw Error('private detail');},'OBJECT_READ_FAILED']]){
+  const reply=await verifyRemoteArchive(args,dependencies(read));
+  expect(reply).toMatchObject({ok:false,code:'R2_ARCHIVE_NOT_VERIFIED',copy:{status},databaseRestored:false});
+  expect(JSON.stringify(reply)).not.toContain('private detail');
+  expect(reply).not.toHaveProperty('counts');
+ }
 });
 test('requested tenant, archive UUID and independent digest must all match',async()=>{
  for(const [change,expected] of [[{ownerId:43},'AUTHENTICATION_FAILED'],[{archiveId:randomUUID()},'ARCHIVE_ID_MISMATCH'],[{sha256:'0'.repeat(64)},'HASH_MISMATCH']]){
   const report=await verifyRemoteArchive({...args,...change},dependencies());
-  expect(report).toMatchObject({ok:false,code:'NO_REMOTE_ARCHIVE_VERIFIED',copies:{r2:{status:expected},firebase:{status:expected}}});
+  expect(report).toMatchObject({ok:false,code:'R2_ARCHIVE_NOT_VERIFIED',copy:{status:expected}});
  }
 });
-test('does not read missing or suspect configuration, or run within Render',async()=>{
+test('does not read missing config or run within Render',async()=>{
  const deny=jest.fn();
- for(const [change,code] of [[{LUMO_VERIFY_REMOTE_ARCHIVE:''},'REMOTE_VERIFICATION_DISABLED'],[{RENDER:'true'},'REMOTE_VERIFICATION_DISABLED'],[{LUMO_PILOT_GATE_PASSWORD:'configured'},'REMOTE_VERIFICATION_DISABLED'],[{FIREBASE_STORAGE_BUCKET:'gs://invalid'},'REMOTE_CONFIG_MISSING'],[{GOOGLE_APPLICATION_CREDENTIALS:''},'REMOTE_CONFIG_MISSING']]){
-  expect((await verifyRemoteArchive(args,dependencies(deny,deny,change))).code).toBe(code);
+ for(const [change,code] of [[{LUMO_VERIFY_REMOTE_ARCHIVE:''},'REMOTE_VERIFICATION_DISABLED'],[{RENDER:'true'},'REMOTE_VERIFICATION_DISABLED'],[{LUMO_PILOT_GATE_PASSWORD:'configured'},'REMOTE_VERIFICATION_DISABLED'],[{LUMO_R2_BUCKET:''},'REMOTE_CONFIG_MISSING']]){
+  expect((await verifyRemoteArchive(args,dependencies(deny,change))).code).toBe(code);
  }
  expect(deny).not.toHaveBeenCalled();
 });
 test('CLI fails closed, emits one JSON report and does not echo environment values',()=>{
  const run=spawnSync(process.execPath,[require.resolve('../scripts/verify-remote-archive.cjs'),'--owner-id',String(ownerId),'--archive-id',archiveId,'--sha256',args.sha256],{
-  encoding:'utf8',env:{RENDER:'true',LUMO_VERIFY_REMOTE_ARCHIVE:'true',FIREBASE_STORAGE_BUCKET:'not-printed'},
+  encoding:'utf8',env:{RENDER:'true',LUMO_VERIFY_REMOTE_ARCHIVE:'true',LUMO_R2_SECRET_ACCESS_KEY:'not-printed'},
  });
  expect(run.status).toBe(2);expect(run.stderr).toBe('');
  expect(JSON.parse(run.stdout)).toEqual({ok:false,code:'REMOTE_VERIFICATION_DISABLED',databaseRestored:false});
@@ -88,17 +83,4 @@ test('R2 SDK uses one GET over the exact object path, without listing or upload'
   expect(bytes).toEqual(encrypted);
   expect(observed).toEqual([['GET','/'+env.LUMO_R2_BUCKET+'/'+key]]);
  }finally{await new Promise(resolve=>s.close(resolve));}
-});
-test('Firebase adapter addresses only the named object and closes its SDK session',async()=>{
- const {getStorage}=require('firebase-admin/storage');
- const {initializeApp,deleteApp}=require('firebase-admin/app');
- const stream=jest.fn(()=>Readable.from([encrypted]));
- const file=jest.fn(()=>({createReadStream:stream}));
- getStorage.mockReturnValue({bucket:()=>({file})});
- const key='backups/42/lumo-'+archiveId+'.json';
- await expect(readFirebase({bucket:env.FIREBASE_STORAGE_BUCKET},key,new AbortController().signal)).resolves.toEqual(encrypted);
- expect(initializeApp).toHaveBeenCalledWith(expect.objectContaining({storageBucket:env.FIREBASE_STORAGE_BUCKET}),expect.stringMatching(/^lumo-recovery-/));
- expect(file).toHaveBeenCalledTimes(1);expect(file).toHaveBeenCalledWith(key);
- expect(stream).toHaveBeenCalledTimes(1);expect(stream).toHaveBeenCalledWith({validation:'crc32c',decompress:false});
- expect(deleteApp).toHaveBeenCalledTimes(1);
 });

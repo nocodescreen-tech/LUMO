@@ -16,4 +16,4 @@ Au premier démarrage, le pilote vérifie le nom réel de la base, le TLS authen
 - Ouvrir une caisse de démo et tester un produit CDF puis un produit USD.
 - Suivre la [recette de reprise de caisse](POS-REHEARSAL.md).
 - Vérifier la route publique réduite `/pilot-health`. Pour la vérification fonctionnelle, ouvrir d’abord la porte du pilote puis utiliser le compte de démo.
-- DNS, certificat Neon, authentification et caisse hébergée ne sont considérés comme validés qu’après un essai sur le service rendu. Les paiements, courriels, assistant, sauvegardes Firebase, PWA et WebSocket ne font pas partie de ce pilote gratuit ; la recette de restauration hébergée et celle de production restent séparées.
+- DNS, certificat Neon, authentification et caisse hébergée ne sont considérés comme validés qu’après un essai sur le service rendu. Les paiements, courriels, assistant, sauvegardes distantes, PWA et WebSocket ne font pas partie de ce pilote gratuit ; la recette de restauration hébergée et celle de production restent séparées.

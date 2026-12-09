@@ -25,30 +25,25 @@ async function uploadR2(options,key,buffer,digest){
  }finally{client.destroy();}
 }
 const failed=why=>({status:'FAILED',failure:why});
+const supported=env=>!env.LUMO_BACKUP_STORAGE||env.LUMO_BACKUP_STORAGE==='r2';
 async function save(file,filename,ownerId,digest,settings={}){
- const mode=(settings.env||process.env).LUMO_BACKUP_STORAGE||'firebase';
- if(!['firebase','dual'].includes(mode))return failed('BACKUP_STORAGE_MODE');
- if(!filePattern.test(filename)||!Number.isSafeInteger(ownerId)||ownerId<=0||!/^[0-9a-f]{64}$/.test(digest))return failed('BACKUP_INVALID');
- const f=await fs.stat(file);
- if(!f.isFile()||f.size<1||f.size>MAX)return failed('BACKUP_INVALID');
- const buffer=await fs.readFile(file);if(buffer.length!==f.size||hash(buffer)!==digest)return failed('BACKUP_INVALID');
- const fb=settings.uploadFirebase||((...args)=>require('./firebaseService').uploadBackup(...args));
- const attempt=async f=>{try{return await f()===true;}catch{return false;}};
- if(mode==='firebase')return (await attempt(()=>fb(file,filename,ownerId)))?{status:'STORED',failure:null}:failed('FIREBASE_UNAVAILABLE');
- const opts=r2Options(settings.env||process.env);
- // Opt-in dual is strict: a malformed setup should not copy data to only one destination silently.
- if(!opts||!(settings.firebaseReady||(()=>require('./firebaseService').storageReady()))())return failed('BACKUP_STORAGE_CONFIG');
- const [r2,copy]=await Promise.all([
-   attempt(()=>(settings.uploadR2||uploadR2)(opts,'backups/'+ownerId+'/'+filename,buffer,digest)),
-   attempt(()=>fb(file,filename,ownerId))
- ]);
- if(r2&&copy)return {status:'STORED',failure:null};
- if(r2||copy)return {status:'PARTIAL',failure:r2?'FIREBASE_COPY_FAILED':'R2_COPY_FAILED'};
- return failed('BOTH_COPIES_FAILED');
+ const env=settings.env||process.env;
+ if(!supported(env))return failed('BACKUP_STORAGE_MODE');
+ const opts=r2Options(env);
+ if(!opts)return failed('BACKUP_STORAGE_CONFIG');
+ if(typeof filename!=='string'||!filePattern.test(filename)||!Number.isSafeInteger(ownerId)||ownerId<=0||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))return failed('BACKUP_INVALID');
+ let buffer;
+ try{
+  const stat=await fs.stat(file);
+  if(!stat.isFile()||stat.size<1||stat.size>MAX)return failed('BACKUP_INVALID');
+  buffer=await fs.readFile(file);
+  if(buffer.length!==stat.size||hash(buffer)!==digest)return failed('BACKUP_INVALID');
+ }catch{return failed('BACKUP_INVALID');}
+ try{
+  const ok=await (settings.uploadR2||uploadR2)(opts,'backups/'+ownerId+'/'+filename,buffer,digest);
+  if(ok===true)return {status:'STORED',failure:null};
+ }catch{/* A provider exception never marks the archive as stored. */}
+ return failed('R2_BACKUP_UNVERIFIED');
 }
-function configured(env=process.env){
- const mode=env.LUMO_BACKUP_STORAGE||'firebase';
- if(!['firebase','dual'].includes(mode)||!env.FIREBASE_STORAGE_BUCKET||mode==='dual'&&!r2Options(env))return false;
- return require('./firebaseService').storageReady();
-}
+function configured(env=process.env){return supported(env)&&Boolean(r2Options(env));}
 module.exports={save,r2Options,uploadR2,configured};

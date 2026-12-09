@@ -2,38 +2,36 @@ const {mkdtemp,rm,writeFile}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const crypto=require('node:crypto');
-jest.mock('../services/firebaseService',()=>({uploadBackup:async()=>false,storageReady:()=>false}));
-const {r2Options,save}=require('../services/backupStorage');
-const env={LUMO_BACKUP_STORAGE:'dual',LUMO_R2_ENDPOINT:'https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com',LUMO_R2_BUCKET:'lumo-staging-fixtures',LUMO_R2_ACCESS_KEY_ID:'fixture',LUMO_R2_SECRET_ACCESS_KEY:'fixture'};
+const {r2Options,save,configured}=require('../services/backupStorage');
+const env={LUMO_BACKUP_STORAGE:'r2',LUMO_R2_ENDPOINT:'https://'+'a'.repeat(32)+'.r2.cloudflarestorage.com',LUMO_R2_BUCKET:'lumo-staging-fixtures',LUMO_R2_ACCESS_KEY_ID:'fixture',LUMO_R2_SECRET_ACCESS_KEY:'fixture'};
 const filename='lumo-12345678-1234-1234-1234-123456789abc.json',archive=Buffer.from('synthetic encrypted archive fixture');
 const digest=crypto.createHash('sha256').update(archive).digest('hex');
 let dir,file;
-beforeAll(async()=>{dir=await mkdtemp(join(tmpdir(),'lumo-dual-test-'));file=join(dir,filename);await writeFile(file,archive);});
+beforeAll(async()=>{dir=await mkdtemp(join(tmpdir(),'lumo-r2-test-'));file=join(dir,filename);await writeFile(file,archive);});
 afterAll(async()=>rm(dir,{recursive:true,force:true}));
-test.each([
- [true,true,'STORED',null],
- [true,false,'PARTIAL','FIREBASE_COPY_FAILED'],
- [false,true,'PARTIAL','R2_COPY_FAILED'],
- [false,false,'FAILED','BOTH_COPIES_FAILED'],
-])('reports both destinations (R2=%s Firebase=%s)',async(r2,fb,status,failure)=>{
- const uploadR2=jest.fn(async()=>r2),uploadFirebase=jest.fn(async()=>fb);
- expect(await save(file,filename,42,digest,{env,uploadR2,uploadFirebase,firebaseReady:()=>true})).toEqual({status,failure});
+test.each([true,false])('marks cloud storage complete only if R2 has confirmed the exact copy (%s)',async(ok)=>{
+ const uploadR2=jest.fn(async()=>ok);
+ expect(await save(file,filename,42,digest,{env,uploadR2})).toEqual(ok?{status:'STORED',failure:null}:{status:'FAILED',failure:'R2_BACKUP_UNVERIFIED'});
  expect(uploadR2).toHaveBeenCalledWith(expect.objectContaining({bucket:env.LUMO_R2_BUCKET}),'backups/42/'+filename,archive,digest);
- expect(uploadFirebase).toHaveBeenCalledWith(file,filename,42);
 });
-test('invalid config, tenant, object name and digest stop before uploads',async()=>{
- const uploads=jest.fn(),options={env,uploadR2:uploads,uploadFirebase:uploads,firebaseReady:()=>true};
- expect(r2Options({...env,LUMO_R2_ENDPOINT:'https://example.invalid'})).toBeNull();
- expect(await save(file,filename,42,digest,{...options,env:{...env,LUMO_R2_BUCKET:''}})).toMatchObject({status:'FAILED',failure:'BACKUP_STORAGE_CONFIG'});
- expect(await save(file,filename,42,digest,{...options,firebaseReady:()=>false})).toMatchObject({status:'FAILED',failure:'BACKUP_STORAGE_CONFIG'});
- for(const [name,owner,sum] of [['../escape',42,digest],[filename,0,digest],[filename,42,'0'.repeat(64)]])
-  expect(await save(file,name,owner,sum,options)).toMatchObject({status:'FAILED',failure:'BACKUP_INVALID'});
- expect(uploads).not.toHaveBeenCalled();
-});
-test('keeps existing Firebase-only behavior without opting into the new destination',async()=>{
+test('missing configuration and old modes do not write to cloud',async()=>{
  const uploadR2=jest.fn();
- expect(await save(file,filename,42,digest,{env:{},uploadR2,uploadFirebase:async()=>true})).toEqual({status:'STORED',failure:null});
+ expect(configured(env)).toBe(true);
+ expect(configured({...env,LUMO_BACKUP_STORAGE:undefined})).toBe(true);
+ for(const mode of ['dual','firebase','other']){
+  const old={...env,LUMO_BACKUP_STORAGE:mode};
+  expect(configured(old)).toBe(false);
+  expect(await save(file,filename,42,digest,{env:old,uploadR2})).toEqual({status:'FAILED',failure:'BACKUP_STORAGE_MODE'});
+ }
+ expect(r2Options({...env,LUMO_R2_ENDPOINT:'https://example.invalid'})).toBeNull();
+ expect(await save(file,filename,42,digest,{env:{},uploadR2})).toMatchObject({status:'FAILED',failure:'BACKUP_STORAGE_CONFIG'});
+ for(const [name,owner,sum] of [['../escape',42,digest],[undefined,42,digest],[filename,0,digest],[filename,42,'0'.repeat(64)]])
+  expect(await save(file,name,owner,sum,{env,uploadR2})).toMatchObject({status:'FAILED',failure:'BACKUP_INVALID'});
  expect(uploadR2).not.toHaveBeenCalled();
+});
+test('R2 errors are sanitized and never mark a backup successful',async()=>{
+ const uploadR2=jest.fn(async()=>{throw Error('local-provider-fixture');});
+ expect(await save(file,filename,42,digest,{env,uploadR2})).toEqual({status:'FAILED',failure:'R2_BACKUP_UNVERIFIED'});
 });
 
 test('R2 adapter uses a create-only put and rereads the exact bytes',async()=>{

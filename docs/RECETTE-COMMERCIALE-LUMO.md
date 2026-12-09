@@ -61,7 +61,7 @@ Version applicative de référence : [`863c654`](https://github.com/nocodescreen
 | Test local | Confirmation d’action sensible | Aperçu sans écriture et action ciblée avec vérification testés côté serveur. Ne pas extrapoler ce résultat à toutes les modifications ou suppressions. |
 | À valider | Assistant avec fournisseur réel | Sur données fictives, vérifier la fraîcheur d’un chiffre après une vente et le refus sur une action non autorisée. Pas de secrets ni de données réelles dans l’essai. |
 | Test local | Sauvegardes et restauration isolée | Archive vérifiée par empreinte, séparation des entreprises et tests de reprise. Planification et référence vérifiables en local ; ne pas confondre archive de boutique et sauvegarde complète de la base. |
-| À valider | Reprise R2 + Firebase | Déposer une sauvegarde fictive dans deux stockages privés distincts en préproduction ; relire chaque copie indépendamment, vérifier empreinte et restaurer sur base isolée. Fonction désactivée sur le pilote Render. |
+| À valider | Reprise R2 | Déposer une archive fictive dans le bucket privé de préproduction ; relire et authentifier l’objet R2 depuis un poste indépendant. Tester séparément la restauration du dump PostgreSQL dans une base isolée. Fonction désactivée sur le pilote Render. |
 
 ## 5. Conditions de passage à une mise en service
 
