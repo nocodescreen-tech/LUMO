@@ -26,6 +26,8 @@ Preuve R2 : l’objet `backups/2012028991/lumo-ad3c2789-c7fe-4c02-9f4f-5ae1912c0
 
 Rejouer dans `client/`, après compilation : `LUMO_REPORTS_SMOKE_ONLY=1 LUMO_REPORTS_SMOKE_WIDTH=360 CHROME_BIN=/chemin/vers/chrome node scripts/browser-smoke.mjs`. Cette recette utilise une API simulée et ne remplace pas un essai Android ou une impression sur matériel.
 
+- [x] **Deux boutiques isolées sur PostgreSQL local** : test HTTP du circuit fournisseur → achat → réception → paiement → vente → remboursement → clôture → exports et journal. Boutique CDF : 100 000 − 20 000 + 25 000 = 105 000 CDF. Boutique USD : 80 − 8 + 10 = 82 USD. Les taux historiques (2 500 et 2 400), la devise des pièces et les zéros initiaux restent intacts. Les tentatives croisées sont refusées ; une vente renvoyée et un remboursement répété ne sont comptés qu’une fois. Le stock final est de 4 dans chaque boutique. Test : `server/tests/twoShopsJourney.postgres.test.js`. Il ne requiert aucun fournisseur externe et ne constitue pas une recette hébergée.
+
 ## Recette commerciale encore ouverte
 
 - [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.
