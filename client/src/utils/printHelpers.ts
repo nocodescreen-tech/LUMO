@@ -168,8 +168,8 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
     };
 
     const companyName = esc(invoiceData.entreprise?.nom || 'LumoCommerce');
-    const companyAddress = esc(invoiceData.entreprise?.adresse || t(lang, 'Adresse de l\'entreprise', 'Company address'));
-    const companyPhone = esc(invoiceData.entreprise?.telephone || t(lang, 'Téléphone non défini', 'Phone not set'));
+    const companyAddress = esc(invoiceData.entreprise?.adresse || '');
+    const companyPhone = esc(invoiceData.entreprise?.telephone || '');
     const clientName = esc(invoiceData.clientName || invoiceData.clientInfo?.nom || t(lang, "Client de passage", 'Walk-in customer'));
     const invoiceNumber = esc(invoiceData.id?.toString().toUpperCase());
     const paymentMethod = esc(invoiceData.methodePaiement || t(lang, 'Non renseigné', 'Not recorded'));
@@ -184,7 +184,8 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
           <style>
             @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap');
             body { font-family: 'Plus Jakarta Sans', sans-serif; color: ${theme.ink}; padding: 40px; }
-            .invoice-box { max-width: 800px; margin: auto; }
+            .invoice-box { max-width: 800px; margin: auto; overflow-wrap: anywhere; }
+            .header > div, .info-block { min-width: 0; }
             .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
             .logo { font-size: 24px; font-weight: 800; color: ${theme.accent}; }
             .title { font-size: 32px; font-weight: 800; text-align: right; }
@@ -197,7 +198,20 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
             .total-card { background: #f8fafc; padding: 24px; border-radius: 12px; width: 300px; }
             .total-row { display: flex; justify-content: space-between; margin-bottom: 8px; }
             .grand-total { font-weight: 800; font-size: 24px; color: ${theme.accent}; margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 16px; flex-direction: column; align-items: flex-end; gap: 4px; }
-            @media print { body { padding: 0; } .no-print { display: none; } }
+            @page { size: A4 portrait; margin: 14mm 12mm; }
+            @media print {
+              html, body { margin: 0; padding: 0; }
+              body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+              .invoice-box { max-width: none; }
+              .header, .info-grid, .total-card, .invoice-footer { break-inside: avoid; }
+              .header, .info-grid { margin-bottom: 22px; }
+              thead { display: table-header-group; }
+              tr { break-inside: avoid; }
+              th, td { padding: 9px; }
+              th:not(:first-child), td:not(:first-child) { white-space: nowrap; }
+              .invoice-footer { margin-top: 24px !important; }
+              .no-print { display: none; }
+            }
           </style>
         </head>
         <body>
@@ -206,8 +220,8 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
               <div>
                  ${invoiceData.entreprise?.logo ? `<img src="${esc(invoiceData.entreprise.logo)}" alt="Logo" style="height: 60px; object-fit: contain; margin-bottom: 12px; display: block;">` : ''}
                  <div class="logo">${companyName}</div>
-                 <p style="color: #64748b; margin-top: 4px;">${companyAddress}</p>
-                 <p style="color: #64748b;">${companyPhone}</p>
+                 ${companyAddress ? `<p style="color: #64748b; margin-top: 4px;">${companyAddress}</p>` : ''}
+                 ${companyPhone ? `<p style="color: #64748b;">${companyPhone}</p>` : ''}
               </div>
               <div style="text-align: right;">
                  <div class="title" style="font-size: 36px; font-weight: 900; color: ${theme.ink}; letter-spacing: -1px;">${t(lang, 'FACTURE', 'INVOICE')}</div>
@@ -279,7 +293,7 @@ export const buildInvoiceHtml = (data: any, user: any = null) => {
             </div>
             ${!snapshot.saleCurrency ? `<p class="sale-fx-notice">${t(lang,'Devise d’origine non renseignée.','Original currency not recorded.')}</p>` : snapshot.rate===null ? `<p class="sale-fx-notice">${t(lang,'Taux de change non enregistré : montant d’origine uniquement.','No recorded exchange rate: original amount only.')}</p>` : ''}
             
-            <div style="margin-top: 80px; text-align: center; color: #94a3b8; font-size: 14px; padding-top: 20px; border-top: 2px dashed #e2e8f0;">
+            <div class="invoice-footer" style="margin-top: 80px; text-align: center; color: #94a3b8; font-size: 14px; padding-top: 20px; border-top: 2px dashed #e2e8f0;">
               <p style="font-weight: 600; color: #64748b; margin-bottom: 4px;">${t(lang, 'Merci pour votre confiance !', 'Thank you for your trust!')}</p>
               <p>${t(lang, "Ce document est une preuve d'achat valable.", 'This document is a valid proof of purchase.')}</p>
             </div>

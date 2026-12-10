@@ -52,3 +52,17 @@ test('wide PDF reports switch to landscape and repeat the table headings',()=>{
  expect(times(doc.body.textContent,'Journal filtré')).toBe(1);
  expect(doc.querySelector('.badge')?.textContent).toBe('Rapport interne');
 });
+
+test('A4 invoice wraps long identifiers, keeps receipt totals together and omits missing contact details',()=>{
+  const longName='REFERENCE-'+ 'X'.repeat(240)+'-FIN';
+  const html=buildInvoiceHtml({...fixture,items:[{nom:longName,quantite:1,prixUnitaire:7500}]},{entreprise:{nom:name}});
+  const doc=parse(html);
+  const css=doc.querySelector('style')?.textContent ?? '';
+  expect(css).toContain('size: A4 portrait');
+  expect(css).toContain('overflow-wrap: anywhere');
+  expect(css).toContain('thead { display: table-header-group; }');
+  expect(css).toContain('.total-card, .invoice-footer { break-inside: avoid; }');
+  expect(doc.querySelector('tbody')?.textContent).toContain(longName);
+  expect(times(doc.body.textContent ?? '', name)).toBe(1);
+  expect(doc.body.textContent).not.toMatch(/Adresse de l'entreprise|Téléphone non défini/);
+});
