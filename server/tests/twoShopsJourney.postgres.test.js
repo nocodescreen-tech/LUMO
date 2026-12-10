@@ -144,4 +144,29 @@ suite('Two-store commercial journey (isolated PostgreSQL)', () => {
             expect(journal.body.data.activities.map(activity=>activity.description)).toEqual(['Fermeture de caisse #'+shop.session.id]);
         }
     }, 45000);
+
+    test('preserves a reported cash count of zero separately from the expected balance', async () => {
+        const shop=await makeShop({code:'zero-count',base:'CDF',input:'CDF',rate:2500,unitPurchase:4000,unitSale:7500,opening:2500,reference:'000333'});
+        const input={sessionId:shop.session.id,branchKey:0};
+        const reason='Comptage fictif : caisse vide';
+        expect((await shop.call('post','/cash/close',{...input,closingBalance:'',note:reason})).status).toBe(400);
+        expect((await shop.call('post','/cash/close',{...input,closingBalance:0})).status).toBe(400);
+        const open=await shop.call('get','/cash/current');
+        expect(open.status).toBe(200);
+        expect(open.body.status).toBe('OPEN');
+        expect(Number(open.body.expectedBalance)).toBe(shop.opening);
+
+        const closed=await shop.call('post','/cash/close',{...input,closingBalance:0,note:reason});
+        expect(closed.status).toBe(200);
+        expect(closed.body.status).toBe('CLOSED');
+        expect(closed.body.closingBalance).not.toBeNull();
+        expect(Number(closed.body.closingBalance)).toBe(0);
+        expect(Number(closed.body.expectedBalance)).toBe(shop.opening);
+        const saved=await CashSession.findByPk(shop.session.id);
+        expect(saved.closingBalance).not.toBeNull();
+        expect(Number(saved.closingBalance)).toBe(0);
+        expect(Number(saved.expectedBalance)).toBe(shop.opening);
+        expect(saved.note).toBe(reason);
+        expect((await shop.call('get','/cash/current')).body).toBeNull();
+    }, 15000);
 });
