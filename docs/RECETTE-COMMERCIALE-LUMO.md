@@ -9,18 +9,20 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 | Priorité | État | Preuve ou condition restante |
 | --- | --- | --- |
 | Facture A4 | Pilote Render, `b3dbaf9` | Réimpression de la vente fictive nº 5 : format A4 portrait, nom de boutique unique, total 7 500 CDF. Essai papier non effectué. |
-| Coupure réseau POS | Candidat, non déployé | Panier en mémoire sur l’écran ouvert. Reconnexion : nouvelle lecture catalogue/caisse, puis confirmation manuelle. Pas d’encaissement local, de mise en attente automatique ni de restauration du panier après rechargement. |
+| Coupure réseau POS | Déployé sur le pilote Render, `59dd1f2` ; testé en CI, appareil réel à valider | Panier en mémoire sur l’écran ouvert. Reconnexion : nouvelle lecture catalogue/caisse, puis confirmation manuelle. Pas d’encaissement local, de mise en attente automatique ni de restauration du panier après rechargement. |
 | Deux commerces | PostgreSQL isolé | Achat, vente et remboursement puis rapprochement de caisse déjà vérifiés en local. À rejouer sur une vraie préproduction isolée : le pilote Render est conçu pour un seul commerce fictif. |
 | Matériel Android | À valider sur appareil | Appliquer la [recette matériel](POS-REHEARSAL.md) : caméra, clavier USB/HID, impression 58/80 mm et coupure réelle. |
 | Sauvegardes | R2 privé uniquement | Canari fictif chiffré vérifié et restauration PostgreSQL locale séparée. La sauvegarde planifiée et la preuve d’une reprise complète restent à valider hors du pilote. Firebase est hors périmètre. |
 | Intégrations commerciales | À qualifier en préproduction | Prouver OTP/2FA et IA avec données fictives et contrôle des droits. Tout paiement éventuel est réservé à l’abonnement LUMO, jamais aux ventes des boutiques. |
 | Autorisation de mise en service | Non acquise | La CI ciblée du candidat passe. La recette matérielle, les intégrations hébergées, les mentions des documents et la décision de déploiement restent distinctes. |
 
-## Qualification GitHub du candidat `59dd1f2`
+## Qualification et déploiement pilote de `59dd1f2`
 
 - [Qualification client et serveur](https://github.com/nocodescreen-tech/LUMO/actions/runs/48563045052) : types, Vitest, build, Chromium, scénarios PostgreSQL commerciaux et deux commerces, tests de sauvegarde et protections Render réussis. Le scénario de sélection du produit au clavier dans les achats passe.
 - [Démarrage et TLS sur environnement isolé](https://github.com/nocodescreen-tech/LUMO/actions/runs/48563045076) : installation sur base vide et connexion PostgreSQL TLS réussies.
-- Ces deux exécutions concernent [le SHA exact `59dd1f2`](https://github.com/nocodescreen-tech/LUMO/commit/59dd1f27ecab1f3e89b32f76e88c6bf6c21cdd11), pas celui déployé sur le pilote. Elles ne prouvent ni la recette sur matériel, ni une sauvegarde R2 planifiée et restaurée en préproduction.
+- Ces deux exécutions concernent [le SHA exact `59dd1f2`](https://github.com/nocodescreen-tech/LUMO/commit/59dd1f27ecab1f3e89b32f76e88c6bf6c21cdd11), également vérifié sur le pilote après déploiement. Elles ne prouvent ni la recette sur matériel, ni une sauvegarde R2 planifiée et restaurée en préproduction.
+
+- [Déploiement Render du 10 décembre](https://dashboard.render.com/web/srv-dcbiv98n74is73939q3g/deploys/dep-dcdcfvou01pc73chlvb0) : succès ; `/pilot-health` confirme le SHA exact et `pilot-fictif`. Dans Achats, le message « Aucun produit trouvé » et la sélection au clavier du cahier de démonstration ont été vérifiés sans enregistrer d’achat. La reprise POS après coupure n’a pas été rejouée sur appareil réel.
 
 ## Résultats historiques sur `863c654`
 
@@ -54,7 +56,7 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 | Test local | Remboursement et clôture | Achat → vente CDF/USD → remboursement → clôture → journal. Montants et stocks rapprochés sur base fictive ; une seconde demande ne rembourse pas deux fois. |
 | Test local | Péremption | Délais 7/14/30, étiquette distincte pour aujourd’hui, et liens vers le filtre exact. Déclenchement manuel possible sur le pilote ; automatisation non vérifiée sur un hébergement réel. |
 | À valider | Android, scanner et imprimante | Utiliser [la recette POS](POS-REHEARSAL.md). Tester caméra, lecteur USB, zéro initial et tickets 58/80 mm sur matériel réel. Inspecter débords et contraste. Ne pas encaisser pour le seul test matériel. |
-| À valider | Vente complète sur le pilote | Avec deux boutiques fictives, contrôler la séparation des accès et jouer le circuit complet jusqu’à la clôture. Joindre preuves avant/après puis vérifier l’absence de double opération. |
+| À valider | Parcours complet en préproduction isolée | Rejouer le circuit jusqu’à la clôture avec deux commerces fictifs, vérifier la séparation et l’absence d’opérations en double. Le pilote Render ne contient qu’un commerce fictif. |
 
 ## 3. Commerce, finance et équipe
 
