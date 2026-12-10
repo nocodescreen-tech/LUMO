@@ -62,3 +62,4 @@ jobs:
       - run: npm test -- --runInBand tests/backupCron.postgres.test.js tests/backupStorage.test.js tests/backupArchiveCopies.test.js tests/backupRemoteArchive.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
       - run: npm test -- --runInBand tests/twoShopsJourney.postgres.test.js
+      - run: npm test -- --runInBand tests/renderPilot.test.js

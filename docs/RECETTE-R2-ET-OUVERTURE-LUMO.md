@@ -28,6 +28,8 @@ Rejouer dans `client/`, après compilation : `LUMO_REPORTS_SMOKE_ONLY=1 LUMO_REP
 
 - [x] **Deux boutiques isolées sur PostgreSQL local** : test HTTP du circuit fournisseur → achat → réception → paiement → vente → remboursement → clôture → exports et journal. Boutique CDF : 100 000 − 20 000 + 25 000 = 105 000 CDF. Boutique USD : 80 − 8 + 10 = 82 USD. Les taux historiques (2 500 et 2 400), la devise des pièces et les zéros initiaux restent intacts. Les tentatives croisées sont refusées ; une vente renvoyée et un remboursement répété ne sont comptés qu’une fois. Le stock final est de 4 dans chaque boutique. Test : `server/tests/twoShopsJourney.postgres.test.js`. Il ne requiert aucun fournisseur externe et ne constitue pas une recette hébergée.
 
+- [x] **Dernière vérification locale du candidat : 246 tests** (113 interface, 91 scénario commercial PostgreSQL, 19 sauvegarde et 23 garde-fous Render), plus typecheck et compilation. Le pilote fictif refuse toujours les paramètres R2 et les clés de sauvegarde. Cette vérification locale ne constitue ni un déploiement ni la confirmation d’une exécution GitHub Actions pour ce nouveau candidat.
+
 ## Recette commerciale encore ouverte
 
 - [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.
