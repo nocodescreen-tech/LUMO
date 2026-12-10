@@ -58,3 +58,15 @@
 .pc-tender [role=status]{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;font-size:.8rem;color:var(--text-muted)}
 .pc-tender [data-state=paid]{color:var(--success)}.pc-tender :is([data-state=short],[data-state=invalid]){color:var(--danger)}
 .pc-tender strong{font-variant-numeric:tabular-nums}
+
+.pc-network-notice {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  color: var(--text-main);
+  background: var(--bg-card);
+  font-size: .85rem;
+  line-height: 1.45;
+}

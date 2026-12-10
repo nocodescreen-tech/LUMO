@@ -2,7 +2,7 @@
 À exécuter sur une préproduction isolée, jamais avec les données d'une boutique réelle. Utiliser un compte de test et un onglet Chrome Android.
 
 1. Ouvrir la caisse en USD avec 100 USD. Créer un produit de test à 50 USD, stock initial 3, et un client fictif. Taux de la recette : 2 500 CDF/USD.
-2. Couper la connexion avant validation : aucune vente ne doit être encaissée. Le panier doit rester visible tant que la page reste ouverte.
+2. Couper la connexion avant validation : aucune vente ne doit être encaissée. Le panier doit rester visible tant que la page reste ouverte. Le message de coupure doit apparaître immédiatement, y compris dans la fenêtre de validation. À la reconnexion, attendre la vérification du catalogue et de la caisse avant de confirmer manuellement ; aucun encaissement ne doit se produire seul.
 3. Dans un essai séparé, interrompre la réponse après enregistrement confirmé côté serveur. Recharger le même onglet. Dans le point de vente, appuyer sur **Vérifier la dernière vente**. L'application doit afficher la référence existante sans écrire une seconde vente. Une absence de confirmation ne prouve pas que la vente a échoué. Ne pas réencaisser sans vérifier.
 4. Pour le scénario crédit, vérifier une seule vente de 50 USD et un seul mouvement de stock (3 → 2). Encaisser un remboursement de 75 000 CDF : valeur 30 USD, solde client 20 USD. Le solde attendu en caisse vaut 130 USD ; compter 100 USD et 75 000 CDF, puis saisir leur équivalent de 130 USD à la clôture de cette caisse USD.
 

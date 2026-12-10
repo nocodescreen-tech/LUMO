@@ -24,6 +24,16 @@ jobs:
       - run: npm run build
         env:
           LUMO_PILOT_BUILD: '1'
+      - name: Tester les parcours Chromium
+        run: node scripts/browser-smoke.mjs
+      - name: Conserver les preuves navigateur
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: lumo-candidat-chromium
+          path: client/browser-evidence/
+          if-no-files-found: warn
+          retention-days: 14
   serveur:
     runs-on: ubuntu-latest
     timeout-minutes: 12

@@ -1,8 +1,20 @@
 # LUMO · Checklist de recette commerciale
 
-Version applicative de référence : [`863c654`](https://github.com/nocodescreen-tech/LUMO/commit/863c6541d1a5145bae1e919ec96f056b09b5a1e4), active le **8 décembre 2026** sur le [pilote Render](https://lumo-pilot-demo.onrender.com). Données fictives uniquement. Cette recette ne constitue ni une validation de la production ni une autorisation d’y déployer.
+Version de référence des tableaux historiques ci-dessous : [`863c654`](https://github.com/nocodescreen-tech/LUMO/commit/863c6541d1a5145bae1e919ec96f056b09b5a1e4), active le **8 décembre 2026** sur le [pilote Render](https://lumo-pilot-demo.onrender.com). Données fictives uniquement. Cette recette ne constitue ni une validation de la production ni une autorisation d’y déployer.
 
 **Statuts** : **Test local** = critère vérifié sur PostgreSQL isolé, navigateur avec API simulée ou fichiers produits par l’application. **Pilote** = vérifié sur le service Render. **À valider** = preuve insuffisante ou contrôle réel restant. Une suite locale verte ne valide pas les fournisseurs externes, la disponibilité en production ou la conformité des documents.
+
+## Point de recette du 10 décembre 2026
+
+| Priorité | État | Preuve ou condition restante |
+| --- | --- | --- |
+| Facture A4 | Pilote Render, `b3dbaf9` | Réimpression de la vente fictive nº 5 : format A4 portrait, nom de boutique unique, total 7 500 CDF. Essai papier non effectué. |
+| Coupure réseau POS | Candidat, non déployé | Panier en mémoire sur l’écran ouvert. Reconnexion : nouvelle lecture catalogue/caisse, puis confirmation manuelle. Pas d’encaissement local, de mise en attente automatique ni de restauration du panier après rechargement. |
+| Deux commerces | PostgreSQL isolé | Achat, vente et remboursement puis rapprochement de caisse déjà vérifiés en local. À rejouer sur une vraie préproduction isolée : le pilote Render est conçu pour un seul commerce fictif. |
+| Matériel Android | À valider sur appareil | Appliquer la [recette matériel](POS-REHEARSAL.md) : caméra, clavier USB/HID, impression 58/80 mm et coupure réelle. |
+| Sauvegardes | R2 privé uniquement | Canari fictif chiffré vérifié et restauration PostgreSQL locale séparée. La sauvegarde planifiée et la preuve d’une reprise complète restent à valider hors du pilote. Firebase est hors périmètre. |
+| Intégrations commerciales | À qualifier en préproduction | Prouver OTP/2FA et IA avec données fictives et contrôle des droits. Tout paiement éventuel est réservé à l’abonnement LUMO, jamais aux ventes des boutiques. |
+| Autorisation de mise en service | Non acquise | Contrôles GitHub verts sur le SHA exact, preuves des points encore ouverts, validation des mentions sur documents puis décision explicite. |
 
 ## Résultats vérifiés sur cette version
 

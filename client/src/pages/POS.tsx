@@ -51,6 +51,13 @@ const POS = () => {
     const navigate = useNavigate();
     const [products, setProducts] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [offline, setOffline] = useState(() => !navigator.onLine);
+    const [recheckingConnection, setRecheckingConnection] = useState(false);
+    // A browser online event only permits reads. Wait for the server before taking a payment.
+    const networkBlocked = offline || recheckingConnection;
+    const offlineMessage = language === 'fr'
+        ? 'Connexion requise pour encaisser. Le panier reste disponible sur cette page.'
+        : 'Connection required to take payment. Your basket remains available on this page.';
     const [searchTerm, setSearchTerm] = useState('');
     const [amountReceived, setAmountReceived] = useState('');
     const [clientName, setClientName] = useState('');
@@ -240,6 +247,7 @@ const POS = () => {
     };
 
     const fetchProducts = async (location=warehouseId) => {
+        if (!navigator.onLine) { setOffline(true); setLoading(false); return; }
         catalogRequest.current?.abort();
         const request = new AbortController();
         catalogRequest.current = request;
@@ -272,10 +280,10 @@ const POS = () => {
             setProducts(list);
             cashBranchRef.current = branchKey;
             setCashBranch(branchKey);
-            void checkCashSession(branchKey);
+            await checkCashSession(branchKey);
         } catch {
             if (catalogRequest.current === request) {
-                setProducts([]);
+                if (navigator.onLine) setProducts([]);
                 setCatalogError(true);
                 setCheckingSession(false);
                 toast.error(t('errorLoadingProducts'));
@@ -284,6 +292,31 @@ const POS = () => {
             if (catalogRequest.current === request) setLoading(false);
         }
     };
+
+    const reconnectRef = React.useRef(fetchProducts);
+    reconnectRef.current = fetchProducts;
+    useEffect(() => {
+        let generation = 0;
+        const disconnect = () => {
+            generation++;
+            setOffline(true);
+            setRecheckingConnection(false);
+        };
+        const reconnect = async () => {
+            const run = ++generation;
+            setRecheckingConnection(true);
+            setOffline(false);
+            try { await reconnectRef.current(); }
+            finally { if (generation === run) setRecheckingConnection(false); }
+        };
+        window.addEventListener('offline', disconnect);
+        window.addEventListener('online', reconnect);
+        return () => {
+            generation++;
+            window.removeEventListener('offline', disconnect);
+            window.removeEventListener('online', reconnect);
+        };
+    }, []);
 
     const catalogIndex = React.useMemo(() => indexPosCatalog(products), [products]);
     const filteredProducts = React.useMemo(() => searchPosCatalog(catalogIndex, searchTerm), [catalogIndex, searchTerm]);
@@ -377,7 +410,7 @@ const POS = () => {
     }, [currency]);
 
     const handleOpenSession = async () => {
-        if (openingCash||cashBranchRef.current===null||checkingSession) return;
+        if (!navigator.onLine||networkBlocked||openingCash||cashBranchRef.current===null||checkingSession) return;
         const branch=cashBranchRef.current;
         setOpeningCash(true);
         try {
@@ -432,15 +465,15 @@ const POS = () => {
     };
 
     const handleCheckout = () => {
-        if (cart.length === 0 || tenderBlocked) return;
+        if (!navigator.onLine || networkBlocked || cart.length === 0 || tenderBlocked) return;
         setClientSearch(clientName === t('walkInClient') ? '' : clientName);
         setShowClientModal(true);
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
         if (!cart.length || tenderBlocked) { if(tenderBlocked) toast.error(tender.state === 'invalid' ? invalidTenderMessage : t('insufficientAmount')); return; }
-        if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
-        if(!navigator.onLine){toast.error(language==='fr'?'Connexion requise : aucune vente ne sera validée hors ligne.':'Connection required to complete a sale.');return;}
+        if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(enabledModules?.includes('cash')&&!cashSession)||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
+        if(!navigator.onLine||networkBlocked){toast.error(offlineMessage);return;}
         const identifiers=cart.filter(item=>item.serialTracked).flatMap(item=>(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
         if(cart.some(item=>item.serialTracked&&(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim()).filter(Boolean).length!==item.quantite)||new Set(identifiers).size!==identifiers.length){toast.error('Indiquez un numéro de série distinct par appareil.');return;}
         if(isCreditPayment&&(!Number.isFinite(Number(deposit||0))||Number(deposit||0)<0||Number(deposit||0)>=getSaleTotal())){toast.error('Acompte inférieur au montant total requis.');return;}
@@ -511,15 +544,18 @@ const POS = () => {
         if(localStorage.getItem('pending-sales')) toast.warning(language==='fr'?'Anciennes ventes hors ligne détectées. Vérification manuelle nécessaire; aucune synchronisation automatique.':'Legacy offline sales detected. Manual reconciliation required.');
     },[language]);
 
-    if (loading) return <PageSkeleton />;
+    const confirmationBlocked = networkBlocked || loading || checkingSession || cashCheckFailed ||
+        catalogError || cashBranch === null || (enabledModules?.includes('cash') && !cashSession);
+    if (loading && !networkBlocked && !showClientModal) return <PageSkeleton />;
 
     return (
         <div className="responsive-grid lumo-pos lumo-pos-commercial" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(320px, 1fr)', gap: '16px', height: 'calc(100dvh - 120px)' }}>
             {/* Catalog */}
             <div className="pc-catalog-pane" style={{ display: 'flex', flexDirection: 'column', gap: '16px', overflow: 'hidden' }}>
-                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{catalogError?(language==='fr'?'Catalogue indisponible':'Catalogue unavailable'):cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                <header className="pc-heading"><div><small>LUMO / POS</small><h1>{language==='fr'?'Point de vente':'Point of sale'}</h1></div><span className={cashSession?'pc-status open':'pc-status'} role="status">{offline?(fr?'Hors ligne':'Offline'):recheckingConnection?(fr?'Reconnexion…':'Reconnecting…'):catalogError?(language==='fr'?'Catalogue indisponible':'Catalogue unavailable'):cashCheckFailed?(language==='fr'?'État inconnu':'Status unknown'):checkingSession?(language==='fr'?'Vérification…':'Checking…'):cashSession?(language==='fr'?'Caisse ouverte':'Register open'):(language==='fr'?'Caisse fermée':'Register closed')}</span></header>
+                {networkBlocked&&<div className="pc-network-notice" role="status">{offline?offlineMessage:(fr?'Connexion revenue. Vérification du catalogue et de la caisse…':'Connection restored. Checking the catalogue and register…')}</div>}
                 {hasPendingSale(user?.id)&&<PendingSaleNotice key={user?.id} language={language} />}
-                {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
+                {user?.role==='admin'&&<div className="lumo-pos-location"><label>{language==='fr'?'Emplacement de vente':'Sales location'} <select aria-label="Emplacement de vente" value={warehouseId} disabled={networkBlocked||cart.length>0||warehouseOptions.loading} onChange={e=>{if(cart.length===0){setProducts([]);cashBranchRef.current=null;setCashBranch(null);setCashSession(null);setShowCashModal(false);setWarehouseId(e.target.value)}}}><option value="">{language==='fr'?'Stock non affecté':'Unallocated stock'}</option>{warehouseOptions.options.map(w=><option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}</select></label>{warehouseOptions.failed&&<button onClick={warehouseOptions.retry}>Réessayer les entrepôts</button>}{cart.length>0&&<small>Videz le panier pour changer d’emplacement.</small>}</div>}
                 {staffMode&&<div className="lumo-pos-location"><strong>Emplacement de vente : {staffLocation?.actor===user?.id?(staffLocation?.name||'Stock non affecté'):'Vérification requise'}</strong><small>Défini par le responsable. Rechargez le catalogue si votre affectation change.</small><button onClick={()=>fetchProducts('')}>Actualiser l’affectation</button></div>}
                 {!catalogError&&!cashCheckFailed&&!checkingSession&&cashBranch!==null&&!cashSession&&<SetupGuide id="pos-cash"
                     title={['Préparer la caisse','Prepare the register']}
@@ -556,10 +592,10 @@ const POS = () => {
                     </div>
                     <button 
                         onClick={() => {
-                            if (checkingSession) return;
+                            if (!navigator.onLine||networkBlocked||checkingSession) return;
                             cashSession ? handleCloseSession() : setShowCashModal(true);
                         }}
-                        disabled={checkingSession||cashCheckFailed||cashBranch===null}
+                        disabled={networkBlocked||checkingSession||cashCheckFailed||cashBranch===null}
                         className={`btn-hover ${cashSession ? 'danger' : 'primary'}`}
                         style={{ padding: '14px 24px', borderRadius: '16px', fontWeight: 800, border: 'none', background: cashSession ? 'rgba(214, 69, 69, 0.1)' : 'var(--primary)', color: cashSession ? 'var(--danger)' : 'white', cursor: checkingSession ? 'wait' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px', opacity: checkingSession ? 0.6 : 1 }}
                     >
@@ -790,7 +826,7 @@ const POS = () => {
 
                     <button
                         onClick={handleCheckout}
-                        disabled={tenderBlocked||checkingSession||cashCheckFailed||cashBranch===null||catalogError||(enabledModules?.includes('cash') && !cashSession) || cart.length === 0}
+                        disabled={confirmationBlocked || tenderBlocked || cart.length === 0}
                         className="btn-premium primary"
                         style={{ width: '100%', padding: '18px', borderRadius: '16px', fontSize: '1.05rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', opacity: (tenderBlocked || (enabledModules?.includes('cash') && !cashSession) || cart.length === 0) ? 0.5 : 1 }}
                     >
@@ -857,7 +893,7 @@ const POS = () => {
                             <input type="number" value={openingBalance} onChange={e => setOpeningBalance(e.target.value)} autoFocus style={{ width: '100%', padding: '20px', borderRadius: '16px', border: '2px solid var(--primary)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.5rem', fontWeight: 800, textAlign: 'center', outline: 'none', marginBottom: '32px' }} />
                             <div style={{ display: 'flex', gap: '12px' }}>
                                 <button onClick={() => setShowCashModal(false)} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('cancelBtn')}</button>
-                                <button onClick={handleOpenSession} disabled={openingCash} className="btn-premium primary" style={{ flex: 2, padding: '16px', opacity: openingCash ? 0.6 : 1 }}>
+                                <button onClick={handleOpenSession} disabled={networkBlocked||openingCash} className="btn-premium primary" style={{ flex: 2, padding: '16px', opacity: openingCash ? 0.6 : 1 }}>
                                     {openingCash ? t('opening') : t('openSession')}
                                 </button>
                             </div>
@@ -964,7 +1000,7 @@ const POS = () => {
                                     placeholder="client@email.com" 
                                     style={{ width: '100%', padding: '16px', borderRadius: '16px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '1.1rem', fontWeight: 700, outline: 'none' }}
                                     onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
+                                        if (e.key === 'Enter' && !confirmationBlocked) {
                                             executeSale(clientSearch || t('walkInClient'), clientPhone, clientEmail);
                                         }
                                     }}
@@ -972,8 +1008,10 @@ const POS = () => {
                             </div>
 
                             <div style={{ display: 'flex', gap: '12px' }}>
-                                <button onClick={() => executeSale(t('walkInClient'), '', '')} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('walkInCustomerBtn')}</button>
-                                <button onClick={() => executeSale(clientSearch || t('walkInClient'), clientPhone, clientEmail)} className="btn-premium primary" style={{ flex: 1, padding: '16px' }}>{t('confirm')}</button>
+                                {networkBlocked&&<p className="pc-network-notice" role="status">{offline?offlineMessage:(fr?'Vérification en cours…':'Checking…')}</p>}
+                                {!networkBlocked&&confirmationBlocked&&!loading&&<p className="pc-network-notice" role="status">{fr?'Vente en pause : fermez cette fenêtre pour vérifier le catalogue et la caisse.':'Sale paused: close this window to check the catalogue and register.'}</p>}
+                                <button disabled={confirmationBlocked || tenderBlocked} onClick={() => executeSale(t('walkInClient'), '', '')} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('walkInCustomerBtn')}</button>
+                                <button disabled={confirmationBlocked || tenderBlocked} onClick={() => executeSale(clientSearch || t('walkInClient'), clientPhone, clientEmail)} className="btn-premium primary" style={{ flex: 1, padding: '16px' }}>{t('confirm')}</button>
                             </div>
                         </motion.div>
                     </div>
