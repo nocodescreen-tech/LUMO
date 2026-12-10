@@ -53,6 +53,10 @@ const Purchases = () => {
     const [items, setItems] = useState<any[]>([]);
     const [productSearch, setProductSearch] = useState('');
     const [showProductSuggestions, setShowProductSuggestions] = useState(false);
+    const purchaseProductSearchId = React.useId();
+    const matchingPurchaseProducts = productSearch.trim()
+        ? allProducts.filter(p => String(p.nom ?? '').toLowerCase().includes(productSearch.trim().toLowerCase()))
+        : [];
     const [selectedPurchase, setSelectedPurchase] = useState<any>(null);
     const [showDetailModal, setShowDetailModal] = useState(false);
     const [decisionReason,setDecisionReason]=useState('');
@@ -596,27 +600,37 @@ const Purchases = () => {
                                 </div>
 
                                 {/* Recherche produit */}
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative' }}>
-                                    <label style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('addItemsLabel')}</label>
+                                <div
+                                    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setShowProductSuggestions(false); }}
+                                    onKeyDown={e => {
+                                        if (e.key === 'Escape' && showProductSuggestions) {
+                                            e.stopPropagation();
+                                            document.getElementById(purchaseProductSearchId)?.focus();
+                                            setShowProductSuggestions(false);
+                                        }
+                                    }}
+                                    style={{ display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative' }}>
+                                    <label htmlFor={purchaseProductSearchId} style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('addItemsLabel')}</label>
                                     <div style={{ position: 'relative' }}>
                                         <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                                         <input
+                                            id={purchaseProductSearchId}
                                             type="text" value={productSearch}
                                             onFocus={() => setShowProductSuggestions(true)}
-                                            onBlur={() => setTimeout(() => setShowProductSuggestions(false), 200)}
-                                            onChange={e => setProductSearch(e.target.value)}
+                                            onChange={e => { setProductSearch(e.target.value); setShowProductSuggestions(true); }}
                                             placeholder={t('searchProductPlaceholder')}
                                             style={{ width: '100%', padding: '12px 12px 12px 40px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', outline: 'none', fontWeight: 600, boxSizing: 'border-box' }}
                                         />
                                     </div>
-                                    {showProductSuggestions && productSearch && (
+                                    {showProductSuggestions && productSearch.trim() && (
                                         <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '12px', marginTop: '4px', maxHeight: '180px', overflowY: 'auto', zIndex: 21, boxShadow: '0 8px 24px rgba(0,0,0,0.2)' }}>
-                                            {allProducts.filter(p => p.nom.toLowerCase().includes(productSearch.toLowerCase())).map(p => {
+                                            {!matchingPurchaseProducts.length && <p role="status" style={{padding:'10px 16px',margin:0}}>{L('Aucun produit trouvé.','No matching product.')}</p>}
+                                            {matchingPurchaseProducts.map(p => {
                                                 // Show price converted to selected invoice currency
                                                 const sourceDevise = invoiceCurrency(p.devise);
                                                 const displayPrice = purchaseAmount(p.prixAchat, sourceDevise, formData.devise, exchangeRate);
                                                 return (
-                                                    <div key={p.id}
+                                                    <button key={p.id} type="button" disabled={displayPrice === null}
                                                         onClick={() => {
                                                             const existing = items.find((i: any) => i.id === p.id);
                                                             if (displayPrice === null) return;
@@ -626,15 +640,16 @@ const Purchases = () => {
                                                                 setItems([...items, { id: p.id, nom: p.nom, quantite: 1, prixAchat: p.prixAchat, sourceDevise }]);
                                                             }
                                                             setProductSearch('');
+                                                            document.getElementById(purchaseProductSearchId)?.focus();
                                                             setShowProductSuggestions(false);
                                                         }}
-                                                        style={{ padding: '10px 16px', cursor: 'pointer', borderBottom: '1px solid var(--border)', fontWeight: 600, display: 'flex', justifyContent: 'space-between' }}
+                                                        style={{ width:'100%', minHeight:44, padding:'10px 16px', cursor:displayPrice === null?'not-allowed':'pointer', border:0, borderBottom:'1px solid var(--border)', background:'var(--bg-card)', color:'var(--text-main)', textAlign:'start', gap:8, fontWeight:600, display:'flex', justifyContent:'space-between' }}
                                                         onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-main)'}
                                                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                                                     >
                                                         <span>{p.nom}</span>
                                                         <span style={{ color: 'var(--primary)', fontWeight: 800 }}>{displayPrice === null ? '—' : showMoney(displayPrice, formData.devise)}</span>
-                                                    </div>
+                                                    </button>
                                                 );
                                             })}
                                         </div>

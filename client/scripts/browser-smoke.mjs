@@ -1160,10 +1160,26 @@ try{
  await call('Page.navigate',{url:origin+'/purchases'});
  await wait(()=>evaluate(`!!document.querySelector('[data-purchases-export]')&&document.body.innerText.includes('000071')`));
  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Enregistrer un Achat').click()`);
- await wait(()=>evaluate(`!!document.querySelector('input[placeholder="Rechercher un produit..."]')`));
- await evaluate(`(()=>{const el=document.querySelector('input[placeholder="Rechercher un produit..."]');el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Article QA');el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
- await wait(()=>evaluate(`document.body.innerText.includes('Article QA CDF')`));
- await evaluate(`[...document.querySelectorAll('span')].find(e=>e.textContent==='Article QA CDF').click()`);
+ const purchaseSearch='form#purchase-form input[placeholder="Rechercher un produit..."]';
+ const purchaseInput=`document.querySelector(${JSON.stringify(purchaseSearch)})`;
+ await wait(()=>evaluate(`!!(${purchaseInput})?.getClientRects().length`));
+ await evaluate(`(${purchaseInput}).focus()`);
+ await wait(()=>evaluate(`document.activeElement===(${purchaseInput})`));
+ await call('Input.insertText',{text:'Inexistant QA'});
+ await wait(()=>evaluate(`document.querySelector('form#purchase-form [role=status]')?.textContent==='Aucun produit trouvé.'`));
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape'});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape'});
+ await wait(()=>evaluate(`!document.querySelector('form#purchase-form [role=status]') && document.activeElement===(${purchaseInput})`));
+ await evaluate(`(${purchaseInput}).select()`);
+ await call('Input.insertText',{text:'Article QA'});
+ const purchaseSuggestion=`[...document.querySelectorAll('form#purchase-form button:not([disabled])')].find(e=>e.textContent.includes('Article QA CDF'))`;
+ try { await wait(()=>evaluate(`!!(${purchaseSuggestion})`)); }
+ catch(error) { throw Error('Purchase catalogue suggestion missing: '+JSON.stringify(await evaluate(`({query:(${purchaseInput})?.value,focused:document.activeElement===(${purchaseInput}),status:document.querySelector('form#purchase-form [role=status]')?.textContent})`))+'; '+error.message); }
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+ await wait(()=>evaluate(`document.activeElement===(${purchaseSuggestion})`));
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await wait(()=>evaluate(`document.querySelector('input[aria-label^="Prix unitaire Article QA"]')?.value==='1.6'`));
  await evaluate(`(()=>{const el=[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.includes('Franc Congolais')));el.value='CDF';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait(()=>evaluate(`document.querySelector('input[aria-label="Prix unitaire Article QA CDF (CDF)"]')?.value==='4000'`));
@@ -1171,7 +1187,7 @@ try{
  if(!/1,6 USD|1.60 USD|1.6 USD/.test(purchaseCurrencyDraft))throw Error('Purchase converted total is not 1.60 USD');
  await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Annuler').click()`);
  purchaseCurrencyScenario=false;
- results.push({route:'/purchases',width:412,checks:'invoice currency change converts catalog cost in both directions using shop rate',synthetic:true});
+ results.push({route:'/purchases',width:412,checks:'native product search, empty state, Escape and keyboard selection; invoice currency change keeps the native cost',synthetic:true});
  await evaluate(`(()=>{const el=document.querySelector('.ic-purchases .ic-filters select');el.value='APPROVED';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  const openPurchasesExport=async()=>{
   await evaluate(`document.querySelector('[data-purchases-export]').click()`);
