@@ -1178,7 +1178,7 @@ try{
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
  await wait(()=>evaluate(`document.activeElement===(${purchaseSuggestion})`));
- await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await wait(()=>evaluate(`document.querySelector('input[aria-label^="Prix unitaire Article QA"]')?.value==='1.6'`));
  await evaluate(`(()=>{const el=[...document.querySelectorAll('select')].find(e=>[...e.options].some(o=>o.textContent.includes('Franc Congolais')));el.value='CDF';el.dispatchEvent(new Event('change',{bubbles:true}));})()`);
