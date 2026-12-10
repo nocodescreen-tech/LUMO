@@ -30,6 +30,8 @@ Rejouer dans `client/`, après compilation : `LUMO_REPORTS_SMOKE_ONLY=1 LUMO_REP
 
 - [x] **Dernière vérification locale du candidat : 246 tests** (113 interface, 91 scénario commercial PostgreSQL, 19 sauvegarde et 23 garde-fous Render), plus typecheck et compilation. Le pilote fictif refuse toujours les paramètres R2 et les clés de sauvegarde. Cette vérification locale ne constitue ni un déploiement ni la confirmation d’une exécution GitHub Actions pour ce nouveau candidat.
 
+- [x] **Installation neuve avec PostgreSQL 16.16 sur TLS 1.3**, en local : contrôle sans écriture, 72 tables et 33 migrations appliquées avec empreintes vérifiées, aucun compte créé. Autorité inconnue, connexion non chiffrée et mauvaise cible refusées. Réinstallation refusée sur la base devenue non vide ; migration normale rejouée sans modifier l’historique. Sur une deuxième base vide de recette, démarrage applicatif et vente authentifiée USD avec caisse CDF réussis. Les deux contrôles sont rattachés à la branche candidat dans le workflow de recette ; cela ne prouve pas le TLS du fournisseur hébergé.
+
 ## Recette commerciale encore ouverte
 
 - [ ] **Matériel** : Android, caméra, lecteur USB, code avec zéro initial, impression physique 58/80 mm.
