@@ -1,7 +1,7 @@
 const express = require('express');
 const request = require('supertest');
 const {sequelize} = require('../config/database');
-const {User, Product, CashSession} = require('../models');
+const {User, Product, CashSession, Sale} = require('../models');
 const errorHandler = require('../middleware/errorHandler');
 const generateToken = require('../utils/generateToken');
 
@@ -81,6 +81,14 @@ suite('Two-store commercial journey (isolated PostgreSQL)', () => {
             expect(Number((await shop.product.reload()).stock)).toBe(5);
             expect((await shop.call('post','/sales',sale(shop,'journey-foreign-product',other.product))).status).toBe(404);
 
+            const invalidPayment=await shop.call('post','/sales',{
+                ...sale(shop,'journey-mismatched-tender'),devisePaiement:shop.base,montantRecu:shop.unitSale,
+            });
+            expect(invalidPayment.status).toBe(400);
+            expect(Number((await shop.product.reload()).stock)).toBe(5);
+            expect(await Sale.count({where:{userId:shop.owner.id}})).toBe(0);
+            expect(Number((await shop.call('get','/cash/current')).body.expectedBalance)).toBe(shop.opening-shop.cost);
+
             const sameKey='journey-shared-sale-key';
             const writes=await Promise.all([shop.call('post','/sales',sale(shop,sameKey)),shop.call('post','/sales',sale(shop,sameKey))]);
             expect(writes.map(r=>r.status).sort()).toEqual([200,201]);
@@ -113,6 +121,11 @@ suite('Two-store commercial journey (isolated PostgreSQL)', () => {
             expect(Number(closed.body.closingBalance)).toBe(shop.close);
             expect((await shop.call('get','/cash/current')).body).toBeNull();
 
+            // A subsequent FX setting must neither change the reported rate nor rewrite posted sales.
+            const readSales=()=>Sale.findAll({where:{userId:shop.owner.id},order:[['id','ASC']],raw:true});
+            const posted=await readSales();
+            await shop.owner.update({preferences:{...shop.owner.preferences,exchangeRate:shop.rate+123}});
+            expect(Number((await shop.owner.reload()).preferences.exchangeRate)).toBe(shop.rate+123);
             const purchaseExport=await shop.call('get','/purchases/export');
             expect(purchaseExport.status).toBe(200);
             expect(purchaseExport.body.data.rows.map(r=>[r.id,r.numeroFacture,r.devise,Number(r.tauxChange)])).toEqual([[purchaseId,shop.reference,shop.input,shop.rate]]);
@@ -121,6 +134,7 @@ suite('Two-store commercial journey (isolated PostgreSQL)', () => {
             expect(salesExport.body.data.rows.map(r=>[r.id,r.devise,r.statut,Number(r.tauxChange)])).toEqual([
                 [refundId,shop.input,'Remboursée',shop.rate],[sold.id,shop.input,'Complétée',shop.rate],
             ]);
+            expect(await readSales()).toEqual(posted);
             const ledger=await shop.call('get','/finance/journal?scope=all');
             expect(ledger.status).toBe(200);
             const rows=ledger.body.data.rows;
