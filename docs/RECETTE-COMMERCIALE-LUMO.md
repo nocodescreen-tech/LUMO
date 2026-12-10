@@ -14,9 +14,15 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 | Matériel Android | À valider sur appareil | Appliquer la [recette matériel](POS-REHEARSAL.md) : caméra, clavier USB/HID, impression 58/80 mm et coupure réelle. |
 | Sauvegardes | R2 privé uniquement | Canari fictif chiffré vérifié et restauration PostgreSQL locale séparée. La sauvegarde planifiée et la preuve d’une reprise complète restent à valider hors du pilote. Firebase est hors périmètre. |
 | Intégrations commerciales | À qualifier en préproduction | Prouver OTP/2FA et IA avec données fictives et contrôle des droits. Tout paiement éventuel est réservé à l’abonnement LUMO, jamais aux ventes des boutiques. |
-| Autorisation de mise en service | Non acquise | Contrôles GitHub verts sur le SHA exact, preuves des points encore ouverts, validation des mentions sur documents puis décision explicite. |
+| Autorisation de mise en service | Non acquise | La CI ciblée du candidat passe. La recette matérielle, les intégrations hébergées, les mentions des documents et la décision de déploiement restent distinctes. |
 
-## Résultats vérifiés sur cette version
+## Qualification GitHub du candidat `59dd1f2`
+
+- [Qualification client et serveur](https://github.com/nocodescreen-tech/LUMO/actions/runs/48563045052) : types, Vitest, build, Chromium, scénarios PostgreSQL commerciaux et deux commerces, tests de sauvegarde et protections Render réussis. Le scénario de sélection du produit au clavier dans les achats passe.
+- [Démarrage et TLS sur environnement isolé](https://github.com/nocodescreen-tech/LUMO/actions/runs/48563045076) : installation sur base vide et connexion PostgreSQL TLS réussies.
+- Ces deux exécutions concernent [le SHA exact `59dd1f2`](https://github.com/nocodescreen-tech/LUMO/commit/59dd1f27ecab1f3e89b32f76e88c6bf6c21cdd11), pas celui déployé sur le pilote. Elles ne prouvent ni la recette sur matériel, ni une sauvegarde R2 planifiée et restaurée en préproduction.
+
+## Résultats historiques sur `863c654`
 
 - Client : vérification des types, compilation et **96 tests Vitest réussis**.
 - Serveur : **104 tests réussis** sur PostgreSQL isolé et dans les contrôles de démarrage/protection du pilote.
@@ -77,7 +83,8 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 
 ## 5. Conditions de passage à une mise en service
 
-- [ ] **Qualification du commit exact.** Aucun run GitHub Actions n’était attaché au SHA du pilote lors de la vérification. Joindre les contrôles du candidat commercial (dont dépendances et restauration) ; « aucun résultat » n’est pas « succès ».
+- [x] **CI ciblée du candidat `59dd1f2`.** Les deux liens ci-dessus attestent le résultat pour ce SHA exact uniquement.
+- [ ] **Qualification de la version mise en service.** Confirmer le SHA déployé, vérifier les parcours concernés sur l’environnement autorisé, et joindre les preuves de dépendances et de restauration pour la version retenue.
 - [ ] **Matériel et circuit réel.** Joindre résultats Android, lecteur, rouleaux 58/80, parcours de la section 2 et preuve de séparation entre entreprises fictives.
 - [ ] **Intégrations et récupération.** Joindre preuves externes authentification, sauvegarde indépendante + restauration et performances de préproduction. Confirmer les limites de la démo gratuite ; ne pas promettre de délai de réponse.
 - [ ] **Approbation et retour arrière.** Valider mentions, décision de déploiement et procédure de rollback pour la version exacte. Ne pas toucher à la production ni aux données réelles pour la recette.
