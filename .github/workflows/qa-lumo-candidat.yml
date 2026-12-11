@@ -71,6 +71,15 @@ jobs:
       - run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
       - run: npm test -- --runInBand tests/backupCron.postgres.test.js tests/backupStorage.test.js tests/backupArchiveCopies.test.js tests/backupRemoteArchive.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
+      - name: Réinitialiser uniquement la base du service PostgreSQL de test
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          test "$DB_NAME_TEST" = lumo_commercial_test
+          docker exec "$PG_CONTAINER" dropdb -U "$DB_USER" --force lumo_commercial_test
+          docker exec "$PG_CONTAINER" createdb -U "$DB_USER" lumo_commercial_test
       - run: npm test -- --runInBand tests/twoShopsJourney.postgres.test.js
       - run: npm test -- --runInBand tests/renderPilot.test.js
       - name: Restaurer un dump PostgreSQL fictif et comparer la base
@@ -82,6 +91,8 @@ jobs:
           scratch="$(mktemp -d)"
           trap 'rm -rf -- "$scratch"' EXIT
           dump="$scratch/lumo.dump"
+          guard="$(docker exec "$PG_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME_TEST" -At -v ON_ERROR_STOP=1 -c "SELECT tgenabled FROM pg_trigger WHERE tgrelid = 'public.\"JournalEntries\"'::regclass AND tgname = 'lumo_journal_immutable'")"
+          test "$guard" = O
           docker exec "$PG_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner --no-privileges "$DB_NAME_TEST" > "$dump"
           test -s "$dump"
           sha256sum "$dump" > "$scratch/dump.sha256"
