@@ -73,3 +73,27 @@ jobs:
       - run: npm test -- --runInBand tests/commercial.integration.test.js
       - run: npm test -- --runInBand tests/twoShopsJourney.postgres.test.js
       - run: npm test -- --runInBand tests/renderPilot.test.js
+      - name: Restaurer un dump PostgreSQL fictif et comparer la base
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          dump="$scratch/lumo.dump"
+          docker exec "$PG_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner --no-privileges "$DB_NAME_TEST" > "$dump"
+          test -s "$dump"
+          sha256sum "$dump" > "$scratch/dump.sha256"
+          docker exec "$PG_CONTAINER" createdb -U "$DB_USER" lumo_recovery_drill
+          sha256sum --check --status "$scratch/dump.sha256"
+          docker exec -i "$PG_CONTAINER" pg_restore -U "$DB_USER" --single-transaction --exit-on-error --no-owner --no-privileges -d lumo_recovery_drill < "$dump"
+          node scripts/verify-recovery-drill.cjs
+          # Negative control only on the disposable copy, never the source.
+          docker exec "$PG_CONTAINER" psql -U "$DB_USER" -d lumo_recovery_drill -v ON_ERROR_STOP=1 -c 'ALTER TABLE "JournalEntries" DISABLE TRIGGER lumo_journal_immutable;'
+          if node scripts/verify-recovery-drill.cjs > "$scratch/negative.log" 2>&1; then
+            echo 'Restauration rejetée : le contrôle a accepté un journal sans protection.'
+            exit 1
+          fi
+          grep -q 'Recovery schema differs in: .*lumo_journal_immutable' "$scratch/negative.log"
+          echo 'Contrôle négatif réussi : protection du journal désactivée détectée.'

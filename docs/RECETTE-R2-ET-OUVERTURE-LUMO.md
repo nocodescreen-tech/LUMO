@@ -41,3 +41,7 @@ Rejouer dans `client/`, après compilation : `LUMO_REPORTS_SMOKE_ONLY=1 LUMO_REP
 - [ ] **Mise en service** : même SHA pour le candidat, rapport CI et dépendances, test TLS de l’hôte retenu, vérification du cycle planifié, critères d’exploitation et retour arrière approuvé. Aucun lancement commercial déclaré à partir de la seule recette R2.
 
 Voir [la checklist commerciale détaillée](RECETTE-COMMERCIALE-LUMO.md).
+
+### Rejeu de PostgreSQL sur le candidat QA
+
+Le job serveur de `qa-lumo-candidat.yml` utilise uniquement ses données fictives. Il calcule le SHA-256 du dump local, le revérifie avant une restauration atomique dans une deuxième base jetable et compare le contenu, les séquences, les contraintes, les index et les déclencheurs des deux bases. Le contrôle négatif doit ensuite détecter la désactivation du garde-fou du journal sur la seule copie. Le journal du job est la preuve pour le SHA testé ; aucun dump n’est publié. Cet exercice ne restaure pas une archive logique R2 et ne valide ni le planning hébergé ni un accès Cloudflare depuis Render.
