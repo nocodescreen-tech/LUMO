@@ -1,0 +1,139 @@
+// Isolated browser acceptance: no mock responses for authentication, POS or documents.
+'use strict';
+const assert = require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {randomBytes}=require('node:crypto');
+const {mkdtemp,readFile,rm}=require('node:fs/promises');
+const {tmpdir}=require('node:os');
+const path=require('node:path');
+const {once}=require('node:events');
+const env=process.env;
+if(env.NODE_ENV!=='test'||env.LUMO_RUN_BROWSER_POSTGRES!=='1'||env.DB_HOST!=='127.0.0.1'||
+   env.DB_NAME_TEST!=='lumo_browser_qa'||env.DB_USER!=='lumo_browser_qa'||env.DATABASE_URL||
+   typeof env.JWT_SECRET!=='string'||!env.JWT_SECRET.startsWith('lumo-test-only-')){
+ throw Error('Dedicated, disposable localhost PostgreSQL fixture required');
+}
+const express=require('express');
+const {sequelize}=require('../config/database');
+if(sequelize.config.host!=='127.0.0.1'||sequelize.config.database!=='lumo_browser_qa'||sequelize.config.username!=='lumo_browser_qa'){
+ throw Error('Database configuration changed after environment loading');
+}
+const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry}=require('../models');
+const email='browser-recette@example.com',password='Lumo-QA-Only!2026';
+const name='Article recette navigateur';
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function wait(label,check){
+ const until=Date.now()+15000;let error;
+ while(Date.now()<until){try{const value=await check();if(value)return value;}catch(e){error=e;}await pause(100);}
+ throw Error('Étape non confirmée : '+label+(error?' ('+error.message+')':''));
+}
+async function main(){
+ let chrome,ws,server,profile;
+ try{
+  const [relations]=await sequelize.query("SELECT count(*)::int AS count FROM pg_tables WHERE schemaname='public'");
+  assert.equal(relations[0].count,0,'Fixture database must start empty');
+  await sequelize.sync();
+  await require('../migrations/run')();
+  const owner=await User.create({nom:'Recette navigateur',email,motDePasse:password,role:'admin',
+   isVerified:true,isAdminValidated:true,entreprise:{nom:'Boutique fictive',devise:'CDF'},preferences:{language:'fr',currency:'CDF',exchangeRate:2500}});
+  const product=await Product.create({nom:name,prix:7500,prixAchat:5000,devise:'CDF',stock:3,userId:owner.id});
+  const token=require('../utils/generateToken');
+  // Fixture setup only. The browser will authenticate through the real login route.
+  const sessionId=randomBytes(16).toString('hex');
+  await owner.update({activeSessions:[{sessionId}]});
+  const auth=token(owner.id,sessionId).accessToken;
+  const app=express(), api=express.Router();
+  app.use((_req,res,next)=>{
+   res.set('Content-Security-Policy',"connect-src 'self'; img-src 'self' data: blob:; form-action 'self'");
+   next();
+  });
+  app.use(express.json(),require('cookie-parser')());
+  api.use((req,res,next)=>{
+   if(req.path.startsWith('/auth/')&&!['/auth/login','/auth/profile','/auth/refresh'].includes(req.path)){
+    return res.sendStatus(404);
+   }
+   next();
+  });
+  for(const [prefix,file] of Object.entries({
+   auth:'authRoutes',products:'productRoutes',sales:'SaleRoutes',clients:'clientRoutes',
+   cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
+   documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',
+  })) api.use('/'+prefix,require('../routes/'+file));
+  app.use('/api',api);
+  app.use('/api',(_req,res)=>res.sendStatus(404));
+  app.use(require('../middleware/errorHandler'));
+  app.use(express.static(path.resolve(__dirname,'../../client/build')));
+  app.get('*',(_req,res)=>res.sendFile(path.resolve(__dirname,'../../client/build/index.html')));
+  server=app.listen(0,'127.0.0.1');await once(server,'listening');
+  const base='http://127.0.0.1:'+server.address().port;
+  env.CLIENT_URL=base;
+  const opened=await fetch(base+'/api/cash/open',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify({openingBalance:10000})});
+  assert.equal(opened.status,201,'Cash register setup');
+  profile=await mkdtemp(path.join(tmpdir(),'lumo-pos-pg-chromium-'));
+  chrome=spawn(env.CHROME_BIN||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--no-proxy-server','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+  const port=await wait('démarrage de Chromium',async()=>Number((await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]));
+  const [target]=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).filter(t=>t.type==='page');
+  ws=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true})});
+  let seq=0;const calls=new Map();
+  ws.addEventListener('message',({data})=>{const m=JSON.parse(data),p=calls.get(m.id);if(p){calls.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}});
+  const cdp=(method,params={})=>new Promise((resolve,reject)=>{
+   const id=++seq,timer=setTimeout(()=>{calls.delete(id);reject(Error(method+' expiré'));},10000);
+   calls.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));
+  });
+  const run=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.text);return r.result.value;};
+  const select=(selector,value,kind='HTMLInputElement')=>run(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return false;Object.getOwnPropertyDescriptor(${kind}.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event(${kind==='HTMLSelectElement'?"'change'":"'input'"},{bubbles:true}));return true})()`);
+  const click=label=>run(`(()=>{const el=[...document.querySelectorAll('button')].find(b=>b.offsetWidth&&!b.disabled&&b.textContent.trim()===${JSON.stringify(label)});if(!el)return false;el.click();return true})()`);
+  const navigate=route=>cdp('Page.navigate',{url:base+route});
+  await cdp('Page.enable');await cdp('Network.enable');
+  await cdp('Network.setBlockedURLs',{urls:['https://*']});
+  await cdp('Emulation.setDeviceMetricsOverride',{width:412,height:850,deviceScaleFactor:1,mobile:true});
+  await navigate('/login');
+  await wait('formulaire de connexion',()=>select('#login-email',email));
+  assert(await select('input[type=password]',password));
+  await wait('bouton de connexion',()=>click('Se connecter'));
+  await wait('connexion réelle à LUMO',()=>run("location.pathname!=='/login'"));
+  await navigate('/pos');
+  await wait('article et caisse ouverte',()=>run(`document.body.innerText.includes(${JSON.stringify(name)})&&document.body.innerText.includes('Caisse ouverte')&&!!document.querySelector('.lumo-pos-product')`));
+  assert(await run("document.querySelector('.lumo-pos-product').click();true"));
+  await wait('validation du panier',()=>click('Finaliser la vente'));
+  await wait('validation client de passage',()=>click('Client de passage'));
+  const sale=await wait('vente dans PostgreSQL',()=>Sale.findOne({where:{userId:owner.id}}));
+  await wait('aperçu ticket',()=>click('Aperçu du ticket'));
+  const ticketCheck=width=>run(`(()=>{ const html=document.querySelector('.lumo-ticket-paper')?.srcdoc||'';return html.includes('#${sale.id}')&&html.includes(${JSON.stringify(name)})&&html.includes('7,500 CDF')&&html.includes('--ticket-width: ${width}mm')&&!html.includes('SANS VALEUR');})()`);
+  await wait('ticket 80 mm',()=>ticketCheck(80));
+  assert(await select('.lumo-ticket-panel select','58','HTMLSelectElement'));
+  await wait('ticket 58 mm',()=>ticketCheck(58));
+  const ledgerCount=await JournalEntry.count({where:{userId:owner.id}});
+  assert(ledgerCount>0,'Sale must post journal rows');
+  await owner.reload();
+  await owner.update({preferences:{...owner.preferences,exchangeRate:3200}});
+  await navigate('/documents');
+  if(!await click('Émettre un document')){
+   await wait('onglet Facture',()=>click('Facture commerciale'));
+   await wait('ouvrir la création de facture',()=>click('Émettre un document'));
+  }
+  const saleSelect='select:has(option[value="'+sale.id+'"]):not(:has(option[value="INVOICE"]))';
+  await wait('vente liée disponible',()=>select(saleSelect,String(sale.id),'HTMLSelectElement'));
+  await wait('enregistrer la facture',()=>click('Enregistrer'));
+  const doc=await wait('facture PostgreSQL',()=>CommercialDocument.findOne({where:{userId:owner.id,type:'INVOICE',saleId:sale.id}}));
+  await wait('facture affichée',()=>run(`document.body.innerText.includes(${JSON.stringify(doc.number)})&&document.body.innerText.includes('Vente #${sale.id}')`));
+  assert.equal(doc.currency,'CDF');
+  assert.equal(Number(doc.rate),2500,'Invoice must retain the original sale exchange rate');
+  assert.equal(Number(doc.total),7500);
+  assert.equal(doc.lines[0].name,name);
+  assert.equal(await CommercialDocument.count({where:{userId:owner.id,type:'INVOICE',saleId:sale.id}}),1);
+  assert.equal(await DocumentEvent.count({where:{documentId:doc.id,kind:'ISSUED'}}),1);
+  assert.equal(await Sale.count({where:{userId:owner.id}}),1);
+  assert.equal(Number((await product.reload()).stock),2);
+  assert.equal(await JournalEntry.count({where:{userId:owner.id}}),ledgerCount);
+  console.log('Chromium → API → PostgreSQL : 1 vente, stock 3 → 2, tickets 58/80 mm, 1 facture à 7 500 CDF au taux historique et aucune nouvelle écriture de caisse.');
+ } finally {
+  ws?.close();
+  if(chrome&&chrome.exitCode===null){chrome.kill();await Promise.race([once(chrome,'exit').catch(()=>{}),pause(1000)]);if(chrome.exitCode===null&&chrome.signalCode===null)chrome.kill('SIGKILL');}
+  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
+  await sequelize.close();
+  if(profile)await rm(profile,{recursive:true,force:true,maxRetries:3});
+ }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});

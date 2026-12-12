@@ -108,3 +108,46 @@ jobs:
           fi
           grep -q 'Recovery schema differs in: .*lumo_journal_immutable' "$scratch/negative.log"
           echo 'Contrôle négatif réussi : protection du journal désactivée détectée.'
+  caisse-navigateur-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_USER: lumo_browser_qa
+          POSTGRES_PASSWORD: lumo-browser-fixture-not-a-secret
+          POSTGRES_DB: lumo_browser_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumo_browser_qa -d lumo_browser_qa"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Compiler le client
+        working-directory: client
+        env:
+          LUMO_PILOT_BUILD: '1'
+        run: |
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          npm run build
+      - name: Tester caisse, ticket et facture sur PostgreSQL fictif
+        working-directory: server
+        env:
+          NODE_ENV: test
+          LUMO_RUN_BROWSER_POSTGRES: '1'
+          DB_NAME_TEST: lumo_browser_qa
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_USER: lumo_browser_qa
+          DB_PASSWORD: lumo-browser-fixture-not-a-secret
+          JWT_SECRET: lumo-test-only-pos-browser-not-for-deployment
+        run: |
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          node scripts/pos-browser-postgres.cjs
