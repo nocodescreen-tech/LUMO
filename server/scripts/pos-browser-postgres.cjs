@@ -18,7 +18,7 @@ const {sequelize}=require('../config/database');
 if(sequelize.config.host!=='127.0.0.1'||sequelize.config.database!=='lumo_browser_qa'||sequelize.config.username!=='lumo_browser_qa'){
  throw Error('Database configuration changed after environment loading');
 }
-const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry,Notification}=require('../models');
+const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry,Notification,InventoryLot}=require('../models');
 const email='browser-recette@example.com',password='Lumo-QA-Only!2026';
 const name='Article recette navigateur';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -217,6 +217,53 @@ async function main(){
   assert.equal(await Notification.count({where:noticeWhere}),1);
   assert((await notice.reload()).archivedAt instanceof Date);
   console.log('Notifications internes : création unique, état lu après rechargement, archivage persistant, aucun renvoi après archivage.');
+
+  // Save a real preference, run the expiry worker and follow its links in Chromium.
+  await wait('ouvrir les préférences d’alertes',()=>click('Préférences'));
+  const expirySelect='.lumo-expiry-notice-setting select';
+  await wait('choisir le délai de sept jours',()=>select(expirySelect,'7','HTMLSelectElement'));
+  await wait('enregistrer les préférences',()=>click('Enregistrer'));
+  await wait('délai enregistré dans PostgreSQL',async()=>(await owner.reload()).preferences.expiryNoticeDays===7);
+  const beforePrefsReload=await run('performance.timeOrigin');
+  await cdp('Page.reload');
+  await wait('préférences rechargées',async()=>await run('performance.timeOrigin')!==beforePrefsReload);
+  await wait('rouvrir les préférences',()=>click('Préférences'));
+  await wait('sept jours toujours sélectionnés',()=>run("document.querySelector('.lumo-expiry-notice-setting select')?.value==='7'"));
+
+  const today=require('../utils/lotService').today();
+  const after=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10);
+  const datedProduct=await Product.create({nom:'Produit daté fictif',prix:1000,devise:'CDF',stock:4,userId:owner.id});
+  await InventoryLot.bulkCreate([
+   ['QA-PERIME',-1,1],['QA-AUJOURDHUI',0,1],['QA-JOUR-7',7,1],['QA-JOUR-8',8,1],['QA-VIDE',0,0],
+  ].map(([code,n,quantity])=>({code,expiresOn:after(n),quantity,userId:owner.id,productId:datedProduct.id,locationKey:0})));
+  const worker=require('../cron/notificationCron');
+  await worker.run('expiry');await worker.run('expiry');
+  const expiryWhere={userId:owner.id,category:'EXPIRY'};
+  assert.equal(await Notification.count({where:expiryWhere}),3);
+  for(const [stage,title,expectedCode,suffix] of [
+   ['expired','Lots périmés','QA-PERIME',''],
+   ['today','Lots qui expirent aujourd’hui','QA-AUJOURDHUI',''],
+   ['near','Lots proches de la péremption','QA-JOUR-7','&days=7'],
+  ]){
+   const target='/inventory?tab=lots&expiry='+stage+suffix;
+   const alert=await Notification.findOne({where:{...expiryWhere,titre:title}});
+   assert.equal(alert?.targetPath,target);
+   assert.equal(alert.lu,false);
+   await navigate('/notifications');
+   await wait('ouvrir '+title,()=>run(`(()=>{
+    const r=[...document.querySelectorAll('.service-console article')].find(a=>a.querySelector('strong')?.textContent===${JSON.stringify(title)});
+    const b=[...r?.querySelectorAll('button')??[]].find(x=>!x.disabled&&x.textContent.trim()==='Voir les lots concernés');
+    if(!b)return false;b.click();return true;
+   })()`));
+   await wait('filtre exact '+stage,()=>run(`location.pathname+location.search===${JSON.stringify(target)}`));
+   await wait('seul le lot concerné apparaît : '+expectedCode,()=>run(`(()=>{
+    const rows=[...document.querySelectorAll('.sa-table tbody tr')];
+    return rows.length===1&&rows[0].innerText.includes(${JSON.stringify(expectedCode)});
+   })()`));
+   assert.equal((await alert.reload()).lu,true);
+  }
+  console.log('Péremption : délai de 7 jours conservé, deux scans sans doublon, trois liens ouvrent chacun le lot attendu.');
+
 
  } finally {
   ws?.close();
