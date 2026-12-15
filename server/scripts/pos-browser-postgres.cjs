@@ -59,21 +59,9 @@ async function main(){
    cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
    documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
-  // Test fixture only: lose the first armed successful sale response *after*
-  // the real controller commits. Do not replace any API data.
-  let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0;
-  app.use('/api/sales',(req,res,next)=>{
-   if(req.method!=='POST'||req.path!=='/')return next();
-   salePosts++;
-   if(!cutNextSale)return next();
-   const json=res.json.bind(res);
-   res.json=body=>{
-    if(res.statusCode!==201||!body?.data?.id)return json(body);
-    cutNextSale=false;
-    lostSaleId=body.data.id;
-    req.socket.destroy();
-    return res;
-   };
+  let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null;
+  app.use('/api/sales',(req,_res,next)=>{
+   if(req.method==='POST'&&req.path==='/')salePosts++;
    next();
   });
   app.use('/api/finance/operations/sale.create',(req,_res,next)=>{
@@ -106,6 +94,21 @@ async function main(){
   const select=(selector,value,kind='HTMLInputElement')=>run(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el)return false;Object.getOwnPropertyDescriptor(${kind}.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event(${kind==='HTMLSelectElement'?"'change'":"'input'"},{bubbles:true}));return true})()`);
   const click=label=>run(`(()=>{const el=[...document.querySelectorAll('button')].find(b=>b.offsetWidth&&!b.disabled&&b.textContent.trim()===${JSON.stringify(label)});if(!el)return false;el.click();return true})()`);
   const navigate=route=>cdp('Page.navigate',{url:base+route});
+  // Drop the response inside Chromium, after Express has committed it.
+  // A server-side socket reset can make Chromium transparently resend.
+  ws.addEventListener('message',({data})=>{
+   const m=JSON.parse(data);
+   if(m.method!=='Fetch.requestPaused')return;
+   const p=m.params;
+   void (async()=>{
+    if(cutNextSale&&p.request.method==='POST'&&p.responseStatusCode===201){
+     const body=await cdp('Fetch.getResponseBody',{requestId:p.requestId});
+     const saleId=JSON.parse(body.base64Encoded?Buffer.from(body.body,'base64').toString('utf8'):body.body).data.id;
+     await cdp('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'});
+     cutNextSale=false;lostSaleId=saleId;
+    }else await cdp('Fetch.continueRequest',{requestId:p.requestId});
+   })().catch(error=>{interceptionError=error;});
+  });
   await cdp('Page.enable');await cdp('Network.enable');
   await cdp('Network.setBlockedURLs',{urls:['https://*']});
   await cdp('Emulation.setDeviceMetricsOverride',{width:412,height:850,deviceScaleFactor:1,mobile:true});
@@ -154,9 +157,11 @@ async function main(){
    `document.body.innerText.includes(${JSON.stringify(name)})&&!!document.querySelector('.lumo-pos-product')`));
   assert(await run("document.querySelector('.lumo-pos-product').click();true"));
   await wait('deuxième panier',()=>click('Finaliser la vente'));
+  await cdp('Fetch.enable',{patterns:[{urlPattern:base+'/api/sales',requestStage:'Response'}]});
   cutNextSale=true;
   await wait('deuxième client de passage',()=>click('Client de passage'));
-  const lostId=await wait('réponse 201 perdue après validation',()=>lostSaleId);
+  const lostId=await wait('réponse 201 perdue après validation',()=>{if(interceptionError)throw interceptionError;return lostSaleId;});
+  await cdp('Fetch.disable');
   assert.notEqual(lostId,sale.id);
   const storedSale=await Sale.findOne({where:{id:lostId,userId:owner.id}});
   assert(storedSale,'The sale must already exist when the response is lost');
@@ -164,8 +169,10 @@ async function main(){
   const postings=await JournalEntry.count({where:{userId:owner.id,reference:String(lostId),event:'SALE'}});
   assert.equal(postings,1,'The second sale must post exactly one cash sale journal entry');
   const journalAfterSale=await JournalEntry.count({where:{userId:owner.id}});
-  await wait('client informé du résultat incertain',()=>run("document.body.innerText.includes('Résultat incertain')"));
+  assert(await run(`sessionStorage.getItem('lumo-financial:'+${owner.id}+':sale.create')!==null`), 'Pending sale receipt key must survive the lost response');
+  const previousDocument=await run('performance.timeOrigin');
   await cdp('Page.reload');
+  await wait('nouveau document après rechargement',async()=>await run('performance.timeOrigin')!==previousDocument);
   await wait('vérifier la dernière vente après rechargement',()=>click('Vérifier la dernière vente'));
   await wait('confirmation de la vente par sa référence',()=>run(
    `document.querySelector('.pc-pending-sale [role="status"]')?.textContent.includes(${JSON.stringify('Vente enregistrée (#'+lostId+')')})`));
