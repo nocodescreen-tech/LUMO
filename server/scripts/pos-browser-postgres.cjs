@@ -59,6 +59,27 @@ async function main(){
    cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
    documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
+  // Test fixture only: lose the first armed successful sale response *after*
+  // the real controller commits. Do not replace any API data.
+  let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0;
+  app.use('/api/sales',(req,res,next)=>{
+   if(req.method!=='POST'||req.path!=='/')return next();
+   salePosts++;
+   if(!cutNextSale)return next();
+   const json=res.json.bind(res);
+   res.json=body=>{
+    if(res.statusCode!==201||!body?.data?.id)return json(body);
+    cutNextSale=false;
+    lostSaleId=body.data.id;
+    req.socket.destroy();
+    return res;
+   };
+   next();
+  });
+  app.use('/api/finance/operations/sale.create',(req,_res,next)=>{
+   if(req.method==='GET')receiptReads++;
+   next();
+  });
   app.use('/api',api);
   app.use('/api',(_req,res)=>res.sendStatus(404));
   app.use(require('../middleware/errorHandler'));
@@ -128,6 +149,36 @@ async function main(){
   assert.equal(Number((await product.reload()).stock),2);
   assert.equal(await JournalEntry.count({where:{userId:owner.id}}),ledgerCount);
   console.log('Chromium → API → PostgreSQL : 1 vente, stock 3 → 2, tickets 58/80 mm, 1 facture à 7 500 CDF au taux historique et aucune nouvelle écriture de caisse.');
+  await navigate('/pos');
+  await wait('caisse prête pour la deuxième vente',()=>run(
+   `document.body.innerText.includes(${JSON.stringify(name)})&&!!document.querySelector('.lumo-pos-product')`));
+  assert(await run("document.querySelector('.lumo-pos-product').click();true"));
+  await wait('deuxième panier',()=>click('Finaliser la vente'));
+  cutNextSale=true;
+  await wait('deuxième client de passage',()=>click('Client de passage'));
+  const lostId=await wait('réponse 201 perdue après validation',()=>lostSaleId);
+  assert.notEqual(lostId,sale.id);
+  const storedSale=await Sale.findOne({where:{id:lostId,userId:owner.id}});
+  assert(storedSale,'The sale must already exist when the response is lost');
+  assert.equal(Number(storedSale.montantTotal),7500);
+  const postings=await JournalEntry.count({where:{userId:owner.id,reference:String(lostId),event:'SALE'}});
+  assert.equal(postings,1,'The second sale must post exactly one cash sale journal entry');
+  const journalAfterSale=await JournalEntry.count({where:{userId:owner.id}});
+  await wait('client informé du résultat incertain',()=>run("document.body.innerText.includes('Résultat incertain')"));
+  await cdp('Page.reload');
+  await wait('vérifier la dernière vente après rechargement',()=>click('Vérifier la dernière vente'));
+  await wait('confirmation de la vente par sa référence',()=>run(
+   `document.querySelector('.pc-pending-sale [role="status"]')?.textContent.includes(${JSON.stringify('Vente enregistrée (#'+lostId+')')})`));
+  assert.equal(receiptReads,1,'The reconciliation must use the read-only receipt endpoint');
+  await navigate('/sales');
+  await wait('vente retrouvée dans l’historique',()=>run(
+   `[...document.querySelectorAll('tbody tr')].some(r=>r.innerText.includes(${JSON.stringify('#'+String(lostId).slice(-6).toUpperCase())}))`));
+  assert.equal(salePosts,2,'Recovery must not submit another sale');
+  assert.equal(await Sale.count({where:{userId:owner.id}}),2);
+  assert.equal(Number((await product.reload()).stock),1);
+  assert.equal(await JournalEntry.count({where:{userId:owner.id}}),journalAfterSale);
+  console.log('Reprise après perte de réponse : 201 coupée après commit, reçu retrouvé après rechargement, aucune seconde écriture.');
+
  } finally {
   ws?.close();
   if(chrome&&chrome.exitCode===null){chrome.kill();await Promise.race([once(chrome,'exit').catch(()=>{}),pause(1000)]);if(chrome.exitCode===null&&chrome.signalCode===null)chrome.kill('SIGKILL');}
