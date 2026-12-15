@@ -18,7 +18,7 @@ const {sequelize}=require('../config/database');
 if(sequelize.config.host!=='127.0.0.1'||sequelize.config.database!=='lumo_browser_qa'||sequelize.config.username!=='lumo_browser_qa'){
  throw Error('Database configuration changed after environment loading');
 }
-const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry}=require('../models');
+const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry,Notification}=require('../models');
 const email='browser-recette@example.com',password='Lumo-QA-Only!2026';
 const name='Article recette navigateur';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -185,6 +185,38 @@ async function main(){
   assert.equal(Number((await product.reload()).stock),1);
   assert.equal(await JournalEntry.count({where:{userId:owner.id}}),journalAfterSale);
   console.log('Reprise après perte de réponse : 201 coupée après commit, reçu retrouvé après rechargement, aucune seconde écriture.');
+
+  // Exercise the real inbox, not the test doubles used by the UI unit tests.
+  await navigate('/notifications');
+  await wait('envoi du test de la boîte interne',()=>click('Tester la boîte'));
+  const noticeWhere={userId:owner.id,titre:'Notification de test'};
+  const notice=await wait('notification persistée non lue',async()=>{
+   const n=await Notification.findOne({where:noticeWhere});
+   return n && n.lu===false && !n.archivedAt && n;
+  });
+  const inbox=fragment=>run(`[...document.querySelectorAll('.service-console article')].some(r=>{
+   const label=r.querySelector('strong')?.textContent;
+   return label==='Notification de test'&&r.textContent.includes(${JSON.stringify(fragment)});
+  })`);
+  await wait('notification non lue affichée',()=>inbox('· Non lue'));
+  await wait('deuxième demande du même test',()=>click('Tester la boîte'));
+  await wait('le test n’est pas recréé',()=>run("document.body.innerText.includes('Le test du jour est déjà dans votre boîte.')"));
+  assert.equal(await Notification.count({where:noticeWhere}),1);
+  await wait('marquer la notification lue',()=>click('Marquer lue'));
+  await wait('lecture persistée',async()=>(await notice.reload()).lu===true);
+  const inboxBeforeReload=await run('performance.timeOrigin');
+  await cdp('Page.reload');
+  await wait('boîte rechargée',async()=>await run('performance.timeOrigin')!==inboxBeforeReload);
+  await wait('notification encore lue',()=>inbox('· Lue'));
+  await wait('ouvrir la confirmation d’archivage',()=>click('Archiver'));
+  await wait('archiver la notification',()=>click('Confirmer l’archivage'));
+  await wait('archivage persisté',async()=>(await notice.reload()).archivedAt instanceof Date);
+  await wait('notification retirée de la boîte après archivage',async()=>await run("!!document.querySelector('.service-console .sa-pager')")&&!await inbox('Notification de test'));
+  await wait('relancer le test après archivage',()=>click('Tester la boîte'));
+  await wait('le test archivé n’est pas recréé',()=>run("document.body.innerText.includes('Le test du jour a déjà été archivé.')"));
+  assert.equal(await Notification.count({where:noticeWhere}),1);
+  assert((await notice.reload()).archivedAt instanceof Date);
+  console.log('Notifications internes : création unique, état lu après rechargement, archivage persistant, aucun renvoi après archivage.');
 
  } finally {
   ws?.close();
