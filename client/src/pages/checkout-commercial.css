@@ -70,3 +70,14 @@
   font-size: .85rem;
   line-height: 1.45;
 }
+
+.pc-checkout-actions { display:flex; flex-wrap:wrap; gap:.65rem; }
+.pc-checkout-progress,.pc-checkout-actions>.pc-network-notice { flex-basis:100%; }
+.pc-checkout-progress:empty { display:none; }
+.pc-checkout-progress { display:flex; gap:.55rem; align-items:center; color:var(--text-main); font-size:.9rem; }
+.pc-sale-success {
+  width:min(100% - 2rem,30rem); box-sizing:border-box; max-height:calc(100dvh - 2rem);
+  overflow:auto; padding:clamp(1rem,5vw,2.5rem); border-radius:22px;
+  text-align:center; background:var(--bg-card); border:1px solid var(--border);
+}
+.pc-sale-success h2 { font-size:clamp(1.4rem,5vw,2.15rem); font-weight:800; margin:0 0 1rem; }

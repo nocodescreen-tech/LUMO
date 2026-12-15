@@ -35,3 +35,23 @@ figure.lumo-hero-sequence { animation-delay:.085s; }
   .lumo-route-enter,.lumo-hero-sequence,.lumo-preview-enter,.lumo-feedback-enter,.pc-cart-count { animation:none!important; }
   .lumo-main .btn-premium,.ac-shell .ac-primary { transition:none!important; scale:1!important; }
 }
+
+/* One operation at a time: consistent pending and result states without moving actions. */
+@keyframes lumo-action-spin { to { transform:rotate(360deg); } }
+.lumo-action-button { min-height:44px; gap:.55rem; }
+.lumo-action-button svg,.lumo-action-feedback svg { flex:none; }
+.lumo-action-button[aria-busy=true] { cursor:wait; }
+.lumo-action-spinner { animation:lumo-action-spin .8s linear infinite; }
+.lumo-action-feedback { display:flex; align-items:flex-start; gap:.55rem; line-height:1.5; }
+.lumo-action-feedback svg { margin-top:.15rem; }
+.lumo-action-feedback[data-tone=success],.lumo-action-feedback[data-tone=warning] {
+  padding:.55rem .7rem; margin-top:.35rem; border:1px solid var(--border);
+  border-inline-start:3px solid currentColor; border-radius:8px;
+  background:var(--bg-card); animation:lumo-crossfade .16s ease-out;
+}
+.lumo-action-feedback[data-tone=success] svg { color:var(--success); }
+.lumo-action-feedback[data-tone=warning] svg { color:var(--danger); }
+.lumo-action-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+@media(prefers-reduced-motion:reduce) {
+  .lumo-action-spinner,.lumo-action-feedback { animation:none!important; }
+}

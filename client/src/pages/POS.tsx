@@ -51,6 +51,8 @@ const POS = () => {
     const navigate = useNavigate();
     const [products, setProducts] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [recordingSale,setRecordingSale]=useState(false);
+    const saleSubmitLock=React.useRef(false);
     const [offline, setOffline] = useState(() => !navigator.onLine);
     const [recheckingConnection, setRecheckingConnection] = useState(false);
     // A browser online event only permits reads. Wait for the server before taking a payment.
@@ -471,13 +473,15 @@ const POS = () => {
     };
 
     const executeSale = async (finalClientName: string, finalClientPhone: string, finalClientEmail: string = '') => {
+        if(saleSubmitLock.current)return;
         if (!cart.length || tenderBlocked) { if(tenderBlocked) toast.error(tender.state === 'invalid' ? invalidTenderMessage : t('insufficientAmount')); return; }
         if(catalogError||cashCheckFailed||cashBranchRef.current===null||checkingSession||(enabledModules?.includes('cash')&&!cashSession)||(staffMode&&staffLocation?.actor!==user?.id)){toast.error('Actualisez le catalogue et l’emplacement avant de vendre.');return;}
         if(!navigator.onLine||networkBlocked){toast.error(offlineMessage);return;}
         const identifiers=cart.filter(item=>item.serialTracked).flatMap(item=>(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim().toUpperCase()).filter(Boolean));
         if(cart.some(item=>item.serialTracked&&(item.serialInput||'').split(/[,\n]+/).map(s=>s.trim()).filter(Boolean).length!==item.quantite)||new Set(identifiers).size!==identifiers.length){toast.error('Indiquez un numéro de série distinct par appareil.');return;}
         if(isCreditPayment&&(!Number.isFinite(Number(deposit||0))||Number(deposit||0)<0||Number(deposit||0)>=getSaleTotal())){toast.error('Acompte inférieur au montant total requis.');return;}
-        setLoading(true);
+        saleSubmitLock.current=true;
+        setRecordingSale(true);
         setClientName(finalClientName);
         setClientPhone(finalClientPhone);
         setClientEmail(finalClientEmail);
@@ -535,7 +539,8 @@ const POS = () => {
                 toast.error(language==='fr'?'Résultat incertain. Vérifiez la dernière vente avant de réencaisser.':'Result uncertain. Check the last sale before collecting payment again.');
             } else toast.error(error.response?.data?.message || error.message || t('saleError'));
         } finally {
-            setLoading(false);
+            saleSubmitLock.current=false;
+            setRecordingSale(false);
         }
     };
 
@@ -544,7 +549,7 @@ const POS = () => {
         if(localStorage.getItem('pending-sales')) toast.warning(language==='fr'?'Anciennes ventes hors ligne détectées. Vérification manuelle nécessaire; aucune synchronisation automatique.':'Legacy offline sales detected. Manual reconciliation required.');
     },[language]);
 
-    const confirmationBlocked = networkBlocked || loading || checkingSession || cashCheckFailed ||
+    const confirmationBlocked = recordingSale || networkBlocked || loading || checkingSession || cashCheckFailed ||
         catalogError || cashBranch === null || (enabledModules?.includes('cash') && !cashSession);
     if (loading && !networkBlocked && !showClientModal) return <PageSkeleton />;
 
@@ -906,11 +911,11 @@ const POS = () => {
             <AnimatePresence>
                 {showSuccess && (
                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(20px)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <motion.div initial={{ scale: 0.8, y: 20 }} animate={{ scale: 1, y: 0 }} className="premium-card" style={{ padding: '60px', borderRadius: '40px', textAlign: 'center', maxWidth: '500px', background: 'var(--bg-card)', border: '2px solid var(--success)' }}>
+                        <motion.div initial={{ scale: 0.8, y: 20 }} animate={{ scale: 1, y: 0 }} className="premium-card pc-sale-success">
                             <div style={{ width: '100px', height: '100px', borderRadius: '50%', backgroundColor: 'var(--success-glow)', color: 'var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 32px', border: '2px solid var(--success)' }}>
                                 <CheckCircle2 size={60} />
                             </div>
-                            <h2 style={{ fontSize: '2.5rem', fontWeight: 800, marginBottom: '16px' }}>{t('saleSuccessful')}</h2>
+                            <h2 role="status">{t('saleSuccessful')}</h2>
                             {canPrint() && (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '40px' }}>
                                 <button onClick={() => setTicketPreview(true)} className="btn-hover" style={{ padding: '20px', borderRadius: '20px', border: '1px solid var(--border)', background: 'var(--bg-main)', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
@@ -938,7 +943,7 @@ const POS = () => {
                         <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="premium-card" style={{ width: '100%', maxWidth: '450px', padding: '24px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
                                 <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0 }}>{t('checkoutCustomer')}</h2>
-                                <button onClick={() => setShowClientModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={24} /></button>
+                                <button disabled={recordingSale} aria-label={fr?'Fermer':'Close'} onClick={() => setShowClientModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}><X size={24} /></button>
                             </div>
 
                             <div style={{ marginBottom: '20px' }}>
@@ -1007,11 +1012,12 @@ const POS = () => {
                                 />
                             </div>
 
-                            <div style={{ display: 'flex', gap: '12px' }}>
+                            <div className="pc-checkout-actions">
+                                <div role="status" className="pc-checkout-progress">{recordingSale&&<><Loader2 size={18} aria-hidden="true" className="lumo-action-spinner"/>{fr?'Enregistrement de la vente…':'Recording sale…'}</>}</div>
                                 {networkBlocked&&<p className="pc-network-notice" role="status">{offline?offlineMessage:(fr?'Vérification en cours…':'Checking…')}</p>}
-                                {!networkBlocked&&confirmationBlocked&&!loading&&<p className="pc-network-notice" role="status">{fr?'Vente en pause : fermez cette fenêtre pour vérifier le catalogue et la caisse.':'Sale paused: close this window to check the catalogue and register.'}</p>}
-                                <button disabled={confirmationBlocked || tenderBlocked} onClick={() => executeSale(t('walkInClient'), '', '')} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('walkInCustomerBtn')}</button>
-                                <button disabled={confirmationBlocked || tenderBlocked} onClick={() => executeSale(clientSearch || t('walkInClient'), clientPhone, clientEmail)} className="btn-premium primary" style={{ flex: 1, padding: '16px' }}>{t('confirm')}</button>
+                                {!recordingSale&&!networkBlocked&&confirmationBlocked&&!loading&&<p className="pc-network-notice" role="status">{fr?'Vente en pause : fermez cette fenêtre pour vérifier le catalogue et la caisse.':'Sale paused: close this window to check the catalogue and register.'}</p>}
+                                <button disabled={confirmationBlocked || tenderBlocked} aria-busy={recordingSale} onClick={() => executeSale(t('walkInClient'), '', '')} className="btn-premium secondary" style={{ flex: 1, padding: '16px' }}>{t('walkInCustomerBtn')}</button>
+                                <button disabled={confirmationBlocked || tenderBlocked} aria-busy={recordingSale} onClick={() => executeSale(clientSearch || t('walkInClient'), clientPhone, clientEmail)} className="btn-premium primary" style={{ flex: 1, padding: '16px' }}>{t('confirm')}</button>
                             </div>
                         </motion.div>
                     </div>

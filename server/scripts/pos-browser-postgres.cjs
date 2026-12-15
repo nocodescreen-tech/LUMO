@@ -18,7 +18,7 @@ const {sequelize}=require('../config/database');
 if(sequelize.config.host!=='127.0.0.1'||sequelize.config.database!=='lumo_browser_qa'||sequelize.config.username!=='lumo_browser_qa'){
  throw Error('Database configuration changed after environment loading');
 }
-const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry,Notification,InventoryLot}=require('../models');
+const {User,Product,Sale,CommercialDocument,DocumentEvent,JournalEntry,Notification,InventoryLot,CashSession}=require('../models');
 const email='browser-recette@example.com',password='Lumo-QA-Only!2026';
 const name='Article recette navigateur';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -59,7 +59,7 @@ async function main(){
    cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
    documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
-  let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null;
+  let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null,heldRefund=null;
   app.use('/api/sales',(req,_res,next)=>{
    if(req.method==='POST'&&req.path==='/')salePosts++;
    next();
@@ -101,9 +101,11 @@ async function main(){
    if(m.method!=='Fetch.requestPaused')return;
    const p=m.params;
    void (async()=>{
+    if(p.request.url.endsWith('/refund')&&p.request.method==='POST'&&p.responseStatusCode===200){heldRefund=p.requestId;return;}
     if(cutNextSale&&p.request.method==='POST'&&p.responseStatusCode===201){
      const body=await cdp('Fetch.getResponseBody',{requestId:p.requestId});
      const saleId=JSON.parse(body.base64Encoded?Buffer.from(body.body,'base64').toString('utf8'):body.body).data.id;
+     await wait('encaissement en cours sans confirmation prématurée',()=>run("document.querySelector('.pc-checkout-progress')?.textContent.includes('Enregistrement de la vente') && document.querySelectorAll('.pc-checkout-actions button[aria-busy=true]:disabled').length===2 && !document.querySelector('.pc-sale-success')"));
      await cdp('Fetch.failRequest',{requestId:p.requestId,errorReason:'BlockedByClient'});
      cutNextSale=false;lostSaleId=saleId;
     }else await cdp('Fetch.continueRequest',{requestId:p.requestId});
@@ -217,6 +219,54 @@ async function main(){
   assert.equal(await Notification.count({where:noticeWhere}),1);
   assert((await notice.reload()).archivedAt instanceof Date);
   console.log('Notifications internes : création unique, état lu après rechargement, archivage persistant, aucun renvoi après archivage.');
+
+  await navigate('/sales');
+  const openSaleActions=()=>run(`(()=>{
+   const b=document.querySelector('[data-sale-actions="${sale.id}"]');if(!b)return false;b.click();return true;
+  })()`);
+  await wait('actions de la vente',openSaleActions);
+  await wait('ouvrir le remboursement',()=>click('Rembourser'));
+  await wait('validation initiale bloquée',()=>run("document.querySelector('.sale-refund-form button[type=submit]')?.disabled===true"));
+  await wait('saisir un motif fictif',()=>run(`(()=>{
+   const el=document.querySelector('.sale-refund-form textarea');if(!el)return false;
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'Retour fictif de recette');
+   el.dispatchEvent(new Event('input',{bubbles:true}));return true;
+  })()`));
+  assert(await run("document.querySelector('.sale-refund-form button[type=submit]').disabled"));
+  assert(await run("document.querySelector('.sale-refund-form input[type=checkbox]').click();true"));
+  const register=await CashSession.findByPk(sale.cashSessionId);
+  const beforeBalance=Number(register.expectedBalance);
+  await cdp('Fetch.enable',{patterns:[{urlPattern:base+'/api/sales/'+sale.id+'/refund',requestStage:'Response'}]});
+  await wait('enregistrer le remboursement',()=>click('Enregistrer le remboursement'));
+  await wait('réponse du remboursement retenue',()=>heldRefund);
+  await wait('état en cours visible sans faux succès',()=>run(`(()=>{
+   const b=document.querySelector('.sale-refund-form button[type=submit]');
+   return b?.disabled&&b.getAttribute('aria-busy')==='true'&&b.textContent.includes('Enregistrement')&&b.querySelector('.lumo-action-spinner')
+    &&!document.body.innerText.includes('Vente remboursée avec succès');
+  })()`));
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  assert.equal(await run("getComputedStyle(document.querySelector('.sale-refund-form .lumo-action-spinner')).animationName"),'none');
+  await cdp('Fetch.continueRequest',{requestId:heldRefund});
+  await cdp('Fetch.disable');
+  const refundedRow=()=>run(`document.querySelector('[data-sale-actions="${sale.id}"]')?.closest('tr')?.innerText.includes('Remboursée')`);
+  await wait('remboursement confirmé dans l’historique',refundedRow);
+  assert.equal((await sale.reload()).statut,'Remboursée');
+  assert.equal(Number((await product.reload()).stock),2);
+  assert.equal(Number((await register.reload()).expectedBalance),beforeBalance-7500);
+  const reversals=await JournalEntry.findAll({where:{userId:owner.id,reference:String(sale.id),event:'REFUND_SALE'}});
+  assert.equal(reversals.length,1);assert.equal(Number(reversals[0].amount),7500);assert.equal(Number(reversals[0].rate),2500);
+  assert.equal(Number((await doc.reload()).total),7500);
+  const beforeRefundReload=await run('performance.timeOrigin');
+  await cdp('Page.reload');
+  await wait('historique du remboursement rechargé',async()=>await run('performance.timeOrigin')!==beforeRefundReload);
+  await wait('remboursement reste marqué',refundedRow);
+  await wait('rouvrir les actions de la vente remboursée',openSaleActions);
+  await wait('menu de la vente remboursée affiché',()=>run(`document.querySelector('[data-sale-actions="${sale.id}"]')?.getAttribute('aria-expanded')==='true'`));
+  assert.equal(await click('Rembourser'),false,'Already refunded sale must not offer a second refund');
+  await cdp('Emulation.setEmulatedMedia',{features:[]});
+  console.log('Remboursement : motif et confirmation requis, attente accessible, stock et caisse rapprochés, pas de seconde action.');
+  await navigate('/notifications');
+
 
   // Save a real preference, run the expiry worker and follow its links in Chromium.
   await wait('ouvrir les préférences d’alertes',()=>click('Préférences'));

@@ -1,5 +1,5 @@
 import {useRef,useState,type FormEvent} from 'react';
-import {RotateCcw} from 'lucide-react';
+import {AlertCircle, Loader2, RotateCcw} from 'lucide-react';
 import Modal from '../components/common/Modal';
 import {useTranslation} from '../hooks/useTranslation';
 import api from '../api/axios';
@@ -37,8 +37,9 @@ export default function SaleRefundDialog({id,amount,currency,owner,onClose,onSuc
     :fr?'Si la caisse d’origine est clôturée, le propriétaire doit enregistrer le remboursement.':'If the original register is closed, the owner must record the refund.'}</p>
    <label>{fr?'Motif du remboursement':'Refund reason'}<textarea required maxLength={250} rows={2} value={reason} disabled={busy||uncertain} onChange={e=>setReason(e.target.value)}/></label>
    <label className="sa-check"><input type="checkbox" required checked={confirmed} disabled={busy||uncertain} onChange={e=>setConfirmed(e.target.checked)}/>{fr?'Je confirme le remboursement intégral en espèces et le retour des articles.':'I confirm the full cash refund and the return of the items.'}</label>
-   {failure&&<p role="alert">{failure}</p>}
-   <button type="submit" className="btn-premium primary" disabled={busy||!confirmed||!reason.trim()}>{busy?(fr?'Enregistrement…':'Recording…'):(fr?'Enregistrer le remboursement':'Record refund')}</button>
+   {failure&&<div className="lumo-action-feedback" data-tone="warning" role="alert"><AlertCircle size={18} aria-hidden="true"/><span>{failure}</span></div>}
+   <button type="submit" className="btn-premium primary lumo-action-button" aria-busy={busy} disabled={busy||!confirmed||!reason.trim()}>{busy?<Loader2 className="lumo-action-spinner" size={17} aria-hidden="true"/>:<RotateCcw size={17} aria-hidden="true"/>}{busy?(fr?'Enregistrement…':'Recording…'):(fr?'Enregistrer le remboursement':'Record refund')}</button>
+   <span className="lumo-action-sr" role="status">{busy?(fr?'Remboursement en cours.':'Refund in progress.'):''}</span>
   </form>
  </Modal>;
 }
