@@ -101,3 +101,7 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 Pour chaque validation : **date · SHA · environnement · rôle · appareil · scénario · attendu · obtenu · lien ou capture**. N’inscrire aucun identifiant de connexion, archive client, code ou clé. Réexécuter les contrôles touchés après une modification applicative ; une correction de documentation ne change pas la version du pilote.
 
 Voir aussi [la procédure générale de qualification](RELEASE_CANDIDATE.md) et [la répétition matérielle et financière](POS-REHEARSAL.md).
+
+### Profil de facturation : conflit de révision
+
+Recette Chromium à 412 px avec API fictive : si le profil a été modifié ailleurs, le brouillon reste visible mais la saisie et l’enregistrement restent bloqués après le refus 409. Recharger affiche la version la plus récente ; la modification suivante s’enregistre sur cette version. Aucun serveur ou profil de production utilisé.

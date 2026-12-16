@@ -42,8 +42,8 @@ export default function BillingProfile({onClose}:{onClose:()=>void}){
   {loading?<PageSkeleton/>:failed?<LoadFailure compact onRetry={()=>setRevision(n=>n+1)}/>:draft&&profile&&<form className="sa-form" onSubmit={save}>
    <p>{fr?'Ces informations s’appliquent aux nouveaux documents uniquement. Les trois premiers champs reprennent les coordonnées de l’entreprise s’ils sont laissés vides.':'These details apply to new documents only. Leave the first three fields empty to use the business details.'}</p>
    {controls.map(([key,label,en,max])=><label key={key}>{fr?label:en}
-     {key==='footer'||key==='address'?<textarea rows={2} maxLength={max} value={draft[key]} placeholder={profile.fields[key]?'':profile.issuer[key]} onChange={e=>{setDraft({...draft,[key]:e.target.value});setFeedback(null)}}/>:
-     <input type={key==='email'?'email':key==='phone'?'tel':'text'} maxLength={max} value={draft[key]} placeholder={profile.fields[key]?'':profile.issuer[key]} onChange={e=>{setDraft({...draft,[key]:e.target.value});setFeedback(null)}}/>}
+     {key==='footer'||key==='address'?<textarea rows={2} maxLength={max} readOnly={busy||feedback==='conflict'} value={draft[key]} placeholder={profile.fields[key]?'':profile.issuer[key]} onChange={e=>{setDraft({...draft,[key]:e.target.value});setFeedback(null)}}/>:
+     <input type={key==='email'?'email':key==='phone'?'tel':'text'} maxLength={max} readOnly={busy||feedback==='conflict'} value={draft[key]} placeholder={profile.fields[key]?'':profile.issuer[key]} onChange={e=>{setDraft({...draft,[key]:e.target.value});setFeedback(null)}}/>}
    </label>)}
    {feedback==='conflict'&&<div className="sa-notice" role="alert">{fr?'Ce profil a été modifié ailleurs. Recharger annule les changements non enregistrés.':'This profile changed elsewhere. Reloading discards unsaved edits.'} <button type="button" className="sa-button sa-secondary" onClick={()=>setRevision(n=>n+1)}>{fr?'Recharger':'Reload'}</button></div>}
    {feedback==='error'&&<p role="alert">{fr?'Profil non enregistré. Vérifiez les champs puis réessayez.':'Profile not saved. Check your details and try again.'}</p>}

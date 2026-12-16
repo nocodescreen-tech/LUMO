@@ -595,6 +595,28 @@ try{
    await evaluate(`document.querySelector('.lumo-modal form button.sa-primary').click()`);
    await wait(()=>evaluate(`document.querySelector('.lumo-modal [role=status]')?.textContent.includes('enregistré')`));
    if(billingFixture.fields.name!=='Boutique de recette'||billingFixture.revision!==1)throw Error('Billing profile did not persist through API');
+   const editBillingName=async name=>evaluate(`(() => {
+     const input=document.querySelector('.lumo-modal form input');
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(name)});
+     input.dispatchEvent(new Event('input',{bubbles:true}));
+   })()`);
+   await editBillingName('Brouillon local');
+   billingFixture={revision:2,fields:{...billingFixture.fields,name:'Profil modifié ailleurs'},issuer:{name:'Profil modifié ailleurs'}};
+   await evaluate(`document.querySelector('.lumo-modal form button.sa-primary').click()`);
+   await wait(()=>evaluate(`document.querySelector('.lumo-modal [role=alert]')?.textContent.includes('modifié ailleurs')`));
+   if(!await evaluate(`document.querySelector('.lumo-modal form input').value==='Brouillon local' &&
+    document.querySelector('.lumo-modal form input').readOnly &&
+    document.querySelector('.lumo-modal form button.sa-primary').disabled &&
+    !document.querySelector('.lumo-modal form [role=status]')`))throw Error('Conflict must preserve the draft and lock edits until reload');
+   if(billingFixture.revision!==2||billingFixture.fields.name!=='Profil modifié ailleurs')throw Error('A stale update overwrote newer billing settings');
+   await evaluate(`document.querySelector('.lumo-modal [role=alert] button').click()`);
+   await wait(()=>evaluate(`document.querySelector('.lumo-modal form input')?.value==='Profil modifié ailleurs' && !document.querySelector('.lumo-modal form input')?.readOnly`));
+   await editBillingName('Profil réconcilié');
+   await evaluate(`document.querySelector('.lumo-modal form button.sa-primary').click()`);
+   await wait(()=>evaluate(`document.querySelector('.lumo-modal [role=status]')?.textContent.includes('enregistré')`));
+   if(billingFixture.revision!==3||billingFixture.fields.name!=='Profil réconcilié')throw Error('Could not save against the latest revision');
+   results.push({route:'/documents',width:412,checks:'billing conflict preserves the local draft and prevents stale edits until refreshing the newer revision',synthetic:true});
+
    await evaluate(`document.querySelector('.lumo-modal-close').click()`);
    await wait(()=>evaluate(`!document.querySelector('.lumo-modal')`));
   }
