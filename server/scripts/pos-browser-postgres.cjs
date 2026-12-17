@@ -314,6 +314,44 @@ async function main(){
   }
   console.log('Péremption : délai de 7 jours conservé, deux scans sans doublon, trois liens ouvrent chacun le lot attendu.');
 
+  // Exercise the actual 409 against PostgreSQL, not a browser response fixture.
+  const billingUrl=base+'/api/documents/billing-profile';
+  const billingHeaders={Authorization:'Bearer '+auth,'Content-Type':'application/json'};
+  const [externalRead,externalWrite]=['GET','PUT'].map(method=>async body=>{
+   const response=await fetch(billingUrl,{method,headers:billingHeaders,body:body?JSON.stringify(body):undefined});
+   assert.equal(response.status,200,'Billing profile '+method+' from a separate session');
+   return (await response.json()).data;
+  });
+  const beforeBilling=await externalRead();
+  const nameInput='.lumo-modal form input';
+  await navigate('/documents');
+  await wait('ouvrir le profil de facturation',()=>click('Profil de facturation'));
+  await wait('saisir le brouillon de facturation',()=>select(nameInput,'Brouillon local QA'));
+  const concurrent=await externalWrite({revision:beforeBilling.revision,fields:{...beforeBilling.fields,name:'Profil concurrent QA'}});
+  assert.equal(concurrent.revision,beforeBilling.revision+1);
+  const submitBilling=()=>run("(()=>{const b=document.querySelector('.lumo-modal form button.sa-primary');if(!b||b.disabled)return false;b.click();return true})()");
+  await wait('soumettre le brouillon devenu obsolète',submitBilling);
+  await wait('conflit réel, brouillon intact et saisie bloquée',()=>run(`(()=>{
+   const input=document.querySelector(${JSON.stringify(nameInput)});
+   return document.querySelector('.lumo-modal [role=alert]')?.textContent.includes('modifié ailleurs')
+    &&input?.value==='Brouillon local QA'&&input.readOnly
+    &&document.querySelector('.lumo-modal form button.sa-primary')?.disabled
+    &&!document.querySelector('.lumo-modal form [role=status]');
+  })()`));
+  assert.deepEqual(await externalRead(),concurrent,'Stale draft must not overwrite the persisted revision');
+  await wait('recharger la dernière révision',()=>run("(()=>{const b=document.querySelector('.lumo-modal [role=alert] button');if(!b||b.disabled)return false;b.click();return true})()"));
+  await wait('version concurrente chargée et modifiable',()=>run("document.querySelector('.lumo-modal form input')?.value==='Profil concurrent QA' && !document.querySelector('.lumo-modal form input')?.readOnly"));
+  assert(await select(nameInput,'Profil réconcilié QA'));
+  await wait('enregistrer sur la révision actualisée',submitBilling);
+  await wait('confirmation affichée après enregistrement',()=>run("document.querySelector('.lumo-modal [role=status]')?.textContent.includes('enregistré')"));
+  const reconciled=await externalRead();
+  assert.equal(reconciled.revision,concurrent.revision+1);
+  assert.equal(reconciled.fields.name,'Profil réconcilié QA');
+  const persisted=await require('../models').GlobalSetting.findOne({where:{key:'document_issuer_v1:'+owner.id}});
+  assert.deepEqual(JSON.parse(persisted.value),{revision:reconciled.revision,fields:reconciled.fields});
+  console.log('Facturation : écriture concurrente conservée, brouillon bloqué puis réconcilié dans PostgreSQL.');
+
+
 
  } finally {
   ws?.close();

@@ -105,3 +105,5 @@ Voir aussi [la procédure générale de qualification](RELEASE_CANDIDATE.md) et 
 ### Profil de facturation : conflit de révision
 
 Recette Chromium à 412 px avec API fictive : si le profil a été modifié ailleurs, le brouillon reste visible mais la saisie et l’enregistrement restent bloqués après le refus 409. Recharger affiche la version la plus récente ; la modification suivante s’enregistre sur cette version. Aucun serveur ou profil de production utilisé.
+
+Recette isolée du 17 décembre 2026 : Chromium 158 à 412 px, session propriétaire fictive, API Express et PostgreSQL 16.16. Une seconde session enregistre le profil ; le brouillon devenu obsolète reçoit un HTTP 409, reste lisible sans pouvoir écraser la nouvelle version, puis l’enregistrement réussit après rechargement. La révision et les champs finaux concordent avec PostgreSQL. Le même parcours revérifie caisse, tickets, facture, reprise après réponse perdue, remboursement et notifications. Aucune fusion ni mise en production lors de cette recette.
