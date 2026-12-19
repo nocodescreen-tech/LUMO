@@ -351,6 +351,52 @@ async function main(){
   assert.deepEqual(JSON.parse(persisted.value),{revision:reconciled.revision,fields:reconciled.fields});
   console.log('Facturation : écriture concurrente conservée, brouillon bloqué puis réconcilié dans PostgreSQL.');
 
+  // One real XLSX passes through the Catalogue UI, Express and the same
+  // disposable database. Configurations are independent stock items.
+  const XLSX=require('../../client/node_modules/xlsx');
+  const workbook=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
+   ['Nom','CodeBarre','PrixVente','Stock','Devise','Metadata'],
+   ['Portable QA','00123','12,50',5,'USD',JSON.stringify({RAM:'8 Go',posFamilyName:'Portable QA'})],
+   ['Portable QA','123',15,3,'USD',JSON.stringify({RAM:'3 Go',posFamilyName:'Portable QA'})],
+   ['Cellule numérique',555,12,3,'USD'],
+   ['Tentative de remplacement','00099',99,99,'CDF'],
+  ]),'Produits');
+  const bytes=XLSX.write(workbook,{bookType:'xlsx',type:'base64'});
+  const where={userId:owner.id};
+  const existing=await Product.create({nom:'Produit historique QA',codeBarre:'00099',stock:11,prix:10,devise:'CDF',...where});
+  const beforeCount=await Product.count({where});
+  await navigate('/products');
+  await wait('catalogue et sélecteur XLSX en place',()=>run(`!!document.querySelector('input[accept=".xlsx,.xls"]')&&document.body.innerText.includes('Produit historique QA')`));
+  const upload=()=>run(`(()=>{const el=document.querySelector('input[accept=".xlsx,.xls"]');const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(bytes)}),c=>c.charCodeAt(0))],'Catalogue-fictif.xlsx'));el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+  const preview=()=>run(`(()=>{const pane=document.querySelector('.ic-import-review');return pane?.textContent.includes('00123')&&pane.textContent.includes('Code-barres numérique')&&!!pane.querySelector('input[aria-label="Importer la ligne 3"]')&&!pane.querySelector('input[aria-label="Importer la ligne 4"],input[aria-label="Importer la ligne 5"]')&&[...pane.querySelectorAll('input[type=checkbox]')].every(input=>!input.checked)})()`);
+  assert(await upload());
+  await wait('aperçu sans présélection ni lignes invalides sélectionnables',preview);
+  assert.equal(await Product.count({where}),beforeCount,'Preview must not write');
+  assert(await click('Annuler'));
+  await wait('annulation sans aperçu',()=>run("!document.querySelector('.ic-import-review')"));
+  assert.equal(await Product.count({where}),beforeCount,'Cancel must not write');
+  assert(await upload());
+  await wait('nouvel aperçu sans présélection',preview);
+  assert(await run(`document.querySelector('input[aria-label="Importer la ligne 2"]').click();true`));
+  await wait('créer seulement la ligne choisie',()=>click('Créer 1 produit(s)'));
+  await wait('fin de la confirmation',()=>run("!document.querySelector('.ic-import-review')"));
+  const saved=await Product.findOne({where:{...where,codeBarre:'00123'}});
+  assert(saved,'The exact text barcode must reach PostgreSQL');
+  assert.equal(saved.nom,'Portable QA');
+  assert.equal(saved.devise,'USD');
+  assert.equal(Number(saved.prix),12.5);
+  assert.equal(Number(saved.stock),5);
+  assert.equal(saved.metadata.RAM,'8 Go');
+  assert.equal(saved.metadata.posFamilyName,'Portable QA');
+  assert.equal(await Product.count({where:{...where,codeBarre:'123'}}),0);
+  assert.equal(await Product.count({where}),beforeCount+1);
+  await existing.reload();
+  assert.equal(existing.nom,'Produit historique QA');
+  assert.equal(Number(existing.stock),11);
+  assert.equal(Number(existing.prix),10);
+  console.log('Import Excel : zéros initiaux, configuration, sélection explicite et intégrité du catalogue confirmés en PostgreSQL.');
+
 
 
  } finally {

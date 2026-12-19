@@ -75,7 +75,8 @@ Version de référence des tableaux historiques ci-dessous : [`863c654`](https:/
 | Test local | Devis, factures, vente et Excel historique | Le document garde les caractéristiques et le taux de la vente. Une conversion historique inconnue reste vide dans Excel ; aucun taux improvisé. |
 | Test local | Statistiques et exports ciblés | Mobile à 320/360/412 et bureau ; PDF de statistiques avec identité une seule fois et Excel lisible. Conversion fictive 8 125 CDF → 3,25 USD. |
 | À valider | Bibliothèque complète de modèles | Vérifier, pour chaque rapport, PDF/Excel, en-tête sans doublon, dates, totaux, devise et impression multi-page. Validation des mentions et numéros par le responsable avant facturation réelle. |
-| À valider | Import produit et données historiques | Vérifier modèle, aperçu et rejets sur un fichier fictif, puis vérifier que les produits existants demeurent intacts. Pas d’import sur la base commerciale sans procédure approuvée. |
+| Test local | Import Excel du catalogue | Chromium 158 (412 px) → Express → PostgreSQL 16.16 fictif : aperçu sans écriture ni présélection, annulation sans effet, cellule numérique et code existant non sélectionnables. Seule la configuration cochée est enregistrée avec le code texte 00123, le prix USD et ses attributs ; le produit existant reste intact. |
+| À valider | Import de données historiques | Pas d’import sur la base commerciale sans procédure approuvée. Le test du catalogue ne valide pas l’import des données historiques. |
 | À valider | Abonnement réel | Le règlement manuel et les limites sont couverts localement ; aucun paiement en ligne ou renouvellement réel n’est validé. |
 
 ## 4. Assistant et sauvegardes
