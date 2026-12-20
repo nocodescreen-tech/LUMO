@@ -57,7 +57,7 @@ async function main(){
   for(const [prefix,file] of Object.entries({
    auth:'authRoutes',products:'productRoutes',sales:'SaleRoutes',clients:'clientRoutes',
    cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
-   documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',
+   documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',stats:'statsRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
   let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null,heldRefund=null;
   app.use('/api/sales',(req,_res,next)=>{
@@ -188,6 +188,18 @@ async function main(){
   assert.equal(await JournalEntry.count({where:{userId:owner.id}}),journalAfterSale);
   console.log('Reprise après perte de réponse : 201 coupée après commit, reçu retrouvé après rechargement, aucune seconde écriture.');
 
+  // Read the same analytics period before and after the refund, through Chromium.
+  const checkStats=async(quantity,revenue)=>{
+   await navigate('/stats');
+   await wait('classement réel après les écritures de caisse',()=>run(`(()=>{
+    const row=[...document.querySelectorAll('.lumo-stats-ranked')].find(r=>r.querySelector('strong')?.textContent===${JSON.stringify(name)});
+    const label=row?.querySelector('.lumo-stats-ranked-label p')?.textContent.trim();
+    const amount=row?.querySelector('.lumo-stats-ranked-amount > div')?.textContent.replace(/[^0-9]/g,'');
+    return label?.startsWith(${JSON.stringify(String(quantity)+' ')}) && amount===${JSON.stringify(String(revenue))};
+   })()`));
+  };
+  await checkStats(2,15000);
+
   // Exercise the real inbox, not the test doubles used by the UI unit tests.
   await navigate('/notifications');
   await wait('envoi du test de la boîte interne',()=>click('Tester la boîte'));
@@ -265,6 +277,8 @@ async function main(){
   assert.equal(await click('Rembourser'),false,'Already refunded sale must not offer a second refund');
   await cdp('Emulation.setEmulatedMedia',{features:[]});
   console.log('Remboursement : motif et confirmation requis, attente accessible, stock et caisse rapprochés, pas de seconde action.');
+  await checkStats(1,7500);
+  console.log('Statistiques CDF : 2 articles / 15 000 CDF avant remboursement, 1 article / 7 500 CDF après, sans API simulée.');
   await navigate('/notifications');
 
 
