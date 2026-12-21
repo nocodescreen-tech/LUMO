@@ -68,6 +68,11 @@ async function main(){
    if(req.method==='GET')receiptReads++;
    next();
   });
+  let cashClosePosts=0;
+  app.use('/api/cash/close',(req,_res,next)=>{
+   if(req.method==='POST')cashClosePosts++;
+   next();
+  });
   app.use('/api',api);
   app.use('/api',(_req,res)=>res.sendStatus(404));
   app.use(require('../middleware/errorHandler'));
@@ -410,6 +415,42 @@ async function main(){
   assert.equal(Number(existing.stock),11);
   assert.equal(Number(existing.prix),10);
   console.log('Import Excel : zéros initiaux, configuration, sélection explicite et intégrité du catalogue confirmés en PostgreSQL.');
+
+  // Finish the same real POS session from the cash screen, with a counted discrepancy.
+  const unchangedJournal=await JournalEntry.count({where:{userId:owner.id}});
+  assert.equal(Number((await register.reload()).expectedBalance),17500);
+  await navigate('/cash?branchKey=0');
+  await wait('ouvrir la clôture de la caisse centrale',()=>click('Clôturer'));
+  await wait('montant compté',()=>select('.sa-form input[type=number]','17400'));
+  assert(await run("document.querySelector('.sa-form .sa-check input').click();true"));
+  await wait('justification obligatoire pour un écart',()=>run(
+   "document.querySelector('.sa-form .pc-difference strong')?.textContent.includes('-100') && document.querySelector('.sa-form textarea')?.validity.valueMissing"));
+  assert(await click('Confirmer'));
+  assert.equal(cashClosePosts,0,'Unjustified discrepancy must not submit');
+  assert.equal((await register.reload()).status,'OPEN');
+  const reason='Écart fictif de comptage';
+  assert(await select('.sa-form textarea',reason,'HTMLTextAreaElement'));
+  await wait('confirmer la clôture justifiée',()=>click('Confirmer'));
+  await wait('session clôturée dans PostgreSQL',async()=>(await register.reload()).status==='CLOSED');
+  assert.equal(Number(register.expectedBalance),17500);
+  assert.equal(Number(register.closingBalance),17400);
+  assert.equal(Number(register.closedBy),Number(owner.id));
+  assert.equal(register.note,reason);
+  assert.equal(cashClosePosts,1);
+  const historyShowsClose=()=>run(`[...document.querySelectorAll('.pc-cash tbody tr')].some(r=>{
+   const digits=(i)=>r.cells[i]?.textContent.replace(/[^0-9-]/g,'');
+   return r.cells[0]?.querySelector('strong')?.textContent==='#'+${register.id}
+     && r.cells[1]?.textContent.includes('Clôturée') && digits(3)==='17500'
+     && digits(4)==='17400' && digits(5)==='-100';
+  })`);
+  await wait('clôture et écart dans l’historique',historyShowsClose);
+  const beforeCloseReload=await run('performance.timeOrigin');
+  await cdp('Page.reload');
+  await wait('document de clôture rechargé',async()=>await run('performance.timeOrigin')!==beforeCloseReload);
+  await wait('historique de clôture persistant',historyShowsClose);
+  assert.equal(await JournalEntry.count({where:{userId:owner.id}}),unchangedJournal);
+  console.log('Clôture de caisse : écart de -100 CDF justifié, 17 500 CDF attendus / 17 400 comptés, historique persistant et journal inchangé.');
+
 
 
 
