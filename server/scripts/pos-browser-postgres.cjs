@@ -56,7 +56,7 @@ async function main(){
   });
   for(const [prefix,file] of Object.entries({
    auth:'authRoutes',products:'productRoutes',sales:'SaleRoutes',clients:'clientRoutes',
-   cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
+   bar:'barRoutes',cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
    documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',stats:'statsRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
   let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null,heldRefund=null;
@@ -520,6 +520,30 @@ async function main(){
   })()`));
   assert.deepEqual(await snapshot(),cdfBefore,'USD sale must not alter any CDF data');
   console.log('Deux boutiques : catalogue et historique USD isolés, 10 USD encaissés, stock 2 → 1, caisse 20 → 30 USD ; ventes, stock, clôture et journal CDF inchangés.');
+
+  // Activate the optional Bar service from the same real USD session.
+  await navigate('/settings#modules');
+  await wait('activer le module Bar',()=>run(`(()=>{const b=document.querySelector('button[role=switch][aria-label="Service Bar"]');if(!b||b.disabled)return false;b.click();return true})()`));
+  await wait('activation Bar confirmée',()=>run(`document.querySelector('button[role=switch][aria-label="Service Bar"]')?.getAttribute('aria-checked')==='true'`));
+  await navigate('/bar');
+  await wait('créer la table du bar',()=>click('Nouvelle table'));
+  await wait('nom de table',()=>select('.bar-form label input','T1 QA'));
+  await wait('enregistrer la table',()=>click('Enregistrer'));
+  await wait('ouvrir la commande de table',()=>click('Nouvelle commande'));
+  await wait('ajouter un article USD au brouillon',()=>run(`(()=>{const b=[...document.querySelectorAll('.bar-product-list button')].find(x=>x.textContent.includes(${JSON.stringify(usdName)}));if(!b)return false;b.click();return true})()`));
+  await wait('enregistrer le brouillon Bar',()=>click('Enregistrer / actualiser les prix'));
+  const {BarTicket}=require('../models');
+  const barDraft=await wait('commande Bar enregistrée',()=>BarTicket.findOne({where:{userId:usdOwner.id,status:'OPEN'}}).then(r=>r&&Number(r.total)===10?r:null));
+  assert.equal(Number((await usdProduct.reload()).stock),1,'Draft must not deduct stock');
+  await wait('ouvrir confirmation de règlement Bar',()=>click('Régler exactement'));
+  await wait('régler la commande Bar',()=>click('Confirmer l’encaissement'));
+  await wait('commande Bar réglée',async()=>(await barDraft.reload()).status==='PAID');
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);
+  assert.equal(Number((await usdProduct.reload()).stock),0);
+  assert.equal(await Sale.count({where:{userId:usdOwner.id}}),2);
+  assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Bar : activation, création table, commande brouillon, règlement POS (10 USD), caisse 30 → 40, stock 1 → 0 ; CDF intact.');
+
 
 
 

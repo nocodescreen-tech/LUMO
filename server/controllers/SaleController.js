@@ -129,6 +129,7 @@ exports.createSale = async (req, res, next) => {
     if (!owner) throw fail('Entreprise introuvable',404);
     const prior=await ledger.replay(req,'sale.create',transaction);
     if(prior){const existing=await Sale.findOne({where:{id:prior.resourceId,userId},transaction});if(!existing)throw fail('Transaction historique indisponible',409);await transaction.commit();return require('../utils/response').sendResponse(res,200,publicSale(existing,req.user),'Vente déjà enregistrée');}
+    const barTicket=await require('../utils/barService').validateCheckout(req,owner,transaction);
     if(!req.user.parentId&&req.body.warehouseId!=null&&req.user.role!=='admin')throw fail('Sélection d’entrepôt réservée au propriétaire',403);
     const quote=await require('../utils/documentService').validateQuoteSale(req,transaction);
     const wh=await require('../utils/staffScope').resolve(req.user,req.body.warehouseId,transaction);
@@ -308,6 +309,7 @@ exports.createSale = async (req, res, next) => {
     await ledger.post(req,transaction,{event:'SALE',reference:sale.id,debit:credit?'RECEIVABLE':'CASH',credit:'REVENUE',amount:baseAmount,devise:shopCurrency,rate:finalRate,session:credit?null:activeSession});
     await ledger.post(req,transaction,{event:'SALE_COST',reference:sale.id,debit:'COST_OF_GOODS',credit:'INVENTORY',amount:baseCost,devise:shopCurrency,rate:finalRate});
     await require('../utils/documentService').convert(req,quote,sale,transaction);
+    await require('../utils/barService').paid(req,barTicket,sale,transaction);
     await ledger.remember(req,'sale.create',sale.id,transaction);
     await transaction.commit();
     await invalidateCache('stats');

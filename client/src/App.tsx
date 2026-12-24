@@ -14,6 +14,7 @@ import {applyDisplayPreferences} from './design-system/displayPreferences';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Bar = lazy(() => import('./pages/Bar'));
 const POS = lazy(() => import('./pages/POS'));
 const Products = lazy(() => import('./pages/Products'));
 const Clients = lazy(() => import('./pages/Clients'));
@@ -149,6 +150,7 @@ const App = () => {
               {user?.role==='admin'&&<Route path="/subscription" element={<SubscriptionCenter key={user.id}/>} />}
               {can('cash')&&<Route path="/cash" element={<Cash />} />}
               {enabled('pos')&&can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
+              {enabled('bar')&&user?.role==='admin'&&<Route path="/bar" element={<Bar key={user.id}/>}/>}
               {can('products')&&<Route path="/products" element={<Products />} />}
               {can('clients')&&<Route path="/clients" element={<Clients />} />}
               {user?.role==='admin'&&<Route path="/users" element={<UsersPage />} />}

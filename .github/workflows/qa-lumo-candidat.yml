@@ -1,7 +1,7 @@
 name: LUMO validation du candidat
 on:
   push:
-    branches: [qa/lumo-validation-candidat]
+    branches: [qa/lumo-validation-candidat, feat/bar-management-v1]
 permissions:
   contents: read
 jobs:

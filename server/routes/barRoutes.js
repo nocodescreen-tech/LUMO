@@ -1,0 +1,84 @@
+const router=require('express').Router();
+const {protect,authorize}=require('../middleware/authMiddleware');
+const {sequelize}=require('../config/database');
+const {User,BarTable,BarTicket,BarEvent}=require('../models');
+const {sendResponse}=require('../utils/response');
+const {fail}=require('../utils/transactionSafety');
+const svc=require('../utils/barService');
+const lock=async(req,transaction)=>{
+ const owner=await User.findByPk(req.user.tenantId,{transaction,lock:transaction.LOCK.UPDATE});
+ await svc.guard(owner,transaction);return owner;
+};
+const table=async(owner,id,transaction)=>{
+ const row=await BarTable.findOne({where:{id:svc.id(id),userId:owner.id},transaction,lock:transaction?.LOCK.UPDATE});
+ if(!row)throw fail('Table introuvable',404);return row;
+};
+const ticket=async(owner,id,transaction)=>{
+ const row=await BarTicket.findOne({where:{id:svc.id(id),userId:owner.id},transaction,lock:transaction?.LOCK.UPDATE});
+ if(!row)throw fail('Commande introuvable',404);return row;
+};
+router.use(protect,authorize('admin'));
+router.get('/',async(req,res,next)=>{try{
+ const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);
+ const [tables,open,recent]=await Promise.all([
+ BarTable.findAll({where:{userId:owner.id},order:[['zone','ASC'],['name','ASC']],limit:100}),
+ BarTicket.findAll({where:{userId:owner.id,status:'OPEN'},order:[['id','ASC']],limit:100}),
+ BarTicket.findAll({where:{userId:owner.id},order:[['id','DESC']],limit:30})]);
+ return sendResponse(res,200,{tables,open,recent},'Service Bar');
+}catch(e){next(e)}});
+router.post('/tables',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),data=svc.tableInput(req.body);
+  if(await BarTable.count({where:{userId:owner.id},transaction:t})>=100)throw fail('Limite de 100 tables atteinte',409);
+  if((await BarTable.findAll({where:{userId:owner.id},transaction:t})).some(x=>x.name.toLowerCase()===data.name.toLowerCase()&&x.zone.toLowerCase()===data.zone.toLowerCase()))throw fail('Table déjà enregistrée dans cette zone',409);
+  return BarTable.create({userId:owner.id,...data},{transaction:t});
+ });
+ return sendResponse(res,201,result);
+}catch(e){next(e)}});
+router.put('/tables/:id',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),row=await table(owner,req.params.id,t);
+  if(req.body.revision!==row.revision||typeof req.body.active!=='boolean')throw fail('Table modifiée : actualisez',409);
+  if(!req.body.active&&await BarTicket.findOne({where:{userId:owner.id,tableId:row.id,status:'OPEN'},transaction:t}))throw fail('Clôturez la commande de cette table',409);
+  const data=svc.tableInput(req.body);
+  if((await BarTable.findAll({where:{userId:owner.id},transaction:t})).some(x=>x.id!==row.id&&x.name.toLowerCase()===data.name.toLowerCase()&&x.zone.toLowerCase()===data.zone.toLowerCase()))throw fail('Table déjà enregistrée dans cette zone',409);
+  return row.update({...data,active:req.body.active,revision:row.revision+1},{transaction:t});
+ });
+ return sendResponse(res,200,result);
+}catch(e){next(e)}});
+router.post('/tickets',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),tab=await table(owner,req.body.tableId,t);
+  if(!tab.active)throw fail('Table désactivée',409);
+  if(await BarTicket.findOne({where:{userId:owner.id,tableId:tab.id,status:'OPEN'},transaction:t}))throw fail('Cette table a déjà une commande ouverte',409);
+  const draft=await svc.snapshot(owner,req.body.lines||[],t);
+  const row=await BarTicket.create({userId:owner.id,tableId:tab.id,actorId:req.user.id,...draft},{transaction:t});
+  await svc.record(req,row,'OPEN',t);return row;
+ });
+ return sendResponse(res,201,result);
+}catch(e){next(e)}});
+router.put('/tickets/:id',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),row=await ticket(owner,req.params.id,t);
+  if(row.status!=='OPEN'||row.revision!==req.body.revision)throw fail('Commande modifiée ou clôturée',409);
+  const draft=await svc.snapshot(owner,req.body.lines,t);
+  if(row.currency!==draft.currency)throw fail('Devise de commande modifiée',409);
+  await row.update({...draft,revision:row.revision+1},{transaction:t});await svc.record(req,row,'EDIT',t);return row;
+ });
+ return sendResponse(res,200,result);
+}catch(e){next(e)}});
+router.post('/tickets/:id/cancel',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),row=await ticket(owner,req.params.id,t);
+  if(row.status!=='OPEN'||row.revision!==req.body.revision)throw fail('Commande modifiée ou clôturée',409);
+  await row.update({status:'CANCELLED',closeReason:svc.clean(req.body.reason,250),revision:row.revision+1},{transaction:t});
+  await svc.record(req,row,'CANCEL',t);return row;
+ });
+ return sendResponse(res,200,result);
+}catch(e){next(e)}});
+router.get('/tickets/:id',async(req,res,next)=>{try{
+ const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);const row=await ticket(owner,req.params.id);
+ const events=await BarEvent.findAll({where:{userId:owner.id,ticketId:row.id},order:[['revision','DESC']],limit:100});
+ return sendResponse(res,200,{ticket:row,events});
+}catch(e){next(e)}});
+module.exports=router;
