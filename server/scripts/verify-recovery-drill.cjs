@@ -110,7 +110,16 @@ async function verify(config) {
   if (differences.length) throw new Error('Recovery comparison differs in: ' + differences.join(', '));
   const schemaDifferences = [...new Set([...sourceSchema.keys(), ...restoredSchema.keys()])]
     .filter(key => JSON.stringify(sourceSchema.get(key)) !== JSON.stringify(restoredSchema.get(key)));
-  if (schemaDifferences.length) throw new Error('Recovery schema differs in: ' + schemaDifferences.map(key => JSON.parse(key).join(' ')).join(', '));
+  if (schemaDifferences.length) {
+    // For the isolated Bar fixture only, display the constraint expressions rather
+    // than any rows, credentials, or other schema definitions.
+    const barKey=JSON.stringify(['constraint','"BarTables"','bar_table_values']);
+    if (schemaDifferences.includes(barKey)) {
+      console.error('Bar constraint source:', sourceSchema.get(barKey)?.[1]);
+      console.error('Bar constraint restored:', restoredSchema.get(barKey)?.[1]);
+    }
+    throw new Error('Recovery schema differs in: ' + schemaDifferences.map(key => JSON.parse(key).join(' ')).join(', '));
+  }
   const count = kind => [...sourceSchema.values()].filter(value => value[0] === kind).length;
   const triggers=count('trigger'), constraints=count('constraint'), indexes=count('index'), triggerFunctions=count('trigger-function');
   if (!triggers || !constraints || !indexes || !triggerFunctions) throw new Error('Recovery schema has no required safeguards.');
