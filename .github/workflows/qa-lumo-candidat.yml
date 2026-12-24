@@ -69,6 +69,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - run: node --test scripts/email-resend-contract.cjs
       - run: npm test -- --runInBand tests/backupCron.postgres.test.js tests/backupStorage.test.js tests/backupArchiveCopies.test.js tests/backupRemoteArchive.test.js
       - run: npm test -- --runInBand tests/commercial.integration.test.js
       - name: Réinitialiser uniquement la base du service PostgreSQL de test
