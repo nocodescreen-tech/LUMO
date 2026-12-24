@@ -7,7 +7,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS bar_ticket_scope ON "BarTickets"("userId",id);
 CREATE UNIQUE INDEX IF NOT EXISTS bar_one_open_ticket ON "BarTickets"("userId","tableId") WHERE status='OPEN';
 CREATE UNIQUE INDEX IF NOT EXISTS bar_one_sale ON "BarTickets"("saleId") WHERE "saleId" IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS bar_event_revision ON "BarEvents"("userId","ticketId",revision);
-ALTER TABLE "BarTables" ADD CONSTRAINT bar_table_values CHECK(capacity BETWEEN 1 AND 100 AND revision>0 AND length(btrim(name::text))>0 AND length(btrim(zone::text))>0);
+ALTER TABLE "BarTables" ADD CONSTRAINT bar_table_values CHECK(capacity >= 1 AND capacity <= 100 AND revision>0 AND length(btrim(name::text))>0 AND length(btrim(zone::text))>0);
 ALTER TABLE "BarTickets" ADD CONSTRAINT bar_ticket_table_fk FOREIGN KEY("userId","tableId") REFERENCES "BarTables"("userId",id) ON DELETE RESTRICT;
 ALTER TABLE "BarEvents" ADD CONSTRAINT bar_event_ticket_fk FOREIGN KEY("userId","ticketId") REFERENCES "BarTickets"("userId",id) ON DELETE RESTRICT;
 ALTER TABLE "BarTickets" ADD CONSTRAINT bar_ticket_values CHECK(currency IN ('USD','CDF') AND total>=0 AND revision>0 AND jsonb_typeof(lines)='array' AND ((status='OPEN' AND "saleId" IS NULL AND "closeReason" IS NULL) OR (status='PAID' AND "saleId" IS NOT NULL AND "closeReason" IS NULL) OR (status='CANCELLED' AND "saleId" IS NULL AND "closeReason" IS NOT NULL)));
