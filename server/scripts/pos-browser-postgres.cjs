@@ -451,6 +451,77 @@ async function main(){
   assert.equal(await JournalEntry.count({where:{userId:owner.id}}),unchangedJournal);
   console.log('Clôture de caisse : écart de -100 CDF justifié, 17 500 CDF attendus / 17 400 comptés, historique persistant et journal inchangé.');
 
+  // A second independent merchant logs in normally on a fresh browser origin.
+  // Reuse the same disposable database, never the production or Render pilot.
+  const usdEmail='browser-recette-usd@example.com';
+  const usdName='Article exclusif USD QA';
+  const usdOwner=await User.create({nom:'Recette USD',email:usdEmail,motDePasse:password,role:'admin',
+   isVerified:true,isAdminValidated:true,entreprise:{nom:'Boutique fictive USD',devise:'USD'},
+   preferences:{language:'fr',currency:'USD',exchangeRate:2500}});
+  const usdProduct=await Product.create({nom:usdName,prix:10,prixAchat:4,devise:'USD',stock:2,userId:usdOwner.id});
+  const usdSessionId=randomBytes(16).toString('hex');
+  await usdOwner.update({activeSessions:[{sessionId:usdSessionId}]});
+  const usdAuth=token(usdOwner.id,usdSessionId).accessToken;
+  const usdOpened=await fetch(base+'/api/cash/open',{method:'POST',
+   headers:{Authorization:'Bearer '+usdAuth,'Content-Type':'application/json'},
+   body:JSON.stringify({openingBalance:20})});
+  assert.equal(usdOpened.status,201);
+  const usdRegister=await CashSession.findOne({where:{userId:usdOwner.id,status:'OPEN'}});
+  assert(usdRegister);
+  assert.equal(usdRegister.currency,'USD');
+  assert.equal(Number(usdRegister.expectedBalance),20);
+  const snapshot=async()=>{
+   const where={userId:owner.id};
+   return {
+    sales:await Sale.findAll({where,order:[['id','ASC']],raw:true}),
+    journal:await JournalEntry.findAll({where,order:[['id','ASC']],raw:true}),
+    products:await Product.findAll({where,order:[['id','ASC']],raw:true}),
+    sessions:await CashSession.findAll({where,order:[['id','ASC']],raw:true}),
+   };
+  };
+  const cdfBefore=await snapshot();
+
+  await cdp('Page.navigate',{url:'about:blank'});
+  await wait('quitter le document CDF',()=>run("location.href==='about:blank'"));
+  await cdp('Storage.clearDataForOrigin',{origin:base,storageTypes:'all'});
+  await cdp('Network.clearBrowserCookies');
+  await navigate('/login');
+  await wait('formulaire de connexion USD',()=>select('#login-email',usdEmail));
+  assert(await select('input[type=password]',password));
+  await wait('connexion de la boutique USD',()=>click('Se connecter'));
+  await wait('authentification USD',()=>run("location.pathname!=='/login'"));
+  await navigate('/pos');
+  await wait('uniquement le catalogue USD',()=>run(`(()=>{
+   const cards=[...document.querySelectorAll('.lumo-pos-product')];
+   return cards.length===1&&cards[0].textContent.includes(${JSON.stringify(usdName)})
+    &&!document.body.innerText.includes(${JSON.stringify(name)})
+    &&document.body.innerText.includes('Caisse ouverte');
+  })()`));
+  assert(await run("document.querySelector('.lumo-pos-product').click();true"));
+  await wait('finaliser la vente USD',()=>click('Finaliser la vente'));
+  await wait('client de passage USD',()=>click('Client de passage'));
+  const usdSale=await wait('vente USD persistée',()=>Sale.findOne({where:{userId:usdOwner.id}}));
+  assert.equal(usdSale.devise,'USD');
+  assert.equal(Number(usdSale.montantTotal),10);
+  assert.equal(Number(usdSale.cashSessionId),Number(usdRegister.id));
+  assert.equal(Number((await usdProduct.reload()).stock),1);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),30);
+  const usdPostings=await JournalEntry.findAll({where:{userId:usdOwner.id,event:'SALE',reference:String(usdSale.id)}});
+  assert.equal(usdPostings.length,1);
+  assert.equal(Number(usdPostings[0].amount),10);
+  assert.equal(usdPostings[0].currency,'USD');
+  assert.equal(usdPostings[0].debitAccount,'CASH');
+  assert.equal(salePosts,3);
+  await navigate('/sales');
+  await wait('historique USD sans les ventes CDF',()=>run(`(()=>{
+   const rows=[...document.querySelectorAll('tbody tr')];
+   return rows.length===1&&rows[0].innerText.includes('#'+${JSON.stringify(String(usdSale.id).slice(-6).toUpperCase())})
+    &&rows[0].innerText.includes('USD');
+  })()`));
+  assert.deepEqual(await snapshot(),cdfBefore,'USD sale must not alter any CDF data');
+  console.log('Deux boutiques : catalogue et historique USD isolés, 10 USD encaissés, stock 2 → 1, caisse 20 → 30 USD ; ventes, stock, clôture et journal CDF inchangés.');
+
+
 
 
 
