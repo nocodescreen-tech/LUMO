@@ -549,6 +549,25 @@ async function main(){
   assert.equal(await Sale.count({where:{userId:usdOwner.id}}),2);
   assert.deepEqual(await snapshot(),cdfBefore);
   console.log('Bar : brouillon stock intact, service stock 1 → 0 sans encaissement, règlement POS (10 USD) caisse 30 → 40 sans second décrément ; CDF intact.');
+  const liquidItem=await Product.create({nom:'Bouteille QA liquide',prix:15,prixAchat:10.01,devise:'USD',stock:1,userId:usdOwner.id,metadata:{volumeMl:750}});
+  await require('../utils/cache').invalidateCache('products');
+  await navigate('/bar');
+  await wait('sélection liquide disponible',()=>run(`(()=>{const s=document.querySelector('.bar-liquid select');return !!s&&[...s.options].some(o=>o.value===${JSON.stringify(String(liquidItem.id))})})()`));
+  await wait('choisir bouteille physique',()=>select('.bar-liquid select',String(liquidItem.id),'HTMLSelectElement'));
+  await wait('confirmer bouteille pleine',()=>run(`(()=>{const b=document.querySelector('.bar-liquid input[type=checkbox]');if(!b)return false;if(!b.checked)b.click();return b.checked})()`));
+  await wait('ouvrir bouteille scellée',()=>click('Confirmer l’ouverture'));
+  const {BarBottle}=require('../models');
+  const bottle=await wait('stock liquide 750 ml',()=>BarBottle.findOne({where:{userId:usdOwner.id,productId:liquidItem.id}}));
+  assert.equal(bottle.remainingMl,750);assert.equal(Number((await liquidItem.reload()).stock),0);
+  await wait('ouvrir formulaire perte',()=>click('Enregistrer une perte'));
+  await wait('volume perdu',()=>select('.bar-liquid form:last-of-type input[type=number]','50'));
+  await wait('motif perte',()=>select('.bar-liquid form:last-of-type input[maxlength="250"]','Perte test navigateur'));
+  await wait('confirmer perte physique',()=>run(`(()=>{const b=document.querySelector('.bar-liquid form:last-of-type input[type=checkbox]');if(!b)return false;if(!b.checked)b.click();return b.checked})()`));
+  await wait('enregistrer perte 50 ml',()=>click('Confirmer la perte'));
+  await wait('volume 700 ml après perte',async()=>(await bottle.reload()).remainingMl===700);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);assert.equal(Number((await liquidItem.reload()).stock),0);assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Stock liquide : bouteille 750 ml ouverte, stock scellé 1 → 0, perte 50 ml, reste 700 ml ; caisse USD et boutique CDF intactes.');
+
 
 
 
