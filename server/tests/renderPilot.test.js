@@ -167,3 +167,52 @@ test('health returns a safe deployment revision only; R2 and backup keys remain 
   expect(()=>readConfig({...env,LUMO_R2_SECRET_ACCESS_KEY:'fixture'})).toThrow();
   expect(()=>readConfig({...env,LUMO_BACKUP_KEY_HEX:'fixture'})).toThrow();
 });
+
+// The hosted pilot must fail closed if a build is deployed ahead of its schema.
+const {verifyPilotSchema,expectedPilotMigrations}=require('../scripts/start-render-pilot.cjs');
+const tableNames=['BarTables','BarTickets','BarEvents','BarBottles','BarLiquidMovements','BarRecipes','BarRecipeRevisions'];
+const triggerMap={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products'};
+const triggerNames=Object.keys(triggerMap);
+function schemaFixture({rows=expectedPilotMigrations(), tables=tableNames, triggers=triggerNames,wrongRelation=false}={}){
+  return {query:jest.fn().mockResolvedValueOnce([rows])
+    .mockResolvedValueOnce([tables.map(name=>({name}))])
+    .mockResolvedValueOnce([triggers.map(name=>({name,relation:wrongRelation?'WrongTable':triggerMap[name]}))])};
+}
+test('accepts the exact ledger and active Bar schema without writing',async()=>{
+  const sequelize=schemaFixture();
+  expect(expectedPilotMigrations().map(x=>x.name)).toEqual(expect.arrayContaining(['034-bar-service.sql','035-bar-physical-service.sql','036-bar-liquid-stock.sql','037-bar-recipes.sql']));
+  await expect(verifyPilotSchema(sequelize)).resolves.toBeUndefined();
+  expect(sequelize.query).toHaveBeenCalledTimes(3);
+  expect(sequelize.query.mock.calls.every(([sql])=>sql.trim().startsWith('SELECT'))).toBe(true);
+});
+test.each([
+  ['old ledger',()=>({rows:expectedPilotMigrations().slice(0,33)})],
+  ['tampered checksum',()=>({rows:expectedPilotMigrations().map((r,i)=>i===0?{...r,checksum:'bad'}:r)})],
+  ['newer ledger',()=>({rows:[...expectedPilotMigrations(),{name:'038-extra.sql',checksum:'unknown'}]})],
+  ['missing table',()=>({tables:tableNames.slice(1)})],
+  ['missing or disabled guard',()=>({triggers:triggerNames.slice(1)})],
+  ['guards attached to wrong tables',()=>({wrongRelation:true})]
+])('refuses a %s without automatic migration',async(_name,overrides)=>{
+  await expect(verifyPilotSchema(schemaFixture(overrides()))).rejects.toMatchObject({pilotCode:'PILOT_DB_SCHEMA'});
+});
+test.each([{users:true,migrated:false},{users:false,migrated:true}])('rejects a partially initialized database before bootstrap or identity write (%#)',async state=>{
+  const {sequelize,client}=fixtureSocket();
+  client.query.mockResolvedValue({rows:[{name:'lumo_staging_neon_pilot',...state}]});
+  const bootstrap=jest.fn(), User={findOne:jest.fn()};
+  await expect(initialize(cfg,{sequelize,models:{User},bootstrap})).rejects.toMatchObject({pilotCode:'PILOT_DB_SCHEMA'});
+  expect(bootstrap).not.toHaveBeenCalled();
+  expect(User.findOne).not.toHaveBeenCalled();
+});
+test('existing stale schema is rejected before pilot identity is touched',async()=>{
+  const {sequelize,client}=fixtureSocket();
+  client.query.mockResolvedValue({rows:[{name:'lumo_staging_neon_pilot',users:true,migrated:true}]});
+  sequelize.query=schemaFixture({rows:expectedPilotMigrations().slice(0,33)}).query;
+  const bootstrap=jest.fn(), User={findOne:jest.fn()};
+  await expect(initialize(cfg,{sequelize,models:{User},bootstrap})).rejects.toMatchObject({pilotCode:'PILOT_DB_SCHEMA'});
+  expect(bootstrap).not.toHaveBeenCalled();expect(User.findOne).not.toHaveBeenCalled();
+});
+test('health does not misrepresent a rejected schema as operational',async()=>{
+  const app=webPilot(cfg,{api,build:root,ready:()=>verifyPilotSchema(schemaFixture({rows:[]}))});
+  const r=await request(app).get('/pilot-health');
+  expect(r.status).toBe(503);expect(r.body).toEqual({ok:false});
+});
