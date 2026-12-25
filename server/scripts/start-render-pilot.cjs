@@ -144,10 +144,39 @@ async function verifyNeonTarget(sequelize) {
   }
 }
 
+// Existing databases are never upgraded at startup. Reject a stale, partial or
+// mismatched schema before any business request is served. The migration runner
+// remains a separate operation after a verified backup and maintenance window.
+function expectedPilotMigrations() {
+  const dir=path.resolve(__dirname,'../migrations');
+  return fs.readdirSync(dir).filter(name=>/^\d+.*\.sql$/.test(name)).sort().map(name=>({
+    name,checksum:crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,name))).digest('hex')
+  }));
+}
+const barTables=['BarTables','BarTickets','BarEvents','BarBottles','BarLiquidMovements','BarRecipes','BarRecipeRevisions'];
+const barTriggers={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products'};
+function migrationMismatch() {
+  return Object.assign(new Error('Schéma du pilote non conforme. Migration séparée et sauvegarde vérifiée requises.'),{pilotCode:'PILOT_DB_SCHEMA'});
+}
+async function verifyPilotSchema(sequelize, expected=expectedPilotMigrations()) {
+  const [rows]=await sequelize.query('SELECT name,checksum FROM public."LumoSchemaMigrations" ORDER BY name');
+  if(rows.length!==expected.length||expected.some((item,index)=>item.name!==rows[index]?.name||item.checksum!==rows[index]?.checksum))throw migrationMismatch();
+  const [relations]=await sequelize.query(`SELECT c.relname AS name FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind='r' AND c.relname IN (:tables)`,{replacements:{tables:barTables}});
+  const [guards]=await sequelize.query(`SELECT t.tgname AS name,c.relname AS relation FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND NOT t.tgisinternal
+      AND t.tgenabled IN ('O','A') AND t.tgname IN (:triggers)`,{replacements:{triggers:Object.keys(barTriggers)}});
+  if(barTables.some(name=>!relations.some(row=>row.name===name))||Object.entries(barTriggers).some(([name,relation])=>!guards.some(row=>row.name===name&&row.relation===relation)))throw migrationMismatch();
+}
 async function initialize(cfg, {sequelize, models, bootstrap}) {
   const {users,migrated} = await verifyNeonTarget(sequelize);
+  if (users!==migrated) throw migrationMismatch();
   if (!users && !migrated) {
     await bootstrap({apply:true});
+    await verifyPilotSchema(sequelize);
     await sequelize.transaction(async transaction => {
       const owner = await models.User.create({ nom:'Démo LUMO', email:EMAIL, motDePasse:cfg.password, role:'admin',
         isVerified:true, isAdminValidated:true, entreprise:{nom:'Commerce Démo — données fictives',devise:'CDF',exchangeRate:2500},
@@ -158,6 +187,8 @@ async function initialize(cfg, {sequelize, models, bootstrap}) {
         {nom:'Gourde inox (démo)',prix:16,prixAchat:8,devise:'USD',stock:12,categorie:'Accessoires',userId:owner.id}
       ],{transaction});
     });
+  } else {
+    await verifyPilotSchema(sequelize);
   }
   await ensureDemoIdentity(sequelize, models.User, cfg.password);
 }
@@ -186,17 +217,17 @@ async function start() {
   await initialize(cfg, {sequelize, models, bootstrap});
   // Importing the API does not run the ordinary entrypoint or start cron jobs.
   const api = require('../server');
-  webPilot(cfg, {api, build, ready:()=>sequelize.query('SELECT 1'),revision:process.env.RENDER_GIT_COMMIT}).listen(process.env.PORT || 10000, '0.0.0.0', () => {
+  webPilot(cfg, {api, build, ready:()=>verifyPilotSchema(sequelize),revision:process.env.RENDER_GIT_COMMIT}).listen(process.env.PORT || 10000, '0.0.0.0', () => {
     console.log('Pilote LUMO prêt : compte et catalogue fictifs, TLS PostgreSQL vérifié.');
   });
 }
 
 if (require.main === module) start().catch(error => {
   const known = new Set(['PILOT_CONFIG_MODE','PILOT_CONFIG_DB_URI','PILOT_CONFIG_DB_NAME','PILOT_CONFIG_RENDER_URL',
-    'PILOT_CONFIG_SECRETS','PILOT_CONFIG_PROVIDER','PILOT_DB_TLS','PILOT_DB_NAME','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
+    'PILOT_CONFIG_SECRETS','PILOT_CONFIG_PROVIDER','PILOT_DB_TLS','PILOT_DB_NAME','PILOT_DB_SCHEMA','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
     'ECONNREFUSED','28P01','3D000','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
   const code = [error?.pilotCode,error?.code,error?.parent?.code,error?.original?.code].find(value=>known.has(value));
   console.error('Démarrage du pilote refusé ['+(code || 'PILOT_STARTUP')+']. Vérifier la configuration dédiée dans Render.');
   process.exit(1);
 });
-module.exports = {readConfig, webPilot, initialize, verifyNeonTarget, ensureDemoIdentity};
+module.exports = {readConfig, webPilot, initialize, verifyNeonTarget, ensureDemoIdentity, verifyPilotSchema, expectedPilotMigrations};
