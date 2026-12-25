@@ -1909,7 +1909,7 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(await Fournisseur.count({where:{id:disposable.body.data.id,userId:a.id}})).toBe(0);
  });
 
- test('bar tables and draft orders settle atomically through the POS, scoped to owner',async()=>{
+ test('bar service consumes stock once; payment, cancellation and refund never restock consumed items',async()=>{
   const {BarTicket,BarEvent,BarTable}=require('../models');
   const modules=require('../utils/workspaceModules');
   const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'bar-session'}],entreprise:{nom:tag,devise:'CDF'},preferences:{exchangeRate:2500}});
@@ -1936,15 +1936,30 @@ suite('Commercial PostgreSQL integration',()=>{
   const opened=await call('post','/cash/open',{openingBalance:10000});
   expect(opened.status).toBe(201);
   const saleBody={items:[{id:item.id,nom:item.nom,prix:3000,quantite:2}],montantTotal:6000,devise:'CDF',methodePaiement:'Espèces',montantRecu:6000,barTicketId:t.id,barRevision:t.revision,operationId:'bar-checkout-fixture-01'};
-  expect((await call('post','/sales',{...saleBody,montantTotal:3000})).status).toBe(409);
+  expect((await call('post','/sales',saleBody)).status).toBe(409);
   expect(Number((await item.reload()).stock)).toBe(4);
+  const serve={revision:t.revision,operationId:'bar-service-fixture-01'};
+  expect((await call('post','/bar/tickets/'+t.id+'/serve',serve,otherAuth)).status).toBe(404);
+  const served=await Promise.all([call('post','/bar/tickets/'+t.id+'/serve',serve),call('post','/bar/tickets/'+t.id+'/serve',serve)]);
+  expect(served.map(r=>r.status).sort()).toEqual([200,201]);
+  const service=served.find(r=>r.status===201).body.data;
+  expect(service.servedAt).toBeTruthy();expect(service.serviceSnapshot.cost).toBe(2000);
+  expect(Number((await item.reload()).stock)).toBe(2);
+  expect(await Sale.count({where:{userId:owner.id}})).toBe(0);
+  expect(Number((await CashSession.findOne({where:{userId:owner.id,status:'OPEN'}})).expectedBalance)).toBe(10000);
+  expect(await JournalEntry.count({where:{userId:owner.id,event:'BAR_SERVICE_COST',reference:String(t.id)}})).toBe(1);
+  expect((await call('put','/bar/tickets/'+t.id,{revision:service.revision,lines:[]})).status).toBe(409);
+  await item.update({prix:3500,prixAchat:1500}); // historical service fixes price and cost
+  saleBody.barRevision=service.revision;
+  expect((await call('post','/sales',{...saleBody,montantTotal:3000})).status).toBe(409);
+  expect(Number((await item.reload()).stock)).toBe(2);
   const result=await Promise.all([call('post','/sales',saleBody),call('post','/sales',saleBody)]);
   expect(result.map(r=>r.status).sort()).toEqual([200,201]);
   const saleId=result.find(r=>r.status===201).body.data.id;
   expect(await Sale.count({where:{userId:owner.id}})).toBe(1);
   const settled=await BarTicket.findByPk(t.id);
   expect(settled.status).toBe('PAID');expect(Number(settled.saleId)).toBe(Number(saleId));
-  expect(await BarEvent.count({where:{userId:owner.id,ticketId:t.id}})).toBe(2);
+  expect(await BarEvent.count({where:{userId:owner.id,ticketId:t.id}})).toBe(3);
   expect(Number((await item.reload()).stock)).toBe(2);
   expect(Number((await CashSession.findOne({where:{userId:owner.id,status:'OPEN'}})).expectedBalance)).toBe(16000);
   expect(await JournalEntry.count({where:{userId:owner.id,event:'SALE',reference:String(saleId)}})).toBe(1);
@@ -1955,6 +1970,28 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(await Sale.count({where:{userId:owner.id}})).toBe(1);
   expect((await call('get','/bar/tickets/'+t.id,undefined,otherAuth)).status).toBe(404);
   expect(await BarTable.count({where:{userId:other.id}})).toBe(0);
+  expect(await JournalEntry.count({where:{userId:owner.id,event:'SALE_COST',reference:String(saleId)}})).toBe(0);
+  expect(Number((await Sale.findByPk(saleId)).articles[0].prixAchat)).toBe(1000);
+  expect((await call('post','/sales/'+saleId+'/refund',{reason:'Boisson consommée',operationId:'bar-refund-fixture-01'})).status).toBe(409);
+  expect((await call('post','/sales/'+saleId+'/refund',{reason:'Boisson consommée',operationId:'bar-refund-fixture-01',confirmConsumedRefund:true})).status).toBe(200);
+  expect(Number((await item.reload()).stock)).toBe(2);
+  expect(Number((await CashSession.findOne({where:{userId:owner.id,status:'OPEN'}})).expectedBalance)).toBe(10000);
+  expect(await JournalEntry.count({where:{userId:owner.id,event:'REFUND_SALE_COST',reference:String(saleId)}})).toBe(0);
+  const third=await call('post','/bar/tickets',{tableId,lines:[{productId:item.id,quantity:3}]});
+  expect(third.status).toBe(201);
+  expect((await call('post','/bar/tickets/'+third.body.data.id+'/serve',{revision:1,operationId:'bar-service-fixture-02'})).status).toBe(409);
+  expect(Number((await item.reload()).stock)).toBe(2);
+  const edited=await call('put','/bar/tickets/'+third.body.data.id,{revision:1,lines:[{productId:item.id,quantity:1}]});
+  expect(edited.status).toBe(200);
+  const servedThird=await call('post','/bar/tickets/'+third.body.data.id+'/serve',{revision:edited.body.data.revision,operationId:'bar-service-fixture-03'});
+  expect(servedThird.status).toBe(201);expect(Number((await item.reload()).stock)).toBe(1);
+  const cancel={revision:servedThird.body.data.revision,reason:'Offert après service'};
+  expect((await call('post','/bar/tickets/'+third.body.data.id+'/cancel',cancel)).status).toBe(409);
+  expect((await call('post','/bar/tickets/'+third.body.data.id+'/cancel',{...cancel,confirmLoss:true})).status).toBe(200);
+  expect(Number((await item.reload()).stock)).toBe(1);
+  const loss=await JournalEntry.findOne({where:{userId:owner.id,event:'BAR_SERVICE_LOSS',reference:String(third.body.data.id)}});
+  expect(Number(loss.amount)).toBe(1500);expect(loss.debitAccount).toBe('INVENTORY_LOSS');
+  expect(await Sale.count({where:{userId:owner.id}})).toBe(1);
  });
 
 });

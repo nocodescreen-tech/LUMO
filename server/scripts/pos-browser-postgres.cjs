@@ -535,6 +535,12 @@ async function main(){
   const {BarTicket}=require('../models');
   const barDraft=await wait('commande Bar enregistrée',()=>BarTicket.findOne({where:{userId:usdOwner.id,status:'OPEN'}}).then(r=>r&&Number(r.total)===10?r:null));
   assert.equal(Number((await usdProduct.reload()).stock),1,'Draft must not deduct stock');
+  await wait('marquer la commande servie',()=>click('Marquer servie'));
+  await wait('confirmer service physique',()=>click('Confirmer le service'));
+  await wait('service physique confirmé',async()=>!!(await barDraft.reload()).servedAt);
+  assert.equal(Number((await usdProduct.reload()).stock),0);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),30);
+  assert.equal(await Sale.count({where:{userId:usdOwner.id}}),1);
   await wait('ouvrir confirmation de règlement Bar',()=>click('Régler exactement'));
   await wait('régler la commande Bar',()=>click('Confirmer l’encaissement'));
   await wait('commande Bar réglée',async()=>(await barDraft.reload()).status==='PAID');
@@ -542,7 +548,7 @@ async function main(){
   assert.equal(Number((await usdProduct.reload()).stock),0);
   assert.equal(await Sale.count({where:{userId:usdOwner.id}}),2);
   assert.deepEqual(await snapshot(),cdfBefore);
-  console.log('Bar : activation, création table, commande brouillon, règlement POS (10 USD), caisse 30 → 40, stock 1 → 0 ; CDF intact.');
+  console.log('Bar : brouillon stock intact, service stock 1 → 0 sans encaissement, règlement POS (10 USD) caisse 30 → 40 sans second décrément ; CDF intact.');
 
 
 

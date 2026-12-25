@@ -28,3 +28,9 @@ Un même établissement peut gérer bar, boissons, restauration légère et comm
 ## Recette V1
 
 Unitaires : opt-in et dépendance POS, désactivation bloquée si commande ouverte, type activité, conversion et droits. Intégration PostgreSQL : table, ticket, refus des produits étrangers, révision obsolète, double ouverture, prix incohérent, double règlement concurrent, un seul journal et sortie de stock, annulation du brouillon et isolation. Navigateur Chromium : activation depuis les réglages, création table, commande, règlement USD et vérification PostgreSQL sans modifier la boutique CDF. Un résultat de test ne vaut preuve que pour le SHA exact et l'environnement fictif correspondant. Recette smartphone et impression physique distinctes.
+
+## Incrément V2 — consommation physique unitaire (candidat)
+
+Décision propriétaire : le stock sort au service confirmé, la caisse reste inchangée jusqu'au règlement. Une confirmation couvre toutes les lignes enregistrées, avec révision et clé idempotente. Le catalogue et les coûts sont figés à cet instant. Le journal débite le coût des marchandises et crédite le stock, puis le règlement comptabilise les recettes sans seconde sortie ni seconde écriture de coût. Une annulation après service exige motif et confirmation : reclassement du coût en perte sans recrédit physique. Un remboursement intégral d'une vente déjà servie exige confirmation sans retour en stock, inverse le revenu et conserve le coût consommé. Les ventes historiques V1 non marquées servies conservent l'ancien traitement.
+
+Migration 035 additive, après 034 ; compatibilité à vérifier avec sauvegarde/restauration. Service limité aux articles unitaires simples dans le stock central, hors lots, numéros de série et configurations. Recettes en ml, lots et service partiel restent à réaliser : aucune conversion automatique ne doit être déduite des attributs descriptifs.

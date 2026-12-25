@@ -145,7 +145,7 @@ exports.createSale = async (req, res, next) => {
 
     // Optimisation N+1 : Récupérer tous les produits concernés en une seule requête
     const productIds = items.map(item => item.id);
-    const products = await Product.findAll({ where: { id: productIds, userId }, transaction, lock: transaction.LOCK.UPDATE, order: [['id','ASC']] });
+    const products = barTicket ? barTicket.serviceSnapshot.lines.map(l=>({id:l.productId,nom:l.name,prix:l.unitPrice,prixAchat:l.unitCost,devise:l.currency})) : await Product.findAll({ where: { id: productIds, userId }, transaction, lock: transaction.LOCK.UPDATE, order: [['id','ASC']] });
     if (products.length !== new Set(productIds.map(Number)).size) throw fail('Produit introuvable dans cette entreprise',404);
     const productMap = {};
     for (const p of products) {
@@ -161,7 +161,7 @@ exports.createSale = async (req, res, next) => {
     for (const item of items) variantSnapshots.set(item, saleVariantSelection(productMap[item.id], item, Boolean(quote)));
 
     // Déduction du stock et notifications
-    for (const item of items) {
+    for (const item of barTicket ? [] : items) {
       const product = productMap[item.id];
       if (product) {
         const trusted = trustedLine(product,item,saleCurrency,finalRate);
@@ -222,6 +222,7 @@ exports.createSale = async (req, res, next) => {
                       deviseProduit: productDevise,
                       metadata: variantSnapshot.metadata,
                       serialUnits:serialLines.get(item)||[],
+                      ...(barTicket?{barServed:true}:{}),
                     };
         })
       : [];
@@ -307,7 +308,7 @@ exports.createSale = async (req, res, next) => {
     }
     const baseCost=articles.reduce((sum,item)=>sum+convertCurrency(item.prixAchat*item.quantite,item.deviseProduit,shopCurrency,finalRate),0);
     await ledger.post(req,transaction,{event:'SALE',reference:sale.id,debit:credit?'RECEIVABLE':'CASH',credit:'REVENUE',amount:baseAmount,devise:shopCurrency,rate:finalRate,session:credit?null:activeSession});
-    await ledger.post(req,transaction,{event:'SALE_COST',reference:sale.id,debit:'COST_OF_GOODS',credit:'INVENTORY',amount:baseCost,devise:shopCurrency,rate:finalRate});
+    if(!barTicket)await ledger.post(req,transaction,{event:'SALE_COST',reference:sale.id,debit:'COST_OF_GOODS',credit:'INVENTORY',amount:baseCost,devise:shopCurrency,rate:finalRate});
     await require('../utils/documentService').convert(req,quote,sale,transaction);
     await require('../utils/barService').paid(req,barTicket,sale,transaction);
     await ledger.remember(req,'sale.create',sale.id,transaction);
@@ -393,15 +394,20 @@ exports.refundSale=async(req,res,next)=>{
   if(entry&&(entry.currency!==row.accountingCurrency||entry.debitAccount!=='CASH'||entry.creditAccount!=='REVENUE'||entry.cashSessionId!==origin.id||!Number.isFinite(amount)||amount!==expected))throw fail('Écriture d’origine incompatible ; rapprochement nécessaire',409);
   if(Number(session.expectedBalance)<amount||(!late&&Number(session.totalSales)<amount))throw fail('Solde de caisse insuffisant pour le remboursement',409);
   const articles=safeParseArticles(row.articles);if(!articles.length)throw fail('Articles historiques indisponibles',409);
+  const servedTicket=await require('../models').BarTicket.findOne({where:{userId,saleId:row.id},transaction,lock:transaction.LOCK.UPDATE});
+  const consumed=!!servedTicket?.servedAt;
+  if(articles.some(a=>a.barServed===true)!==consumed)throw fail('Provenance de service Bar incohérente ; rapprochement nécessaire',409);
+  if(consumed&&(!reason||input.confirmConsumedRefund!==true))throw fail('Boisson déjà servie : confirmer le remboursement sans retour en stock',409);
   const wh=await inventory.warehouse(userId,row.warehouseId,transaction);
-  for(const item of articles){const product=await Product.findOne({where:{id:item.id,userId},transaction,lock:transaction.LOCK.UPDATE});if(!product)throw fail('Produit historique introuvable',409);product.stockUpdateRaison='Remboursement Vente';product.stock=Number(product.stock)+Number(item.quantite);await product.save({transaction});await inventory.change(product,wh,Number(item.quantite),transaction);}
-  await lots.refund(req,row,transaction);
+  for(const item of consumed?[]:articles){const product=await Product.findOne({where:{id:item.id,userId},transaction,lock:transaction.LOCK.UPDATE});if(!product)throw fail('Produit historique introuvable',409);product.stockUpdateRaison='Remboursement Vente';product.stock=Number(product.stock)+Number(item.quantite);await product.save({transaction});await inventory.change(product,wh,Number(item.quantite),transaction);}
+  if(!consumed)await lots.refund(req,row,transaction);
   const activeRepair=await require('../models').RepairOrder.findOne({where:{userId,saleId:row.id,status:{[Op.notIn]:['DELIVERED','CANCELLED']}},transaction});if(activeRepair)throw fail('Un dossier SAV actif doit être clôturé avant remboursement',409);
-  await serials.refund(req,row,transaction);
+  if(!consumed)await serials.refund(req,row,transaction);
   if(late)session.totalExpenses=round(Number(session.totalExpenses)+amount,session.currency);
   else session.totalSales=round(Number(session.totalSales)-amount,session.currency);
   session.expectedBalance=round(Number(session.expectedBalance)-amount,session.currency);
   await session.save({transaction});
+  if(consumed&&originals.some(entry=>entry.event==='SALE_COST'))throw fail('Coût Bar ambigu ; rapprochement nécessaire',409);
   for(const original of originals)await ledger.post(req,transaction,{event:'REFUND_'+original.event,reference:row.id,debit:original.creditAccount,credit:original.debitAccount,amount:Number(original.amount),devise:original.currency,rate,session:original.event==='SALE'?session:null});
   row.statut='Remboursée';await row.save({transaction});
   if(late||reason)await Activite.create({
@@ -409,12 +415,12 @@ exports.refundSale=async(req,res,next)=>{
    description:'Vente #'+row.id+' · caisse #'+origin.id+(late?' → caisse #'+session.id:'')+' · '+reason,
   },{transaction});
   await ledger.remember(req,'sale.refund',row.id,transaction);
-  return {row,replayed:false,audited:late||!!reason};
+  return {row,replayed:false,audited:late||!!reason,consumed};
  });
  if(!result.replayed){
   await invalidateCache('stats');await invalidateCache('products');
   if(!result.audited)await logActivite(req.user.id,'REMBOURSEMENT','Remboursement vente #'+result.row.id,'Ventes',userId);
  }
- return require('../utils/response').sendResponse(res,200,publicSale(result.row,req.user),'Vente remboursée et stock restitué');
+ return require('../utils/response').sendResponse(res,200,publicSale(result.row,req.user),result.consumed||safeParseArticles(result.row.articles).some(a=>a.barServed===true)?'Vente Bar remboursée sans retour en stock':'Vente remboursée et stock restitué');
  }catch(e){next(e)}
 };
