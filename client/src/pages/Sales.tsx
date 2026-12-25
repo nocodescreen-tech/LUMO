@@ -736,7 +736,7 @@ const Sales = () => {
                 message={confirmModal.message}
             />
             {refundSale&&<SaleRefundDialog key={refundSale.id} id={refundSale.id} amount={refundSale.montantTotal}
-                currency={refundSale.devise||currency} owner={user?.role==='admin'} onClose={()=>setRefundSale(null)}
+                currency={refundSale.devise||currency} barServed={Array.isArray(refundSale.articles)&&refundSale.articles.some(a=>a.barServed===true)} owner={user?.role==='admin'} onClose={()=>setRefundSale(null)}
                 onSuccess={()=>{setRefundSale(null);toast.success(t('saleRefunded'));void fetchSales();}}/>}
             {ticketSale&&<TicketPreview sale={ticketSale} user={user} onClose={()=>setTicketSale(null)}/>}
         </div>

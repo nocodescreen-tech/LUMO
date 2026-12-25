@@ -5,6 +5,8 @@ const {User,BarTable,BarTicket,BarEvent}=require('../models');
 const {sendResponse}=require('../utils/response');
 const {fail}=require('../utils/transactionSafety');
 const svc=require('../utils/barService');
+const ledger=require('../utils/commercialLedger');
+const {invalidateCache}=require('../utils/cache');
 const lock=async(req,transaction)=>{
  const owner=await User.findByPk(req.user.tenantId,{transaction,lock:transaction.LOCK.UPDATE});
  await svc.guard(owner,transaction);return owner;
@@ -60,20 +62,34 @@ router.post('/tickets',async(req,res,next)=>{try{
 router.put('/tickets/:id',async(req,res,next)=>{try{
  const result=await sequelize.transaction(async t=>{
   const owner=await lock(req,t),row=await ticket(owner,req.params.id,t);
-  if(row.status!=='OPEN'||row.revision!==req.body.revision)throw fail('Commande modifiée ou clôturée',409);
+  if(row.status!=='OPEN'||row.servedAt||row.revision!==req.body.revision)throw fail('Commande modifiée, servie ou clôturée',409);
   const draft=await svc.snapshot(owner,req.body.lines,t);
   if(row.currency!==draft.currency)throw fail('Devise de commande modifiée',409);
   await row.update({...draft,revision:row.revision+1},{transaction:t});await svc.record(req,row,'EDIT',t);return row;
  });
  return sendResponse(res,200,result);
 }catch(e){next(e)}});
+router.post('/tickets/:id/serve',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>{
+  const owner=await lock(req,t),row=await ticket(owner,req.params.id,t);
+  const prior=await ledger.replay(req,'bar.serve',t);
+  if(prior){if(Number(prior.resourceId)!==Number(row.id))throw fail('Service historique incompatible',409);return {row,replayed:true};}
+  return {row:await svc.serve(req,owner,row,t),replayed:false};
+ });
+ if(!result.replayed){await invalidateCache('products');await invalidateCache('stats');}
+ return sendResponse(res,result.replayed?200:201,result.row);
+}catch(e){next(e)}});
 router.post('/tickets/:id/cancel',async(req,res,next)=>{try{
  const result=await sequelize.transaction(async t=>{
   const owner=await lock(req,t),row=await ticket(owner,req.params.id,t);
   if(row.status!=='OPEN'||row.revision!==req.body.revision)throw fail('Commande modifiée ou clôturée',409);
+  if(row.servedAt&&req.body.confirmLoss!==true)throw fail('Confirmez la perte des articles déjà servis',409);
+  if(row.servedAt&&row.currency!==require('../utils/transactionSafety').currency(owner.entreprise?.devise))throw fail('Devise historique : rapprochement nécessaire',409);
+  await svc.cancelServed(req,row,t);
   await row.update({status:'CANCELLED',closeReason:svc.clean(req.body.reason,250),revision:row.revision+1},{transaction:t});
   await svc.record(req,row,'CANCEL',t);return row;
  });
+ if(result.servedAt)await invalidateCache('stats');
  return sendResponse(res,200,result);
 }catch(e){next(e)}});
 router.get('/tickets/:id',async(req,res,next)=>{try{

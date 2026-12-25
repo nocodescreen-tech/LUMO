@@ -10,7 +10,7 @@ const BarTicket=sequelize.define('BarTicket',{
  userId:int(),tableId:int(),actorId:int(),status:{...str(12),defaultValue:'OPEN'},
  currency:str(3),lines:{type:D.JSONB,allowNull:false,defaultValue:[]},
  total:{type:D.DECIMAL(20,2),allowNull:false,defaultValue:0},saleId:int(true),
- revision:{...int(),defaultValue:1},closeReason:str(250,true)
+ revision:{...int(),defaultValue:1},closeReason:str(250,true),servedAt:{type:D.DATE,allowNull:true},serviceSnapshot:{type:D.JSONB,allowNull:true}
 },{indexes:[{fields:['userId','status','id']}]});
 const BarEvent=sequelize.define('BarEvent',{
  userId:int(),ticketId:int(),actorId:int(),kind:str(20),revision:int(),
