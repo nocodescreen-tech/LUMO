@@ -78,6 +78,8 @@ export default function ModuleSettings(){
     setNotice({kind:'error',text:tr('Désactivez d’abord : ','Turn off these modules first: ')+(result.blockers||[]).map(name).join(', ')+'.'});
    }else if(result?.error==='MODULE_OPEN_BAR_TICKET'){
     setNotice({kind:'error',text:tr('Clôturez les commandes Bar ouvertes avant de désactiver le module.','Close open bar orders before turning off the module.')});
+   }else if(result?.error==='MODULE_OPEN_BAR_BOTTLE'){
+    setNotice({kind:'error',text:tr('Le stock liquide contient encore des bouteilles ouvertes.','Open bottles remain in liquid inventory.')});
    }else if(result?.error==='MODULE_OPEN_REGISTER'){
     setNotice({kind:'error',text:tr('Clôturez les caisses ouvertes avant de retirer le point de vente.','Close open registers before turning off the point of sale.')});
    }else if(result?.error==='MODULE_PLAN_CHANGED'&&result.plan){

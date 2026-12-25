@@ -1,11 +1,14 @@
 const router=require('express').Router();
 const {protect,authorize}=require('../middleware/authMiddleware');
 const {sequelize}=require('../config/database');
-const {User,BarTable,BarTicket,BarEvent}=require('../models');
+const {User,BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement}=require('../models');
 const {sendResponse}=require('../utils/response');
 const {fail}=require('../utils/transactionSafety');
 const svc=require('../utils/barService');
 const ledger=require('../utils/commercialLedger');
+const liquid=require('../utils/barLiquidService');
+const {integer}=require('../utils/barLiquidCost');
+const {Op}=require('sequelize');
 const {invalidateCache}=require('../utils/cache');
 const lock=async(req,transaction)=>{
  const owner=await User.findByPk(req.user.tenantId,{transaction,lock:transaction.LOCK.UPDATE});
@@ -27,6 +30,23 @@ router.get('/',async(req,res,next)=>{try{
  BarTicket.findAll({where:{userId:owner.id,status:'OPEN'},order:[['id','ASC']],limit:100}),
  BarTicket.findAll({where:{userId:owner.id},order:[['id','DESC']],limit:30})]);
  return sendResponse(res,200,{tables,open,recent},'Service Bar');
+}catch(e){next(e)}});
+router.get('/liquid',async(req,res,next)=>{try{
+ const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);
+ const page=integer(req.query.page||1,'Page',1000000),limit=30;
+ const {count,rows}=await BarBottle.findAndCountAll({where:{userId:owner.id,remainingMl:{[Op.gt]:0}},order:[['id','DESC']],offset:(page-1)*limit,limit});
+ const recent=await BarLiquidMovement.findAll({where:{userId:owner.id},order:[['id','DESC']],limit:30});
+ return sendResponse(res,200,{bottles:rows,recent,page,pages:Math.max(1,Math.ceil(count/limit)),count});
+}catch(e){next(e)}});
+router.post('/liquid/open',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>liquid.open(req,await lock(req,t),t));
+ if(!result.replayed){await invalidateCache('products');await invalidateCache('stats');}
+ return sendResponse(res,result.replayed?200:201,result.row);
+}catch(e){next(e)}});
+router.post('/liquid/:id/waste',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>liquid.waste(req,await lock(req,t),t));
+ if(!result.replayed)await invalidateCache('stats');
+ return sendResponse(res,result.replayed?200:201,result.row);
 }catch(e){next(e)}});
 router.post('/tables',async(req,res,next)=>{try{
  const result=await sequelize.transaction(async t=>{

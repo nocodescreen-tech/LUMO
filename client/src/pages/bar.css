@@ -11,3 +11,9 @@
 .bar-line{display:grid;grid-template-columns:minmax(0,1fr) 80px auto;gap:8px;align-items:center;border-bottom:1px solid var(--border);padding:8px 0}
 .bar-line span{overflow-wrap:anywhere}
 @media(max-width:720px){.bar-order{grid-template-columns:1fr}.bar-line{grid-template-columns:minmax(0,1fr) 65px auto}.bar-workspace .sa-row-actions{flex-wrap:wrap}}
+
+.bar-liquid h2{display:flex;align-items:center;gap:8px}
+.bar-liquid select{max-width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-main);color:var(--text-main)}
+.bar-liquid progress{width:100%;accent-color:var(--primary)}
+.bar-liquid-pager{padding:16px}
+.bar-liquid .sa-check{display:flex;align-items:start;gap:8px}

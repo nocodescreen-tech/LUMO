@@ -1,5 +1,6 @@
 const {sequelize}=require('../config/database');
-const {GlobalSetting,User,CashSession,BarTicket}=require('../models');
+const {Op}=require('sequelize');
+const {GlobalSetting,User,CashSession,BarTicket,BarBottle}=require('../models');
 
 const core=Object.freeze(['products','sales','clients']);
 const catalog=Object.freeze({
@@ -77,6 +78,7 @@ async function change(ownerId,payload) {
    return {error:'MODULE_OPEN_REGISTER'};
   }
   if(payload.id==='bar'&&!payload.enabled&&await BarTicket.findOne({where:{userId:owner.id,status:'OPEN'},attributes:['id'],transaction}))return {error:'MODULE_OPEN_BAR_TICKET'};
+  if(payload.id==='bar'&&!payload.enabled&&await BarBottle.findOne({where:{userId:owner.id,remainingMl:{[Op.gt]:0}},attributes:['id'],transaction}))return {error:'MODULE_OPEN_BAR_BOTTLE'};
   const plan={enabled:outcome.enabled,revision:before.revision+1,configured:true};
   const value=JSON.stringify({...plan,catalogVersion:2});
   if(row)await row.update({value},{transaction});else await GlobalSetting.create({key,value},{transaction});

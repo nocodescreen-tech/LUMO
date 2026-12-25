@@ -1994,4 +1994,45 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(await Sale.count({where:{userId:owner.id}})).toBe(1);
  });
 
+ test('bar opens sealed stock exactly once and tracks liquid loss at cumulative historical cost',async()=>{
+  const {BarBottle,BarLiquidMovement}=require('../models');
+  const modules=require('../utils/workspaceModules');
+  const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'liquid-session'}],entreprise:{nom:tag,devise:'USD'},preferences:{exchangeRate:2500}});
+  const owner=await make('liquid-qa-owner'),other=await make('liquid-qa-other');
+  const auth=generateToken(owner.id,'liquid-session').accessToken,foreign=generateToken(other.id,'liquid-session').accessToken;
+  const call=(method,url,body,token=auth)=>{const r=request(app)[method](url).set('Authorization','Bearer '+token);return body===undefined?r:r.send(body);};
+  for(const u of [owner,other])expect((await modules.change(u.id,{id:'bar',enabled:true,revision:0})).plan.enabled).toContain('bar');
+  const item=await Product.create({nom:'Bouteille fictive 750',prix:15,prixAchat:10.01,devise:'USD',stock:2,userId:owner.id,metadata:{volumeMl:750}});
+  const raw={productId:item.id,volumeMl:750,confirmedFull:true,operationId:'bar-open-fixture-0001'};
+  expect((await call('post','/bar/liquid/open',raw,foreign)).status).toBe(404);
+  expect((await call('post','/bar/liquid/open',{...raw,volumeMl:700})).status).toBe(409);
+  expect((await call('post','/bar/liquid/open',{...raw,confirmedFull:false})).status).toBe(400);
+  const opened=await Promise.all([call('post','/bar/liquid/open',raw),call('post','/bar/liquid/open',raw)]);
+  expect(opened.map(r=>r.status).sort()).toEqual([200,201]);
+  const b=opened.find(r=>r.status===201).body.data;
+  expect(Number((await item.reload()).stock)).toBe(1);
+  expect(Number(b.remainingMl)).toBe(750);expect(Number(b.costMinor)).toBe(1001);
+  expect(await JournalEntry.count({where:{userId:owner.id}})).toBe(0);
+  expect((await call('get','/bar/liquid',undefined,foreign)).body.data.bottles).toEqual([]);
+  expect((await modules.change(owner.id,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_BOTTLE');
+  const waste={revision:1,quantityMl:50,reason:'Perte fictive',confirmLoss:true,operationId:'bar-waste-fixture-0001'};
+  expect((await call('post','/bar/liquid/'+b.id+'/waste',waste,foreign)).status).toBe(404);
+  expect((await call('post','/bar/liquid/'+b.id+'/waste',{...waste,quantityMl:751})).status).toBe(409);
+  const first=await Promise.all([call('post','/bar/liquid/'+b.id+'/waste',waste),call('post','/bar/liquid/'+b.id+'/waste',waste)]);
+  expect(first.map(r=>r.status).sort()).toEqual([200,201]);
+  expect(Number((await BarBottle.findByPk(b.id)).remainingMl)).toBe(700);
+  expect((await call('post','/bar/liquid/'+b.id+'/waste',{...waste,operationId:'bar-waste-fixture-0002'})).status).toBe(409);
+  await item.update({prixAchat:20});
+  const final=await call('post','/bar/liquid/'+b.id+'/waste',{revision:2,quantityMl:700,reason:'Fin de bouteille fictive',confirmLoss:true,operationId:'bar-waste-fixture-0003'});
+  expect(final.status).toBe(201);expect(Number((await BarBottle.findByPk(b.id)).remainingMl)).toBe(0);
+  expect(Number((await item.reload()).stock)).toBe(1);
+  const movements=await BarLiquidMovement.findAll({where:{bottleId:b.id,userId:owner.id,kind:'WASTE'}});
+  expect(movements.reduce((a,m)=>a+Number(m.costMinor),0)).toBe(1001);
+  const costEntries=await JournalEntry.findAll({where:{userId:owner.id,event:'BAR_LIQUID_LOSS'}});
+  expect(costEntries.length).toBe(2);
+  expect(Math.round(costEntries.reduce((sum,r)=>sum+Number(r.amount),0)*100)).toBe(1001);
+  expect(await Sale.count({where:{userId:owner.id}})).toBe(0);
+  expect((await call('get','/bar/liquid')).body.data.count).toBe(0);
+ });
+
 });

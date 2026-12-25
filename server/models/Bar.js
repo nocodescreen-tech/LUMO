@@ -16,4 +16,15 @@ const BarEvent=sequelize.define('BarEvent',{
  userId:int(),ticketId:int(),actorId:int(),kind:str(20),revision:int(),
  snapshot:{type:D.JSONB,allowNull:false}
 },{updatedAt:false,indexes:[{fields:['userId','ticketId','id']}]});
-module.exports={BarTable,BarTicket,BarEvent};
+const ml=()=>({type:D.INTEGER,allowNull:false});
+const cost=()=>({type:D.BIGINT,allowNull:false});
+const BarBottle=sequelize.define('BarBottle',{
+ userId:int(),productId:int(),productName:str(255),currency:str(3),
+ volumeMl:ml(),remainingMl:ml(),costMinor:cost(),rate:{type:D.DECIMAL(20,8),allowNull:false},
+ revision:{...int(),defaultValue:1}
+},{indexes:[{fields:['userId','productId','id']}]});
+const BarLiquidMovement=sequelize.define('BarLiquidMovement',{
+ userId:int(),bottleId:int(),actorId:int(),kind:str(12),quantityMl:ml(),beforeMl:ml(),afterMl:ml(),
+ costMinor:cost(),revision:int(),reason:str(250)
+},{updatedAt:false,indexes:[{fields:['userId','bottleId','id']}]});
+module.exports={BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement};
