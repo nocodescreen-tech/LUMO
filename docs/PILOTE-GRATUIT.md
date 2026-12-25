@@ -10,6 +10,18 @@ Ce pilote ne remplace ni la production ni une sauvegarde. Il ne doit recevoir au
 
 Au premier démarrage, le pilote vérifie le nom réel de la base, le TLS authentifié sur la connexion Node → Neon, l’absence de tables existantes, puis crée le schéma commercial et deux articles fictifs. Il ne migre ni n’écrase une base existante. Au réveil du serveur, il retrouve le compte de test et son catalogue sans les réinitialiser. Si une première initialisation échoue après la création du schéma mais avant l’insertion du compte, recréez une base **de démonstration vide** ; ne réutilisez jamais une base de production.
 
+## Démonstration Bar & lounge séparée (facultative)
+
+Le type de commerce est choisi à l'inscription et n'est plus modifiable. Ne convertissez jamais le compte général existant. Les anciennes opérations Bar du compte général restent consultables en archives, sans changer de propriétaire.
+
+Après sauvegarde vérifiée, migration 038 séparée et autorisation du propriétaire du pilote, ajoutez uniquement sur le service Render fictif :
+- `LUMO_PILOT_CREATE_BAR_DEMO=1`
+- `LUMO_PILOT_BAR_ACCOUNT_PASSWORD` : nouveau secret de 32 à 72 octets, différent des trois secrets du pilote ; ne le transmettez pas par messagerie.
+
+Au démarrage suivant, le pilote crée exclusivement `demo-bar@lumo.example.com`, compte Bar propriétaire distinct, avec caisse disponible et catalogue initial vide. Une nouvelle initialisation retrouve exactement le même identifiant ; elle refuse toute collision d'identité ou changement de mot de passe. Le compte général, ses écritures et son stock restent inchangés. Le code d'accès au pilote reste le même. Pour choisir le Bar, modifiez l'adresse dans le formulaire de connexion et utilisez son mot de passe distinct. Le système n'ouvre pas l'inscription publique dans le pilote.
+
+Le drapeau autorise seulement la création/vérification au démarrage, pas une migration du schéma, ni une conversion ni une suppression de compte.
+
 ## Recette
 
 - Ouvrir l’URL depuis Android, vérifier les deux écrans d’accès puis la vue d’ensemble.

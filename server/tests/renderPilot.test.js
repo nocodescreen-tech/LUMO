@@ -216,3 +216,31 @@ test('health does not misrepresent a rejected schema as operational',async()=>{
   const r=await request(app).get('/pilot-health');
   expect(r.status).toBe(503);expect(r.body).toEqual({ok:false});
 });
+
+test('Bar provisioning is disabled unless configured with a distinct strong password',()=>{
+  const secret=crypto.randomBytes(32).toString('hex');
+  expect(readConfig({...env,LUMO_PILOT_BAR_ACCOUNT_PASSWORD:secret}).barPassword).toBeUndefined();
+  expect(readConfig({...env,LUMO_PILOT_CREATE_BAR_DEMO:'0',LUMO_PILOT_BAR_ACCOUNT_PASSWORD:secret}).barPassword).toBeUndefined();
+  for(const invalid of [undefined,'short',env.JWT_SECRET,env.LUMO_PILOT_GATE_PASSWORD,env.LUMO_PILOT_ACCOUNT_PASSWORD,'$2b$'+'a'.repeat(56)]){
+    expect(()=>readConfig({...env,LUMO_PILOT_CREATE_BAR_DEMO:'1',LUMO_PILOT_BAR_ACCOUNT_PASSWORD:invalid})).toThrow();
+  }
+  expect(()=>readConfig({...env,LUMO_PILOT_CREATE_BAR_DEMO:'yes'})).toThrow();
+  expect(readConfig({...env,LUMO_PILOT_CREATE_BAR_DEMO:'1',LUMO_PILOT_BAR_ACCOUNT_PASSWORD:secret}).barPassword).toBe(secret);
+});
+test('Bar demo verifies exact opt-in identity and never writes on restart or collision',async()=>{
+  const {ensureBarDemoIdentity}=require('../scripts/start-render-pilot.cjs');
+  const transaction={LOCK:{UPDATE:'UPDATE'}}, sequelize={transaction:fn=>fn(transaction),query:jest.fn()};
+  const owner={id:33,role:'admin',parentId:null,typeActivite:'bar',preferences:{pilotPreview:true,pilotBarDemo:true},
+    isVerified:true,isAdminValidated:true,isSuspended:false,matchMotDePasse:jest.fn().mockResolvedValue(true)};
+  const User={findOne:jest.fn().mockResolvedValue(owner),create:jest.fn(),update:jest.fn()};
+  const init=jest.fn();
+  await expect(ensureBarDemoIdentity(sequelize,User,'fixture',init)).resolves.toBe(33);
+  expect(User.findOne).toHaveBeenCalledWith({where:{email:'demo-bar@lumo.example.com'},transaction,lock:'UPDATE'});
+  for(const bad of [{typeActivite:'Boutique'},{parentId:1},{role:'vendeur'},{preferences:{pilotPreview:true}}, {isSuspended:true}]){
+    User.findOne.mockResolvedValue({...owner,...bad});
+    await expect(ensureBarDemoIdentity(sequelize,User,'fixture',init)).rejects.toMatchObject({pilotCode:'PILOT_BAR_IDENTITY'});
+  }
+  User.findOne.mockResolvedValue({...owner,matchMotDePasse:jest.fn().mockResolvedValue(false)});
+  await expect(ensureBarDemoIdentity(sequelize,User,'wrong',init)).rejects.toMatchObject({pilotCode:'PILOT_BAR_IDENTITY'});
+  expect(User.create).not.toHaveBeenCalled();expect(User.update).not.toHaveBeenCalled();expect(init).not.toHaveBeenCalled();
+});
