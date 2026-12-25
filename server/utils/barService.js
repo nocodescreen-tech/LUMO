@@ -3,13 +3,11 @@ const {fail,round,currency,rateFor,money}=require('./transactionSafety');
 const ledger=require('./commercialLedger');
 const inventory=require('./inventoryService');
 const lots=require('./lotService');
-const modules=require('./workspaceModules');
 const clean=(v,n)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>n)throw fail('Texte invalide');return v.trim();};
 const id=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<=0)throw fail('Identifiant invalide');return n;};
 async function guard(owner,transaction){
  if(!owner||owner.parentId||owner.role!=='admin')throw fail('Réservé au propriétaire',403);
- const plan=await modules.configured(owner.id,transaction);
- if(!plan?.enabled.includes('bar'))throw fail('Activez le module Bar dans les réglages',403);
+ if(owner.typeActivite!=='bar')throw fail('Cet espace est réservé au type de commerce Bar & lounge.',403);
 }
 function tableInput(body){
  const capacity=Number(body.capacity);

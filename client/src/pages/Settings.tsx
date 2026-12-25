@@ -471,7 +471,6 @@ const Settings = () => {
       const payload = {
         nom: profileData.nom,
         telephone: profileData.countryCode + profileData.telephone,
-        typeActivite: profileData.typeActivite,
         entreprise: profileData.entreprise,
         preferences: {
           theme,
@@ -509,7 +508,6 @@ const Settings = () => {
   const activeSection=settingsSections.find(tab=>tab.id===activeTab);
   const sectionTitle=activeSection&&(fr?activeSection.fr:activeSection.en);
 
-  const activityTypes = Object.keys(BUSINESS_TYPES);
   const devises = [
     { value: 'USD', label: 'USD (Dollar)' },
     { value: 'CDF', label: 'CDF (Franc Congolais)' }
@@ -663,13 +661,10 @@ const Settings = () => {
                     <label style={{ fontSize: '0.88rem', fontWeight: '800', color: 'var(--text-muted)', marginLeft: '4px' }}>Expertise / Secteur</label>
                     <div style={{ position: 'relative' }}>
                       <Briefcase size={17} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', opacity: 0.7 }} />
-                      <select
-                        value={profileData.typeActivite}
-                        onChange={(e) => setProfileData({ ...profileData, typeActivite: e.target.value })}
-                        style={{ width: '100%', padding: '14px 16px 14px 48px', borderRadius: '16px', border: '1.5px solid var(--border)', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontSize: '0.95rem', fontWeight: '700', outline: 'none', boxSizing: 'border-box', appearance: 'none' }}
-                      >
-                        {activityTypes.map(a => <option key={a} value={a}>{getBusinessTypeLabel(a)}</option>)}
-                      </select>
+                      <div role="status" className="lumo-business-type-locked">
+                        <strong>{getBusinessTypeLabel(profileData.typeActivite)}</strong>
+                        <small>{language==='en'?'Business type is selected at registration and cannot be changed.':'Type de commerce choisi à l’inscription, non modifiable.'}</small>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -792,7 +787,7 @@ const Settings = () => {
                   <p style={{ color: 'var(--text-muted)', margin: 0, fontWeight: 500 }}>{fr?'Gardez les modules utiles à votre activité.':'Keep the modules your business uses.'}</p>
                 </div>
 
-                {user?.role==='admin'&&<ModuleSettings/>}
+                {user?.role==='admin'&&<>{user.legacyBarArchive&&<a className="btn-premium secondary" href="/bar/archives">{language==='en'?'Read-only previous Bar records':'Archives Bar antérieures (lecture seule)'}</a>}<ModuleSettings/></>}
                 <section className="lumo-module-family" aria-labelledby="cash-credit-rules">
                   <header><h3 id="cash-credit-rules">{fr?'Règles de caisse et de crédit':'Cash register and credit settings'}</h3></header>
                   <div className="lumo-module-grid">

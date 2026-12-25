@@ -154,7 +154,7 @@ function expectedPilotMigrations() {
   }));
 }
 const barTables=['BarTables','BarTickets','BarEvents','BarBottles','BarLiquidMovements','BarRecipes','BarRecipeRevisions'];
-const barTriggers={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products'};
+const barTriggers={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products',lumo_business_type_immutable:'Users'};
 function migrationMismatch() {
   return Object.assign(new Error('Schéma du pilote non conforme. Migration séparée et sauvegarde vérifiée requises.'),{pilotCode:'PILOT_DB_SCHEMA'});
 }

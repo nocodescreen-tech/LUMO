@@ -455,7 +455,7 @@ async function main(){
   // Reuse the same disposable database, never the production or Render pilot.
   const usdEmail='browser-recette-usd@example.com';
   const usdName='Article exclusif USD QA';
-  const usdOwner=await User.create({nom:'Recette USD',email:usdEmail,motDePasse:password,role:'admin',
+  const usdOwner=await User.create({nom:'Recette USD',email:usdEmail,motDePasse:password,role:'admin',typeActivite:'bar',
    isVerified:true,isAdminValidated:true,entreprise:{nom:'Boutique fictive USD',devise:'USD'},
    preferences:{language:'fr',currency:'USD',exchangeRate:2500}});
   const usdProduct=await Product.create({nom:usdName,prix:10,prixAchat:4,devise:'USD',stock:2,userId:usdOwner.id});
@@ -521,10 +521,12 @@ async function main(){
   assert.deepEqual(await snapshot(),cdfBefore,'USD sale must not alter any CDF data');
   console.log('Deux boutiques : catalogue et historique USD isolés, 10 USD encaissés, stock 2 → 1, caisse 20 → 30 USD ; ventes, stock, clôture et journal CDF inchangés.');
 
-  // Activate the optional Bar service from the same real USD session.
+  // The Bar workspace is intrinsic to the new USD Bar sector.
   await navigate('/settings#modules');
-  await wait('activer le module Bar',()=>run(`(()=>{const b=document.querySelector('button[role=switch][aria-label="Service Bar"]');if(!b||b.disabled)return false;b.click();return true})()`));
-  await wait('activation Bar confirmée',()=>run(`document.querySelector('button[role=switch][aria-label="Service Bar"]')?.getAttribute('aria-checked')==='true'`));
+  await wait('configuration chargée',()=>run(`!!document.querySelector('.lumo-module-settings .lumo-module-core')`));
+  assert.equal(await run(`!!document.querySelector('button[role=switch][aria-label="Service Bar"]')`),false);
+  await navigate('/settings#profile');
+  await wait('type de commerce non modifiable',()=>run(`document.querySelector('.lumo-business-type-locked')?.textContent.includes('Bar & lounge')`));
   await navigate('/bar');
   await wait('créer la table du bar',()=>click('Nouvelle table'));
   await wait('nom de table',()=>select('.bar-form label input','T1 QA'));

@@ -1571,7 +1571,7 @@ suite('Commercial PostgreSQL integration',()=>{
  });
  test('registration credential size and sale line limits are bounded',async()=>{
  const {validateRegister,validateSale}=require('../middleware/validators');
- const registration={nom:'Fixture',email:'fixture@example.com',entrepriseNom:'Shop',motDePasse:'ValidTest123!'};
+ const registration={nom:'Fixture',email:'fixture@example.com',entrepriseNom:'Shop',motDePasse:'ValidTest123!',typeActivite:'commerce-general'};
  expect(validateRegister(registration).error).toBeUndefined();
  expect(validateRegister({...registration,motDePasse:'ValidTest123!'+'a'.repeat(70)}).error).toBeDefined();
  expect(validateRegister({...registration,motDePasse:'ValidTest123!'+'é'.repeat(40)}).error).toBeDefined();
@@ -1909,15 +1909,41 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(await Fournisseur.count({where:{id:disposable.body.data.id,userId:a.id}})).toBe(0);
  });
 
+ test('business type is chosen at creation, immutable, and only Bar owners can operate Bar',async()=>{
+  const modules=require('../utils/workspaceModules');
+  const {BarTable}=require('../models');
+  const make=(tag,typeActivite)=>User.create({nom:tag,email:tag+'@example.com',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',typeActivite,activeSessions:[{sessionId:'sector-session'}],entreprise:{nom:tag,devise:'CDF'},preferences:{}});
+  const general=await make('sector-general-qa','commerce-general'),bar=await make('sector-bar-qa','bar');
+  const ga=generateToken(general.id,'sector-session').accessToken,ba=generateToken(bar.id,'sector-session').accessToken;
+  await sequelize.transaction(t=>modules.initialize(general.id,t,general.typeActivite));
+  await sequelize.transaction(t=>modules.initialize(bar.id,t,bar.typeActivite));
+  expect((await request(app).get('/bar').set('Authorization','Bearer '+ga)).status).toBe(403);
+  expect((await request(app).post('/bar/tables').set('Authorization','Bearer '+ga).send({name:'Forbidden',zone:'Z',capacity:2})).status).toBe(403);
+  expect((await request(app).get('/bar').set('Authorization','Bearer '+ba)).status).toBe(200);
+  expect((await request(app).post('/bar/tables').set('Authorization','Bearer '+ba).send({name:'Sector QA',zone:'Z',capacity:2})).status).toBe(201);
+  expect((await modules.read(bar)).enabled).toContain('pos');
+  expect((await modules.change(bar.id,{id:'pos',enabled:false,revision:1})).error).toBe('MODULE_SECTOR_REQUIRED');
+  const {validateRegister}=require('../middleware/validators');
+  const body={nom:'Fixture',email:'fixture@example.com',entrepriseNom:'Shop',motDePasse:'ValidTest123!'};
+  expect(validateRegister(body).error).toBeDefined();expect(validateRegister({...body,typeActivite:'bar'}).error).toBeUndefined();
+  expect((await request(app).put('/auth/profile').set('Authorization','Bearer '+ga).send({typeActivite:'bar'})).status).toBe(409);
+  await expect(sequelize.query(`UPDATE "Users" SET "typeActivite"='bar' WHERE id=:id`,{replacements:{id:general.id}})).rejects.toThrow();
+  expect((await general.reload()).typeActivite).toBe('commerce-general');
+  // Simulate historical optional Bar data from the previous system without changing its owner.
+  await BarTable.create({userId:general.id,name:'Ancienne table',zone:'Archive',capacity:2});
+  const archive=await request(app).get('/bar/archive').set('Authorization','Bearer '+ga);
+  expect(archive.status).toBe(200);expect(archive.body.data.tables.map(x=>x.name)).toEqual(['Ancienne table']);
+  expect((await request(app).get('/auth/profile').set('Authorization','Bearer '+ga)).body.user.legacyBarArchive).toBe(true);
+ });
  test('bar service consumes stock once; payment, cancellation and refund never restock consumed items',async()=>{
   const {BarTicket,BarEvent,BarTable}=require('../models');
   const modules=require('../utils/workspaceModules');
-  const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'bar-session'}],entreprise:{nom:tag,devise:'CDF'},preferences:{exchangeRate:2500}});
+  const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',typeActivite:'bar',activeSessions:[{sessionId:'bar-session'}],entreprise:{nom:tag,devise:'CDF'},preferences:{exchangeRate:2500}});
   const owner=await make('bar-qa-owner'),other=await make('bar-qa-other');
   const auth=generateToken(owner.id,'bar-session').accessToken,otherAuth=generateToken(other.id,'bar-session').accessToken;
   const call=(method,url,body,token=auth)=>{const r=request(app)[method](url).set('Authorization','Bearer '+token);return body===undefined?r:r.send(body);};
-  expect((await call('get','/bar')).status).toBe(403);
-  for(const u of [owner,other]){const r=await modules.change(u.id,{id:'bar',enabled:true,revision:0});expect(r.plan.enabled).toEqual(expect.arrayContaining(['bar','pos']));}
+  expect((await call('get','/bar')).status).toBe(200);
+  for(const u of [owner,other]){expect((await modules.change(u.id,{id:'bar',enabled:true,revision:0})).error).toBe('INVALID_MODULE');}
   const item=await Product.create({nom:'Jus fictif',prix:3000,prixAchat:1000,devise:'CDF',stock:4,userId:owner.id});
   const table=await call('post','/bar/tables',{name:'T1',zone:'Terrasse',capacity:4});
   expect(table.status).toBe(201);
@@ -1931,7 +1957,7 @@ suite('Commercial PostgreSQL integration',()=>{
   expect((await call('post','/bar/tickets',{tableId,lines:[]})).status).toBe(409);
   expect((await call('put','/bar/tickets/'+t.id,{revision:0,lines:[]})).status).toBe(409);
   expect((await call('put','/bar/tickets/'+t.id,{revision:t.revision,lines:[{productId:pb.id,quantity:1}]})).status).toBe(404);
-  expect((await modules.change(owner.id,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_TICKET');
+  expect((await modules.change(owner.id,{id:'bar',enabled:false,revision:1})).error).toBe('INVALID_MODULE');
   expect(Number((await item.reload()).stock)).toBe(4);
   const opened=await call('post','/cash/open',{openingBalance:10000});
   expect(opened.status).toBe(201);
@@ -1997,11 +2023,11 @@ suite('Commercial PostgreSQL integration',()=>{
  test('bar opens sealed stock exactly once and tracks liquid loss at cumulative historical cost',async()=>{
   const {BarBottle,BarLiquidMovement}=require('../models');
   const modules=require('../utils/workspaceModules');
-  const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'liquid-session'}],entreprise:{nom:tag,devise:'USD'},preferences:{exchangeRate:2500}});
+  const make=async(tag)=>User.create({nom:tag,email:tag+'@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',typeActivite:'bar',activeSessions:[{sessionId:'liquid-session'}],entreprise:{nom:tag,devise:'USD'},preferences:{exchangeRate:2500}});
   const owner=await make('liquid-qa-owner'),other=await make('liquid-qa-other');
   const auth=generateToken(owner.id,'liquid-session').accessToken,foreign=generateToken(other.id,'liquid-session').accessToken;
   const call=(method,url,body,token=auth)=>{const r=request(app)[method](url).set('Authorization','Bearer '+token);return body===undefined?r:r.send(body);};
-  for(const u of [owner,other])expect((await modules.change(u.id,{id:'bar',enabled:true,revision:0})).plan.enabled).toContain('bar');
+  for(const u of [owner,other])expect((await modules.change(u.id,{id:'bar',enabled:true,revision:0})).error).toBe('INVALID_MODULE');
   const item=await Product.create({nom:'Bouteille fictive 750',prix:15,prixAchat:10.01,devise:'USD',stock:2,userId:owner.id,metadata:{volumeMl:750}});
   const raw={productId:item.id,volumeMl:750,confirmedFull:true,operationId:'bar-open-fixture-0001'};
   expect((await call('post','/bar/liquid/open',raw,foreign)).status).toBe(404);
@@ -2014,7 +2040,7 @@ suite('Commercial PostgreSQL integration',()=>{
   expect(Number(b.remainingMl)).toBe(750);expect(Number(b.costMinor)).toBe(1001);
   expect(await JournalEntry.count({where:{userId:owner.id}})).toBe(0);
   expect((await call('get','/bar/liquid',undefined,foreign)).body.data.bottles).toEqual([]);
-  expect((await modules.change(owner.id,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_BOTTLE');
+  expect((await modules.change(owner.id,{id:'bar',enabled:false,revision:1})).error).toBe('INVALID_MODULE');
   const waste={revision:1,quantityMl:50,reason:'Perte fictive',confirmLoss:true,operationId:'bar-waste-fixture-0001'};
   expect((await call('post','/bar/liquid/'+b.id+'/waste',waste,foreign)).status).toBe(404);
   expect((await call('post','/bar/liquid/'+b.id+'/waste',{...waste,quantityMl:751})).status).toBe(409);
@@ -2038,10 +2064,10 @@ suite('Commercial PostgreSQL integration',()=>{
  test('bar recipe versions consume opened ingredients exactly once at service and settle at actual cost',async()=>{
   const {BarBottle,BarLiquidMovement,BarRecipeRevision,BarTicket}=require('../models');
   const modules=require('../utils/workspaceModules');
-  const owner=await User.create({nom:'Recipe owner',email:'recipe-bar-owner@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'recipe-session'}],entreprise:{nom:'Recipe',devise:'USD'},preferences:{exchangeRate:2500}});
+  const owner=await User.create({nom:'Recipe owner',email:'recipe-bar-owner@example.invalid',motDePasse:'TestOnlyPassword123!',isVerified:true,isAdminValidated:true,role:'admin',typeActivite:'bar',activeSessions:[{sessionId:'recipe-session'}],entreprise:{nom:'Recipe',devise:'USD'},preferences:{exchangeRate:2500}});
   const auth=generateToken(owner.id,'recipe-session').accessToken;
   const call=(method,url,body)=>{const r=request(app)[method](url).set('Authorization','Bearer '+auth);return body===undefined?r:r.send(body);};
-  await modules.change(owner.id,{id:'bar',enabled:true,revision:0});
+  expect((await modules.change(owner.id,{id:'bar',enabled:true,revision:0})).error).toBe('INVALID_MODULE');
   const make=(name,price,volume)=>Product.create({nom:name,prix:20,prixAchat:price,devise:'USD',stock:1,userId:owner.id,metadata:{volumeMl:volume}});
   const a=await make('Liquide A',10.01,750),b=await make('Liquide B',3,500);
   const open=async(p,v,key)=>call('post','/bar/liquid/open',{productId:p.id,volumeMl:v,confirmedFull:true,operationId:key});

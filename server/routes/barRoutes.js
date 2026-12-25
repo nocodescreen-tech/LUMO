@@ -24,13 +24,28 @@ const ticket=async(owner,id,transaction)=>{
  if(!row)throw fail('Commande introuvable',404);return row;
 };
 router.use(protect,authorize('admin'));
+// Historical records created by the former opt-in module are never erased or
+// turned into a Bar sector. Existing non-Bar owners may inspect their own
+// records in read-only archives; all operational endpoints still reject them.
+router.get('/archive',async(req,res,next)=>{try{
+ const owner=await User.findByPk(req.user.tenantId);
+ if(!owner||owner.parentId||owner.role!=='admin'||owner.typeActivite==='bar')throw fail('Archives dédiées aux anciens comptes non-Bar',403);
+ const where={userId:owner.id},page=integer(req.query.page||1,'Page',1000000),limit=30,offset=(page-1)*limit;
+ const [tables,tickets,bottles,recipes]=await Promise.all([
+  BarTable.findAndCountAll({where,order:[['id','DESC']],limit,offset}),
+  BarTicket.findAndCountAll({where,order:[['id','DESC']],limit,offset}),
+  BarBottle.findAndCountAll({where,order:[['id','DESC']],limit,offset}),
+  BarRecipe.findAndCountAll({where,order:[['id','DESC']],limit,offset})]);
+ return sendResponse(res,200,{tables:tables.rows,tickets:tickets.rows,bottles:bottles.rows,recipes:recipes.rows,page,pages:Math.max(1,Math.ceil(Math.max(tables.count,tickets.count,bottles.count,recipes.count)/limit))},'Archives Bar en lecture seule');
+}catch(e){next(e)}});
+
 router.get('/',async(req,res,next)=>{try{
  const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);
  const [tables,open,recent]=await Promise.all([
  BarTable.findAll({where:{userId:owner.id},order:[['zone','ASC'],['name','ASC']],limit:100}),
  BarTicket.findAll({where:{userId:owner.id,status:'OPEN'},order:[['id','ASC']],limit:100}),
  BarTicket.findAll({where:{userId:owner.id},order:[['id','DESC']],limit:30})]);
- return sendResponse(res,200,{tables,open,recent},'Service Bar');
+ return sendResponse(res,200,{tables,open,recent},'Bar & lounge');
 }catch(e){next(e)}});
 router.get('/recipes',async(req,res,next)=>{try{
  const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);

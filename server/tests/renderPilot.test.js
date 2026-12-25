@@ -171,7 +171,7 @@ test('health returns a safe deployment revision only; R2 and backup keys remain 
 // The hosted pilot must fail closed if a build is deployed ahead of its schema.
 const {verifyPilotSchema,expectedPilotMigrations}=require('../scripts/start-render-pilot.cjs');
 const tableNames=['BarTables','BarTickets','BarEvents','BarBottles','BarLiquidMovements','BarRecipes','BarRecipeRevisions'];
-const triggerMap={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products'};
+const triggerMap={bar_bottle_guard:'BarBottles',bar_event_immutable:'BarEvents',bar_liquid_movement_immutable:'BarLiquidMovements',bar_recipe_guard:'BarRecipes',bar_recipe_revision_immutable:'BarRecipeRevisions',bar_ticket_guard:'BarTickets',bar_virtual_product_guard:'Products',lumo_business_type_immutable:'Users'};
 const triggerNames=Object.keys(triggerMap);
 function schemaFixture({rows=expectedPilotMigrations(), tables=tableNames, triggers=triggerNames,wrongRelation=false}={}){
   return {query:jest.fn().mockResolvedValueOnce([rows])
@@ -180,7 +180,7 @@ function schemaFixture({rows=expectedPilotMigrations(), tables=tableNames, trigg
 }
 test('accepts the exact ledger and active Bar schema without writing',async()=>{
   const sequelize=schemaFixture();
-  expect(expectedPilotMigrations().map(x=>x.name)).toEqual(expect.arrayContaining(['034-bar-service.sql','035-bar-physical-service.sql','036-bar-liquid-stock.sql','037-bar-recipes.sql']));
+  expect(expectedPilotMigrations().map(x=>x.name)).toEqual(expect.arrayContaining(['034-bar-service.sql','035-bar-physical-service.sql','036-bar-liquid-stock.sql','037-bar-recipes.sql','038-business-type-immutable.sql']));
   await expect(verifyPilotSchema(sequelize)).resolves.toBeUndefined();
   expect(sequelize.query).toHaveBeenCalledTimes(3);
   expect(sequelize.query.mock.calls.every(([sql])=>sql.trim().startsWith('SELECT'))).toBe(true);

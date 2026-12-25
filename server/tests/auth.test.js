@@ -39,7 +39,7 @@ describe('Auth Controller & Routes', () => {
     email: 'test@example.com',
     motDePasse: 'StrongPassword123!',
     entrepriseNom: 'Test Enterprise',
-    typeActivite: 'Boutique'
+    typeActivite: 'commerce-general'
   };
 
   let verificationCode = '211110'; // Fixed code via Math.random mock
