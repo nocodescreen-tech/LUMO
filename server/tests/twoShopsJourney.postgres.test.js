@@ -28,6 +28,32 @@ suite('Two-store commercial journey (isolated PostgreSQL)', () => {
     }, 45000);
     afterAll(async () => { await sequelize.close(); });
 
+    test('provisions a separate Bar demo once without changing an existing general tenant', async () => {
+        const {ensureBarDemoIdentity}=require('../scripts/start-render-pilot.cjs');
+        const {initialize,profilePlan}=require('../utils/workspaceModules');
+        const password='FixtureOnlyBarPasswordNeverForDeployment!';
+        const general=await User.create({nom:'Général fictif',email:'demo@lumo.example.com',motDePasse:'FixtureOnlyGeneralPassword123!',
+            role:'admin',typeActivite:'Boutique',isVerified:true,isAdminValidated:true,preferences:{pilotPreview:true}});
+        const product=await Product.create({nom:'Stock général fixture',prix:100,prixAchat:50,devise:'CDF',stock:7,userId:general.id});
+        const before=general.toJSON();
+        const id=await ensureBarDemoIdentity(sequelize,User,password,initialize);
+        expect(id).not.toBe(general.id);
+        const bar=await User.findByPk(id);
+        expect(bar.typeActivite).toBe('bar');
+        expect(bar.parentId).toBeNull();
+        expect(await bar.matchMotDePasse(password)).toBe(true);
+        expect((await profilePlan(bar)).enabled).toContain('pos');
+        expect(await Product.count({where:{userId:id}})).toBe(0);
+        expect(await ensureBarDemoIdentity(sequelize,User,password,initialize)).toBe(id);
+        await expect(ensureBarDemoIdentity(sequelize,User,'OtherFixturePassword123!',initialize)).rejects.toMatchObject({pilotCode:'PILOT_BAR_IDENTITY'});
+        expect(await User.count({where:{email:'demo-bar@lumo.example.com'}})).toBe(1);
+        expect((await general.reload()).toJSON()).toEqual(before);
+        expect(Number((await product.reload()).stock)).toBe(7);
+        // The immutable DB trigger remains effective for both owners.
+        await expect(sequelize.query(`UPDATE "Users" SET "typeActivite"='bar' WHERE id=:id`,{replacements:{id:general.id}})).rejects.toThrow();
+        expect((await general.reload()).typeActivite).toBe('Boutique');
+    });
+
     async function makeShop(spec) {
         const sessionId = 'journey-session-' + spec.code;
         const name = 'Boutique fictive ' + spec.code;

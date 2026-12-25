@@ -10,6 +10,7 @@ const headers = require('../middleware/backendHeaders');
 const DB = 'lumo_staging_neon_pilot';
 const EMAIL = 'demo@lumo.example.com';
 const LEGACY_EMAIL = 'demo@lumo.example.invalid';
+const BAR_EMAIL = 'demo-bar@lumo.example.com';
 const COOKIE = '__Host-lumo-pilot';
 const FORM_COOKIE = '__Host-lumo-pilot-form';
 const FORM_TTL = 30 * 60;
@@ -39,9 +40,14 @@ function readConfig(env) {
   const secrets = [env.JWT_SECRET, env.LUMO_PILOT_GATE_PASSWORD, env.LUMO_PILOT_ACCOUNT_PASSWORD];
   if (secrets.some(v => typeof v !== 'string' || Buffer.byteLength(v) < 32 || Buffer.byteLength(v) > 72)
       || new Set(secrets).size !== 3) invalid('PILOT_CONFIG_SECRETS');
+  const barFlag=env.LUMO_PILOT_CREATE_BAR_DEMO;
+  if (barFlag !== undefined && !['0','1'].includes(barFlag)) invalid('PILOT_CONFIG_BAR_DEMO');
+  const barPassword=barFlag==='1' ? env.LUMO_PILOT_BAR_ACCOUNT_PASSWORD : undefined;
+  if (barFlag==='1' && (typeof barPassword!=='string' || Buffer.byteLength(barPassword)<32
+    || Buffer.byteLength(barPassword)>72 || secrets.includes(barPassword) || /^\$2[ab]\$/.test(barPassword))) invalid('PILOT_CONFIG_BAR_DEMO');
   const forbidden = /^(?:FIREBASE_|LUMO_R2_|LUMO_BACKUP_|CLOUDINARY_|SMTP_|TWILIO_|RESEND_API_KEY$|OPENAI_API_KEY$|DEEPSEEK_API_KEY$|NVIDIA_API_KEY$|SENTRY_DSN$|REDIS_URL$)/;
   if (Object.keys(env).some(k => forbidden.test(k) && !!env[k])) invalid('PILOT_CONFIG_PROVIDER');
-  return { origin: host.origin, databaseUrl: db.toString(), jwt: secrets[0], gate: secrets[1], password: secrets[2] };
+  return { origin: host.origin, databaseUrl: db.toString(), jwt: secrets[0], gate: secrets[1], password: secrets[2], ...(barPassword?{barPassword}:{}) };
 }
 
 const digest = value => crypto.createHash('sha256').update(value).digest();
@@ -171,7 +177,7 @@ async function verifyPilotSchema(sequelize, expected=expectedPilotMigrations()) 
       AND t.tgenabled IN ('O','A') AND t.tgname IN (:triggers)`,{replacements:{triggers:Object.keys(barTriggers)}});
   if(barTables.some(name=>!relations.some(row=>row.name===name))||Object.entries(barTriggers).some(([name,relation])=>!guards.some(row=>row.name===name&&row.relation===relation)))throw migrationMismatch();
 }
-async function initialize(cfg, {sequelize, models, bootstrap}) {
+async function initialize(cfg, {sequelize, models, bootstrap, initializeWorkspace}) {
   const {users,migrated} = await verifyNeonTarget(sequelize);
   if (users!==migrated) throw migrationMismatch();
   if (!users && !migrated) {
@@ -191,6 +197,9 @@ async function initialize(cfg, {sequelize, models, bootstrap}) {
     await verifyPilotSchema(sequelize);
   }
   await ensureDemoIdentity(sequelize, models.User, cfg.password);
+  // Explicit, separate provisioning; never convert an existing merchant.
+  if (cfg.barPassword) await ensureBarDemoIdentity(sequelize, models.User, cfg.barPassword, initializeWorkspace);
+
 }
 
 async function ensureDemoIdentity(sequelize, User, password) {
@@ -205,6 +214,30 @@ async function ensureDemoIdentity(sequelize, User, password) {
   });
 }
 
+async function ensureBarDemoIdentity(sequelize, User, password, initializeWorkspace) {
+  if (typeof initializeWorkspace !== 'function') throw new Error('Initialisation de l’espace Bar indisponible.');
+  const mismatch = () => Object.assign(new Error('Identité du compte Bar incompatible ; aucune conversion ni réinitialisation.'),{pilotCode:'PILOT_BAR_IDENTITY'});
+  return sequelize.transaction(async transaction=>{
+    // Serialize concurrent startup attempts within the isolated pilot DB.
+    await sequelize.query("SELECT pg_advisory_xact_lock(783106381)",{transaction});
+    const owner=await User.findOne({where:{email:BAR_EMAIL},transaction,lock:transaction.LOCK.UPDATE});
+    if (owner) {
+      if (owner.role!=='admin' || owner.parentId!==null || owner.typeActivite!=='bar'
+          || owner.preferences?.pilotPreview!==true || owner.preferences?.pilotBarDemo!==true
+          || owner.isVerified!==true || owner.isAdminValidated!==true || owner.isSuspended
+          || !await owner.matchMotDePasse(password)) throw mismatch();
+      return owner.id;
+    }
+    const created=await User.create({
+      nom:'Démo Bar LUMO',email:BAR_EMAIL,motDePasse:password,role:'admin',parentId:null,typeActivite:'bar',
+      isVerified:true,isAdminValidated:true,entreprise:{nom:'Bar Démo — données fictives',devise:'CDF',exchangeRate:2500},
+      preferences:{pilotPreview:true,pilotBarDemo:true,theme:'light',language:'fr',currency:'CDF',exchangeRate:2500,autoBackupEnabled:false}
+    },{transaction});
+    await initializeWorkspace(created.id,transaction,'bar');
+    return created.id;
+  });
+}
+
 async function start() {
   const cfg = readConfig(process.env);
   const build = path.resolve(__dirname, '../../client/build');
@@ -214,7 +247,7 @@ async function start() {
   const {sequelize} = require('../config/database');
   const models = require('../models');
   const {bootstrap} = require('../migrations/bootstrap-staging');
-  await initialize(cfg, {sequelize, models, bootstrap});
+  await initialize(cfg, {sequelize, models, bootstrap, initializeWorkspace:require('../utils/workspaceModules').initialize});
   // Importing the API does not run the ordinary entrypoint or start cron jobs.
   const api = require('../server');
   webPilot(cfg, {api, build, ready:()=>verifyPilotSchema(sequelize),revision:process.env.RENDER_GIT_COMMIT}).listen(process.env.PORT || 10000, '0.0.0.0', () => {
@@ -224,10 +257,10 @@ async function start() {
 
 if (require.main === module) start().catch(error => {
   const known = new Set(['PILOT_CONFIG_MODE','PILOT_CONFIG_DB_URI','PILOT_CONFIG_DB_NAME','PILOT_CONFIG_RENDER_URL',
-    'PILOT_CONFIG_SECRETS','PILOT_CONFIG_PROVIDER','PILOT_DB_TLS','PILOT_DB_NAME','PILOT_DB_SCHEMA','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
+    'PILOT_CONFIG_SECRETS','PILOT_CONFIG_BAR_DEMO','PILOT_BAR_IDENTITY','PILOT_CONFIG_PROVIDER','PILOT_DB_TLS','PILOT_DB_NAME','PILOT_DB_SCHEMA','ENOTFOUND','EAI_AGAIN','ETIMEDOUT',
     'ECONNREFUSED','28P01','3D000','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE']);
   const code = [error?.pilotCode,error?.code,error?.parent?.code,error?.original?.code].find(value=>known.has(value));
   console.error('Démarrage du pilote refusé ['+(code || 'PILOT_STARTUP')+']. Vérifier la configuration dédiée dans Render.');
   process.exit(1);
 });
-module.exports = {readConfig, webPilot, initialize, verifyNeonTarget, ensureDemoIdentity, verifyPilotSchema, expectedPilotMigrations};
+module.exports = {readConfig, webPilot, initialize, verifyNeonTarget, ensureDemoIdentity, ensureBarDemoIdentity, verifyPilotSchema, expectedPilotMigrations};
