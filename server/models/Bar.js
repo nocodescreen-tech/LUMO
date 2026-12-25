@@ -25,6 +25,13 @@ const BarBottle=sequelize.define('BarBottle',{
 },{indexes:[{fields:['userId','productId','id']}]});
 const BarLiquidMovement=sequelize.define('BarLiquidMovement',{
  userId:int(),bottleId:int(),actorId:int(),kind:str(12),quantityMl:ml(),beforeMl:ml(),afterMl:ml(),
- costMinor:cost(),revision:int(),reason:str(250)
+ costMinor:cost(),revision:int(),reason:str(250),ticketId:int(true),recipeId:int(true)
 },{updatedAt:false,indexes:[{fields:['userId','bottleId','id']}]});
-module.exports={BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement};
+const BarRecipe=sequelize.define('BarRecipe',{
+ userId:int(),productId:int(),name:str(120),currency:str(3),price:{type:D.DECIMAL(20,2),allowNull:false},
+ ingredients:{type:D.JSONB,allowNull:false},active:{type:D.BOOLEAN,allowNull:false,defaultValue:true},version:{...int(),defaultValue:1}
+},{indexes:[{fields:['userId','id']}]});
+const BarRecipeRevision=sequelize.define('BarRecipeRevision',{
+ userId:int(),recipeId:int(),actorId:int(),version:int(),snapshot:{type:D.JSONB,allowNull:false}
+},{updatedAt:false,indexes:[{fields:['userId','recipeId','id']}]});
+module.exports={BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement,BarRecipe,BarRecipeRevision};
