@@ -11,7 +11,7 @@ async function open(req,owner,transaction){
  if(prior){const row=await BarBottle.findOne({where:{id:prior.resourceId,userId:owner.id},transaction});if(!row)throw fail('Ouverture historique indisponible',409);return {row,replayed:true};}
  const product=await Product.findOne({where:{id:productId,userId:owner.id},transaction,lock:transaction.LOCK.UPDATE});
  if(!product)throw fail('Article introuvable',404);
- if(product.devise!==currency(owner.entreprise?.devise)||product.variantes?.length||product.metadata?.posFamilyName||product.metadata?.serialTracked||await lots.tracked(product,transaction)||await serials.tracked(product,transaction))throw fail('Article non admissible au stock liquide central',409);
+ if(product.devise!==currency(owner.entreprise?.devise)||product.variantes?.length||product.metadata?.barRecipe||product.metadata?.posFamilyName||product.metadata?.serialTracked||await lots.tracked(product,transaction)||await serials.tracked(product,transaction))throw fail('Article non admissible au stock liquide central',409);
  if(product.metadata?.volumeMl!=null&&product.metadata.volumeMl!==''&&Number(product.metadata.volumeMl)!==volumeMl)throw fail('Contenance différente du catalogue',409);
  if(await inventory.available(product,null,transaction)<1)throw fail('Aucune bouteille scellée disponible au stock central',409);
  const rate=rateFor(owner),costMinor=minor(money(product.prixAchat??0),product.devise).toString();

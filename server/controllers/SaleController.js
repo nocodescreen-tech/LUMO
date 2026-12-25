@@ -164,6 +164,7 @@ exports.createSale = async (req, res, next) => {
     for (const item of barTicket ? [] : items) {
       const product = productMap[item.id];
       if (product) {
+        if(product.metadata?.barRecipe)throw fail('Recette Bar : utilisez uniquement le service Bar',409);
         const trusted = trustedLine(product,item,saleCurrency,finalRate);
         const requestedQty = trusted.qty;
         if (requestedQty <= 0) {
@@ -222,7 +223,7 @@ exports.createSale = async (req, res, next) => {
                       deviseProduit: productDevise,
                       metadata: variantSnapshot.metadata,
                       serialUnits:serialLines.get(item)||[],
-                      ...(barTicket?{barServed:true}:{}),
+                      ...(barTicket?{barServed:true,...(barTicket.serviceSnapshot.lines.find(l=>l.productId===Number(item.id))?.recipeId?{barRecipeId:barTicket.serviceSnapshot.lines.find(l=>l.productId===Number(item.id)).recipeId,barRecipeVersion:barTicket.serviceSnapshot.lines.find(l=>l.productId===Number(item.id)).recipeVersion}:{})}:{}),
                     };
         })
       : [];
@@ -231,7 +232,7 @@ exports.createSale = async (req, res, next) => {
     profitNormalized -= remise;
 
     // Arrondi à 2 décimales — toutes les valeurs sont déjà en CDF
-    let profitNet = shopCurrency==='USD' ? Math.round(profitNormalized/finalRate*100)/100 : Math.round(profitNormalized*100)/100;
+    let profitNet = barTicket?round(montantTotalNormalized-Number(barTicket.serviceSnapshot.cost),shopCurrency):shopCurrency==='USD' ? Math.round(profitNormalized/finalRate*100)/100 : Math.round(profitNormalized*100)/100;
 
     // Résoudre le client avant création de la vente
     let resolvedClientId = clientId || null;

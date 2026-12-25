@@ -74,9 +74,9 @@ exports.getDashboardStats = async (req, res, next) => {
     const shopCurrency = normalizeCurrency(owner?.entreprise?.devise);
 
     const [totalProducts, totalClients, lowStockCount, recentSales] = await Promise.all([
-      Product.count({ where: { userId } }),
+      Product.count({ where: { userId,[Op.and]:[sequelize.literal("COALESCE(metadata->>'barRecipe','false') <> 'true'")] } }),
       Client.count({ where: { userId } }),
-      Product.count({ where: { userId, stock: { [Op.lt]: 10 } } }),
+      Product.count({ where: { userId, stock: { [Op.lt]: 10 },[Op.and]:[sequelize.literal("COALESCE(metadata->>'barRecipe','false') <> 'true'")] } }),
       Sale.findAll({
         where: { userId, ...notRefunded },
         attributes: ['id', 'montantTotal', 'methodePaiement', 'createdAt', 'devise', 'tauxChange'],
@@ -297,7 +297,7 @@ exports.getAnalytics = async (req, res, next) => {
     });
 
     const stockByCategoryRaw = await Product.findAll({
-      where: { userId },
+      where: { userId,[Op.and]:[sequelize.literal("COALESCE(metadata->>'barRecipe','false') <> 'true'")] },
       attributes: [
         [Product.sequelize.fn('COALESCE', Product.sequelize.col('categorie'), 'Sans categorie'), 'label'],
         [Product.sequelize.fn('SUM', Product.sequelize.col('stock')), 'value'],

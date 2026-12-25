@@ -567,6 +567,27 @@ async function main(){
   await wait('volume 700 ml après perte',async()=>(await bottle.reload()).remainingMl===700);
   assert.equal(Number((await usdRegister.reload()).expectedBalance),40);assert.equal(Number((await liquidItem.reload()).stock),0);assert.deepEqual(await snapshot(),cdfBefore);
   console.log('Stock liquide : bouteille 750 ml ouverte, stock scellé 1 → 0, perte 50 ml, reste 700 ml ; caisse USD et boutique CDF intactes.');
+  await wait('ouvrir formulaire recette',()=>click('Nouvelle recette'));
+  await wait('nom de recette',()=>select('.bar-recipes form input[maxlength="120"]','Verre QA 50 ml'));
+  await wait('prix recette',()=>select('.bar-recipes form input[step="0.01"]','5'));
+  await wait('ingrédient disponible',()=>run(`(()=>{const s=document.querySelector('.bar-recipes form select');return !!s&&[...s.options].some(o=>o.value===${JSON.stringify(String(liquidItem.id))})})()`));
+  await wait('sélection ingrédient',()=>select('.bar-recipes form select',String(liquidItem.id),'HTMLSelectElement'));
+  await wait('enregistrer recette',()=>click('Enregistrer la recette'));
+  const {BarRecipe}=require('../models');const recipe=await wait('recette enregistrée',()=>BarRecipe.findOne({where:{userId:usdOwner.id,name:'Verre QA 50 ml'}}));
+  await wait('nouvelle commande recette',()=>click('Nouvelle commande'));
+  await wait('choisir recette dans carte',()=>run(`(()=>{const b=[...document.querySelectorAll('.bar-product-list button')].find(x=>x.textContent.includes('Verre QA 50 ml'));if(!b)return false;b.click();return true})()`));
+  await wait('enregistrer commande recette',()=>click('Enregistrer / actualiser les prix'));
+  const recipeTicket=await wait('brouillon recette enregistré',()=>BarTicket.findOne({where:{userId:usdOwner.id,status:'OPEN'}}).then(r=>r&&Number(r.total)===5?r:null));
+  await wait('marquer recette servie',()=>click('Marquer servie'));
+  await wait('confirmer service recette',()=>click('Confirmer le service'));
+  await wait('ingrédient consommé',async()=>(await bottle.reload()).remainingMl===650);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);
+  await wait('règlement recette',()=>click('Régler exactement'));await wait('confirmer règlement recette',()=>click('Confirmer l’encaissement'));
+  await wait('recette réglée',async()=>(await recipeTicket.reload()).status==='PAID');
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),45);assert.equal((await bottle.reload()).remainingMl,650);
+  assert.equal(Number((await Product.findByPk(recipe.productId)).stock),0);assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Recette Bar : 50 ml servis (700 → 650 ml), caisse 40 → 45 USD uniquement au paiement, aucune unité virtuelle créée ; CDF intact.');
+
 
 
 

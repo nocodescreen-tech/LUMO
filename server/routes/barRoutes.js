@@ -1,12 +1,13 @@
 const router=require('express').Router();
 const {protect,authorize}=require('../middleware/authMiddleware');
 const {sequelize}=require('../config/database');
-const {User,BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement}=require('../models');
+const {User,BarTable,BarTicket,BarEvent,BarBottle,BarLiquidMovement,BarRecipe}=require('../models');
 const {sendResponse}=require('../utils/response');
 const {fail}=require('../utils/transactionSafety');
 const svc=require('../utils/barService');
 const ledger=require('../utils/commercialLedger');
 const liquid=require('../utils/barLiquidService');
+const recipe=require('../utils/barRecipeService');
 const {integer}=require('../utils/barLiquidCost');
 const {Op}=require('sequelize');
 const {invalidateCache}=require('../utils/cache');
@@ -30,6 +31,22 @@ router.get('/',async(req,res,next)=>{try{
  BarTicket.findAll({where:{userId:owner.id,status:'OPEN'},order:[['id','ASC']],limit:100}),
  BarTicket.findAll({where:{userId:owner.id},order:[['id','DESC']],limit:30})]);
  return sendResponse(res,200,{tables,open,recent},'Service Bar');
+}catch(e){next(e)}});
+router.get('/recipes',async(req,res,next)=>{try{
+ const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);
+ const page=integer(req.query.page||1,'Page',1000000),limit=30;
+ const {rows,count}=await BarRecipe.findAndCountAll({where:{userId:owner.id},order:[['id','DESC']],offset:(page-1)*limit,limit});
+ return sendResponse(res,200,{recipes:rows,page,pages:Math.max(1,Math.ceil(count/limit)),count});
+}catch(e){next(e)}});
+router.post('/recipes',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>recipe.save(req,await lock(req,t),t));
+ if(!result.replayed)await invalidateCache('products');
+ return sendResponse(res,result.replayed?200:201,result.row);
+}catch(e){next(e)}});
+router.put('/recipes/:id',async(req,res,next)=>{try{
+ const result=await sequelize.transaction(async t=>recipe.save(req,await lock(req,t),t,integer(req.params.id,'Recette')));
+ if(!result.replayed)await invalidateCache('products');
+ return sendResponse(res,200,result.row);
 }catch(e){next(e)}});
 router.get('/liquid',async(req,res,next)=>{try{
  const owner=await User.findByPk(req.user.tenantId);await svc.guard(owner);

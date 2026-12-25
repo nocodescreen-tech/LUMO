@@ -1,4 +1,4 @@
-const {BarTable,BarTicket,BarEvent,Product}=require('../models');
+const {BarTable,BarTicket,BarEvent,Product,BarRecipe}=require('../models');
 const {fail,round,currency,rateFor,money}=require('./transactionSafety');
 const ledger=require('./commercialLedger');
 const inventory=require('./inventoryService');
@@ -31,7 +31,11 @@ async function snapshot(owner,requested,transaction){
   if(p.devise!==code||p.variantes?.length||p.metadata?.serialTracked||p.metadata?.posFamilyName||await require('./serialService').tracked(p,transaction))throw fail('Ce produit nécessite la caisse standard ou une configuration dédiée',409);
   const price=Number(p.prix);
   if(!Number.isFinite(price)||price<0||round(price,code)!==price)throw fail('Prix incompatible',409);
-  lines.push({productId:p.id,name:p.nom,quantity:q.get(p.id),unitPrice:price});
+  const recipe=await BarRecipe.findOne({where:{userId:owner.id,productId:p.id},transaction});
+  if(recipe||p.metadata?.barRecipe){
+   if(!recipe||!recipe.active||p.metadata?.barRecipe!==true||Number(p.stock)!==0||recipe.currency!==code||Number(recipe.price)!==price||recipe.name!==p.nom)throw fail('Recette inactive ou référence incompatible',409);
+   lines.push({productId:p.id,name:p.nom,quantity:q.get(p.id),unitPrice:price,recipeId:recipe.id,recipeVersion:recipe.version,ingredients:recipe.ingredients});
+  }else lines.push({productId:p.id,name:p.nom,quantity:q.get(p.id),unitPrice:price});
  }
  return {lines,currency:code,total:round(lines.reduce((s,l)=>s+l.unitPrice*l.quantity,0),code)};
 }
@@ -62,9 +66,10 @@ async function serve(req,owner,ticket,transaction){
  if(!req.body.operationId)throw fail('Clé de transaction requise');
  const products=await Product.findAll({where:{userId:owner.id,id:ticket.lines.map(l=>l.productId)},order:[['id','ASC']],transaction,lock:transaction.LOCK.UPDATE});
  const refreshed=await snapshot(owner,ticket.lines,transaction);
- if(refreshed.currency!==ticket.currency||refreshed.total!==Number(ticket.total)||refreshed.lines.length!==ticket.lines.length||refreshed.lines.some((a,i)=>{const b=ticket.lines[i];return a.productId!==b.productId||a.name!==b.name||a.quantity!==b.quantity||a.unitPrice!==b.unitPrice;}))throw fail('Prix ou catalogue modifié : révisez la commande',409);
+ if(refreshed.currency!==ticket.currency||refreshed.total!==Number(ticket.total)||refreshed.lines.length!==ticket.lines.length||refreshed.lines.some((a,i)=>{const b=ticket.lines[i];return a.productId!==b.productId||a.name!==b.name||a.quantity!==b.quantity||a.unitPrice!==b.unitPrice||(a.recipeId??null)!==(b.recipeId??null)||(a.recipeVersion??null)!==(b.recipeVersion??null)||(a.ingredients||[]).length!==(b.ingredients||[]).length||(a.ingredients||[]).some((x,j)=>x.productId!==b.ingredients[j]?.productId||x.ml!==b.ingredients[j]?.ml);}))throw fail('Prix ou catalogue modifié : révisez la commande',409);
  const rate=rateFor(owner),lines=[];
  for(const line of ticket.lines){
+  if(line.recipeId){lines.push(await require('./barRecipeService').consume(req,ticket,line,transaction));continue;}
   const product=products.find(p=>p.id===line.productId);
   if(!product||await lots.tracked(product,transaction))throw fail('Produit suivi par lots : service Bar non pris en charge pour ce produit',409);
   if(await inventory.available(product,null,transaction)<line.quantity)throw fail('Stock central insuffisant pour '+line.name,409);
@@ -72,7 +77,7 @@ async function serve(req,owner,ticket,transaction){
   lines.push({...line,unitCost,currency:ticket.currency});
   product.stockUpdateRaison='Service Bar #'+ticket.id;product.stock=Number(product.stock)-line.quantity;await product.save({transaction});
  }
- const cost=round(lines.reduce((sum,l)=>sum+l.unitCost*l.quantity,0),ticket.currency);
+ const cost=round(lines.reduce((sum,l)=>sum+(l.lineCost??l.unitCost*l.quantity),0),ticket.currency);
  if(!Number.isFinite(cost)||cost>1e12)throw fail('Coût du service invalide',409);
  const serviceSnapshot={lines,cost,rate,currency:ticket.currency};
  await ticket.update({servedAt:new Date(),serviceSnapshot,revision:ticket.revision+1},{transaction});
