@@ -4,7 +4,7 @@ import {
   KeyRound, Banknote, Users2, UserCheck, Landmark, BookOpen, Coins, FileText, Wrench,
   Building2, LifeBuoy, ShieldCheck, ScrollText, Settings, ShoppingCart, Package,
   Users, UserPlus, Receipt, ShoppingBag, History, BarChart3, Wallet, Truck, CreditCard,
-  Archive, User, Store, Palette, Cpu, CircleDollarSign,
+  Archive, User, Store, Palette, Cpu, CircleDollarSign, GlassWater,
 } from 'lucide-react';
 
 export const workspaceIcons = {
@@ -12,7 +12,7 @@ export const workspaceIcons = {
   '/budgets':Calculator,'/leave':CalendarDays,'/expense-approvals':ClipboardCheck,
   '/access-governance':KeyRound,'/payroll':Banknote,'/hr':Users2,'/staff-assignments':UserCheck,
   '/treasury':Landmark,'/accounting':BookOpen,'/receivables':Coins,'/documents':FileText,
-  '/repairs':Wrench,'/inventory':Building2,'/support':LifeBuoy,'/superadmin':ShieldCheck,
+  '/bar':GlassWater,'/repairs':Wrench,'/inventory':Building2,'/support':LifeBuoy,'/superadmin':ShieldCheck,
   '/settings':Settings,'/activities':ScrollText,'/pos':ShoppingCart,'/products':Package,
   '/clients':Users,'/subusers':UserPlus,'/sales':Receipt,'/purchases':ShoppingBag,
   '/stock-history':History,'/stats':BarChart3,'/cash':Wallet,'/fournisseurs':Truck,

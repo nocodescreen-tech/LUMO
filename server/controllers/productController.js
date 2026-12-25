@@ -40,7 +40,7 @@ exports.getProducts = async (req, res, next) => {
     const wh=await require('../utils/staffScope').resolve(req.user,req.query.warehouseId,undefined,{read:true});
     const {availableSql,serialTrackedSql}=catalogStockSql(wh);
     const data = await Product.findAndCountAll({
-      where: { userId: tenantId },
+      where: { userId: tenantId, ...(req.user.role==='admin'&&!req.user.parentId&&req.query.includeBarRecipes==='1'?{}:{[Op.and]:[sequelize.literal("COALESCE(\"Product\".metadata->>'barRecipe','false') <> 'true'")]}) },
       attributes:{include:[[sequelize.literal('(\"Product\".stock - COALESCE((SELECT SUM(w.quantity) FROM \"WarehouseBalances\" w WHERE w.\"userId\"=\"Product\".\"userId\" AND w.\"productId\"=\"Product\".id),0))'),'unallocatedStock'],[sequelize.literal(availableSql),'availableStock'],[sequelize.literal(serialTrackedSql),'serialTracked']]},
       order: [['createdAt', 'DESC'],['id','DESC']],
       limit: l,
@@ -79,7 +79,7 @@ exports.exportCatalog=async(req,res,next)=>{
       const stockSql=u.parentId?catalogStockSql(wh).availableSql:'"Product".stock';
       const quantity=sequelize.literal('COALESCE('+stockSql+',0)');
       const threshold=sequelize.literal('COALESCE("Product"."stockAlerte",5)');
-      const rules=[];
+      const rules=[sequelize.literal("COALESCE(\"Product\".metadata->>'barRecipe','false') <> 'true'")];
       if(search){
         const idText=sequelize.cast(sequelize.col('Product.id'),'text');
         const paddedId=sequelize.literal(`CASE WHEN "Product".id < 10000 THEN LPAD("Product".id::text,5,'0') ELSE "Product".id::text END`);

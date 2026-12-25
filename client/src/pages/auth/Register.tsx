@@ -22,7 +22,7 @@ import {
   ShieldCheck,
   Heart,
   Wrench,
-  Shirt
+  Shirt, GlassWater
 } from 'lucide-react';
 import api from '../../api/axios';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -65,6 +65,7 @@ const Register = () => {
         ? 'Gestion standard des ventes, stocks et clients.'
         : 'Standard management of sales, stock and customers.'
     },
+    {id:'bar',label:language==='fr'?'Bar & lounge':'Bar & lounge',icon:GlassWater,color:'var(--primary)',desc:language==='fr'?'Tables, boissons et caisse.':'Tables, drinks and checkout.'},
     {
       id: 'pharmacie',
       label: language === 'fr' ? 'Pharmacie & sante' : 'Pharmacy & health',

@@ -58,7 +58,7 @@ router.post('/', protect, checkPermission('pos'), createSale);
  * @swagger
  * /api/sales/{id}/refund:
  *   post:
- *     summary: Enregistrer un remboursement en espèces et le retour du stock
+ *     summary: Enregistrer un remboursement en espèces (sans retour pour les articles déjà servis au bar)
  *     tags: [Sales]
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -68,7 +68,7 @@ router.post('/', protect, checkPermission('pos'), createSale);
  *         schema: { type: integer }
  *     responses:
  *       200:
- *         description: Vente remboursée et stock restitué
+ *         description: Vente remboursée et stock restitué si admissible
  *       403:
  *         description: Remboursement après clôture réservé au propriétaire
  *       409:

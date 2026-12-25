@@ -3,6 +3,7 @@ const { Client } = require('pg');
 
 const SOURCE = 'lumo_commercial_test';
 const RESTORED = 'lumo_recovery_drill';
+const FIXTURE_DATABASES = new Set([SOURCE,RESTORED,'lumo_bar_recovery_after','lumo_bar_rollback']);
 const FIXTURE_USERS = new Set(['lumo_test', 'lumo_qa']);
 const QUOTE = name => '"' + name.replaceAll('"', '""') + '"';
 
@@ -18,7 +19,7 @@ function localTestConfig(env) {
 }
 
 async function fingerprint(config, database) {
-  if (![SOURCE, RESTORED].includes(database)) throw new Error('Unexpected recovery database.');
+  if (!FIXTURE_DATABASES.has(database)) throw new Error('Unexpected recovery database.');
   const db = new Client({ ...config, database, statement_timeout: 60000, application_name: 'lumo-recovery-verification' });
   await db.connect();
   try {
@@ -64,7 +65,7 @@ function canonicalDefinition(definition) {
 }
 
 async function definitions(config, database) {
-  if (![SOURCE, RESTORED].includes(database)) throw new Error('Unexpected recovery database.');
+  if (!FIXTURE_DATABASES.has(database)) throw new Error('Unexpected recovery database.');
   const db = new Client({ ...config, database, statement_timeout: 60000, application_name: 'lumo-recovery-schema' });
   await db.connect();
   try {
@@ -126,4 +127,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { localTestConfig, verify };
+module.exports = { localTestConfig, verify, fingerprint, definitions };

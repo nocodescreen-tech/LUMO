@@ -12,3 +12,5 @@ describe('workspace module display',()=>{
   expect(effectiveFlags(['cash','barcode'],null)).toEqual(['cash','barcode']);
  });
 });
+
+test('bar is opt-in even on a legacy workspace',()=>{expect(moduleEnabled(null,'bar')).toBe(false);expect(moduleEnabled([],'bar')).toBe(false);expect(moduleEnabled(['bar','pos'],'bar')).toBe(true);});

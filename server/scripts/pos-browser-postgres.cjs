@@ -56,7 +56,7 @@ async function main(){
   });
   for(const [prefix,file] of Object.entries({
    auth:'authRoutes',products:'productRoutes',sales:'SaleRoutes',clients:'clientRoutes',
-   cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
+   bar:'barRoutes',cash:'cashRoutes',finance:'financeRoutes',workspace:'workspaceRoutes',inventory:'inventoryRoutes',
    documents:'documentRoutes',notifications:'notificationRoutes',ux:'uxRoutes',stats:'statsRoutes',
   })) api.use('/'+prefix,require('../routes/'+file));
   let cutNextSale=false, salePosts=0, lostSaleId=null, receiptReads=0, interceptionError=null,heldRefund=null;
@@ -520,6 +520,76 @@ async function main(){
   })()`));
   assert.deepEqual(await snapshot(),cdfBefore,'USD sale must not alter any CDF data');
   console.log('Deux boutiques : catalogue et historique USD isolés, 10 USD encaissés, stock 2 → 1, caisse 20 → 30 USD ; ventes, stock, clôture et journal CDF inchangés.');
+
+  // Activate the optional Bar service from the same real USD session.
+  await navigate('/settings#modules');
+  await wait('activer le module Bar',()=>run(`(()=>{const b=document.querySelector('button[role=switch][aria-label="Service Bar"]');if(!b||b.disabled)return false;b.click();return true})()`));
+  await wait('activation Bar confirmée',()=>run(`document.querySelector('button[role=switch][aria-label="Service Bar"]')?.getAttribute('aria-checked')==='true'`));
+  await navigate('/bar');
+  await wait('créer la table du bar',()=>click('Nouvelle table'));
+  await wait('nom de table',()=>select('.bar-form label input','T1 QA'));
+  await wait('enregistrer la table',()=>click('Enregistrer'));
+  await wait('ouvrir la commande de table',()=>click('Nouvelle commande'));
+  await wait('ajouter un article USD au brouillon',()=>run(`(()=>{const b=[...document.querySelectorAll('.bar-product-list button')].find(x=>x.textContent.includes(${JSON.stringify(usdName)}));if(!b)return false;b.click();return true})()`));
+  await wait('enregistrer le brouillon Bar',()=>click('Enregistrer / actualiser les prix'));
+  const {BarTicket}=require('../models');
+  const barDraft=await wait('commande Bar enregistrée',()=>BarTicket.findOne({where:{userId:usdOwner.id,status:'OPEN'}}).then(r=>r&&Number(r.total)===10?r:null));
+  assert.equal(Number((await usdProduct.reload()).stock),1,'Draft must not deduct stock');
+  await wait('marquer la commande servie',()=>click('Marquer servie'));
+  await wait('confirmer service physique',()=>click('Confirmer le service'));
+  await wait('service physique confirmé',async()=>!!(await barDraft.reload()).servedAt);
+  assert.equal(Number((await usdProduct.reload()).stock),0);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),30);
+  assert.equal(await Sale.count({where:{userId:usdOwner.id}}),1);
+  await wait('ouvrir confirmation de règlement Bar',()=>click('Régler exactement'));
+  await wait('régler la commande Bar',()=>click('Confirmer l’encaissement'));
+  await wait('commande Bar réglée',async()=>(await barDraft.reload()).status==='PAID');
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);
+  assert.equal(Number((await usdProduct.reload()).stock),0);
+  assert.equal(await Sale.count({where:{userId:usdOwner.id}}),2);
+  assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Bar : brouillon stock intact, service stock 1 → 0 sans encaissement, règlement POS (10 USD) caisse 30 → 40 sans second décrément ; CDF intact.');
+  const liquidItem=await Product.create({nom:'Bouteille QA liquide',prix:15,prixAchat:10.01,devise:'USD',stock:1,userId:usdOwner.id,metadata:{volumeMl:750}});
+  await require('../utils/cache').invalidateCache('products');
+  await navigate('/bar');
+  await wait('sélection liquide disponible',()=>run(`(()=>{const s=document.querySelector('.bar-liquid select');return !!s&&[...s.options].some(o=>o.value===${JSON.stringify(String(liquidItem.id))})})()`));
+  await wait('choisir bouteille physique',()=>select('.bar-liquid select',String(liquidItem.id),'HTMLSelectElement'));
+  await wait('confirmer bouteille pleine',()=>run(`(()=>{const b=document.querySelector('.bar-liquid input[type=checkbox]');if(!b)return false;if(!b.checked)b.click();return b.checked})()`));
+  await wait('ouvrir bouteille scellée',()=>click('Confirmer l’ouverture'));
+  const {BarBottle}=require('../models');
+  const bottle=await wait('stock liquide 750 ml',()=>BarBottle.findOne({where:{userId:usdOwner.id,productId:liquidItem.id}}));
+  assert.equal(bottle.remainingMl,750);assert.equal(Number((await liquidItem.reload()).stock),0);
+  await wait('ouvrir formulaire perte',()=>click('Enregistrer une perte'));
+  await wait('volume perdu',()=>select('.bar-liquid form:last-of-type input[type=number]','50'));
+  await wait('motif perte',()=>select('.bar-liquid form:last-of-type input[maxlength="250"]','Perte test navigateur'));
+  await wait('confirmer perte physique',()=>run(`(()=>{const b=document.querySelector('.bar-liquid form:last-of-type input[type=checkbox]');if(!b)return false;if(!b.checked)b.click();return b.checked})()`));
+  await wait('enregistrer perte 50 ml',()=>click('Confirmer la perte'));
+  await wait('volume 700 ml après perte',async()=>(await bottle.reload()).remainingMl===700);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);assert.equal(Number((await liquidItem.reload()).stock),0);assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Stock liquide : bouteille 750 ml ouverte, stock scellé 1 → 0, perte 50 ml, reste 700 ml ; caisse USD et boutique CDF intactes.');
+  await wait('ouvrir formulaire recette',()=>click('Nouvelle recette'));
+  await wait('nom de recette',()=>select('.bar-recipes form input[maxlength="120"]','Verre QA 50 ml'));
+  await wait('prix recette',()=>select('.bar-recipes form input[step="0.01"]','5'));
+  await wait('ingrédient disponible',()=>run(`(()=>{const s=document.querySelector('.bar-recipes form select');return !!s&&[...s.options].some(o=>o.value===${JSON.stringify(String(liquidItem.id))})})()`));
+  await wait('sélection ingrédient',()=>select('.bar-recipes form select',String(liquidItem.id),'HTMLSelectElement'));
+  await wait('enregistrer recette',()=>click('Enregistrer la recette'));
+  const {BarRecipe}=require('../models');const recipe=await wait('recette enregistrée',()=>BarRecipe.findOne({where:{userId:usdOwner.id,name:'Verre QA 50 ml'}}));
+  await wait('nouvelle commande recette',()=>click('Nouvelle commande'));
+  await wait('choisir recette dans carte',()=>run(`(()=>{const b=[...document.querySelectorAll('.bar-product-list button')].find(x=>x.textContent.includes('Verre QA 50 ml'));if(!b)return false;b.click();return true})()`));
+  await wait('enregistrer commande recette',()=>click('Enregistrer / actualiser les prix'));
+  const recipeTicket=await wait('brouillon recette enregistré',()=>BarTicket.findOne({where:{userId:usdOwner.id,status:'OPEN'}}).then(r=>r&&Number(r.total)===5?r:null));
+  await wait('marquer recette servie',()=>click('Marquer servie'));
+  await wait('confirmer service recette',()=>click('Confirmer le service'));
+  await wait('ingrédient consommé',async()=>(await bottle.reload()).remainingMl===650);
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),40);
+  await wait('règlement recette',()=>click('Régler exactement'));await wait('confirmer règlement recette',()=>click('Confirmer l’encaissement'));
+  await wait('recette réglée',async()=>(await recipeTicket.reload()).status==='PAID');
+  assert.equal(Number((await usdRegister.reload()).expectedBalance),45);assert.equal((await bottle.reload()).remainingMl,650);
+  assert.equal(Number((await Product.findByPk(recipe.productId)).stock),0);assert.deepEqual(await snapshot(),cdfBefore);
+  console.log('Recette Bar : 50 ml servis (700 → 650 ml), caisse 40 → 45 USD uniquement au paiement, aucune unité virtuelle créée ; CDF intact.');
+
+
+
 
 
 

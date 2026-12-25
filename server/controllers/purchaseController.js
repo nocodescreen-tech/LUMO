@@ -99,6 +99,7 @@ exports.createPurchase = async (req,res,next)=>{
    const ids=[...new Set(req.body.articles.filter(a=>a.id).map(a=>Number(a.id)))];
    const products=await Product.findAll({where:{id:ids,userId},transaction,lock:transaction.LOCK.UPDATE,order:[['id','ASC']]});
    if(products.length!==ids.length)throw fail('Produit introuvable dans cette entreprise',404);
+   if(products.some(p=>p.metadata?.barRecipe))throw fail('Achetez les ingrédients physiques, pas la recette Bar',409);
    const map=new Map(products.map(x=>[Number(x.id),x]));
    const statut=req.body.statut||'Payé';if(!['Payé','Reçu','Expédié','En attente'].includes(statut))throw fail('Statut d’achat invalide');
    if(managed&&statut!=='En attente')throw fail('Un achat collaborateur doit être soumis pour approbation avant réception ou paiement',409);
@@ -165,6 +166,7 @@ exports.updatePurchase=async(req,res,next)=>{
       if(item.id){
        product=await Product.findOne({where:{id:item.id,userId},transaction,lock:transaction.LOCK.UPDATE});
        if(!product)throw fail('Produit introuvable',409);
+       if(product.metadata?.barRecipe)throw fail('Achetez les ingrédients physiques, pas la recette Bar',409);
        product.stockUpdateRaison='Réception Achat';product.stock=Number(product.stock)+qty;product.prixAchat=convertCurrency(cost,devise,currency(product.devise),rate);await product.save({transaction});
       }else{product=await Product.create({userId,creatorId:req.user.id,nom:item.nom,prix:cost,prixAchat:cost,stock:qty,devise},{transaction});}
       await inventory.change(product,wh,qty,transaction);

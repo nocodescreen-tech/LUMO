@@ -193,6 +193,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
             ]
             : []),
         { name: t.dashboard, icon:workspaceIcons['/'], path:'/', group: 'STORE' },
+        ...(user?.role==='admin' ? [{name:language==='en'?'Bar service':'Service Bar',icon:workspaceIcons['/bar'],path:'/bar',group:'STORE'}] : []),
         { name: t.pos, icon:workspaceIcons['/pos'], path:'/pos', group: 'STORE' },
         { name: t.products, icon:workspaceIcons['/products'], path:'/products', group: 'STORE' },
         { name: t.clients, icon:workspaceIcons['/clients'], path:'/clients', group: 'STORE' },
@@ -211,7 +212,7 @@ const Layout = ({ children }: { children: React.ReactNode }) => {
     ];
 
     const order=['PILOT','SALES','INVENTORY','FINANCE','TEAM','SYSTEM','PLATFORM'];
-    const section:Record<string,string>={'/':'PILOT','/executive':'PILOT','/stats':'PILOT','/pos':'SALES','/sales':'SALES','/clients':'SALES','/crm':'SALES','/documents':'SALES','/repairs':'SALES','/products':'INVENTORY','/inventory':'INVENTORY','/purchases':'INVENTORY','/stock-history':'INVENTORY','/fournisseurs':'INVENTORY','/cash':'FINANCE','/treasury':'FINANCE','/accounting':'FINANCE','/receivables':'FINANCE','/dettes':'FINANCE','/budgets':'FINANCE','/expense-approvals':'FINANCE','/subusers':'TEAM','/staff-assignments':'TEAM','/hr':'TEAM','/leave':'TEAM','/payroll':'TEAM','/access-governance':'TEAM'};
+    const section:Record<string,string>={'/':'PILOT','/executive':'PILOT','/stats':'PILOT','/pos':'SALES','/bar':'SALES','/sales':'SALES','/clients':'SALES','/crm':'SALES','/documents':'SALES','/repairs':'SALES','/products':'INVENTORY','/inventory':'INVENTORY','/purchases':'INVENTORY','/stock-history':'INVENTORY','/fournisseurs':'INVENTORY','/cash':'FINANCE','/treasury':'FINANCE','/accounting':'FINANCE','/receivables':'FINANCE','/dettes':'FINANCE','/budgets':'FINANCE','/expense-approvals':'FINANCE','/subusers':'TEAM','/staff-assignments':'TEAM','/hr':'TEAM','/leave':'TEAM','/payroll':'TEAM','/access-governance':'TEAM'};
     const required:Record<string,string[]>={'/pos':['pos','sales.add','products'],'/products':['products'],'/clients':['clients'],'/sales':['sales'],'/purchases':['purchases'],'/stock-history':['products'],'/cash':['cash'],'/fournisseurs':['suppliers'],'/dettes':['debts'],'/activities':['activities']};
     const navItems=rawNavItems.filter(i=>{
         if(workspaceRoutes[i.path]&&!moduleEnabled(user?.workspaceModules,workspaceRoutes[i.path]))return false;

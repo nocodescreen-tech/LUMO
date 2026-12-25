@@ -1,7 +1,7 @@
 jest.mock('../config/database',()=>({sequelize:{transaction:jest.fn()}}));
-jest.mock('../models',()=>({GlobalSetting:{findOne:jest.fn(),create:jest.fn()},User:{findByPk:jest.fn()},CashSession:{findOne:jest.fn()}}));
+jest.mock('../models',()=>({GlobalSetting:{findOne:jest.fn(),create:jest.fn()},User:{findByPk:jest.fn()},CashSession:{findOne:jest.fn()},BarTicket:{findOne:jest.fn()},BarBottle:{findOne:jest.fn()}}));
 const {sequelize}=require('../config/database');
-const {GlobalSetting,User,CashSession}=require('../models');
+const {GlobalSetting,User,CashSession,BarTicket,BarBottle}=require('../models');
 const svc=require('../utils/workspaceModules');
 const tx={LOCK:{UPDATE:'UPDATE'}};
 beforeEach(()=>{
@@ -10,6 +10,8 @@ beforeEach(()=>{
  User.findByPk.mockResolvedValue({id:11,role:'admin',parentId:null,preferences:{}});
  GlobalSetting.findOne.mockResolvedValue(null);
  CashSession.findOne.mockResolvedValue(null);
+ BarTicket.findOne.mockResolvedValue(null);
+ BarBottle.findOne.mockResolvedValue(null);
 });
 test('close dependencies on enable, block disable and preserve unrelated modules',()=>{
  expect(svc.resolvePlan(['purchases'],'barcode',true)).toEqual({enabled:['pos','barcode','purchases'],added:['pos','barcode']});
@@ -62,3 +64,7 @@ test('new workspaces start with no optional modules enabled',async()=>{
  GlobalSetting.findOne.mockResolvedValue({value:saved.value});
  expect(await svc.configured(22)).toEqual({revision:1,configured:true,enabled:[]});
 });
+
+test('Bar is opt-in, activates POS and cannot be disabled with an open order',async()=>{expect(svc.legacy({}).enabled).not.toContain('bar');expect(svc.resolvePlan([],'bar',true).enabled).toEqual(['pos','bar']);BarTicket.findOne.mockResolvedValue({id:1});GlobalSetting.findOne.mockResolvedValue({value:JSON.stringify({revision:1,enabled:['bar','pos'],catalogVersion:2})});expect((await svc.change(11,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_TICKET');});
+
+test('Bar cannot be disabled when liquid remains in an open bottle',async()=>{BarBottle.findOne.mockResolvedValue({id:1});GlobalSetting.findOne.mockResolvedValue({value:JSON.stringify({revision:1,enabled:['bar','pos'],catalogVersion:2})});expect((await svc.change(11,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_BOTTLE');});

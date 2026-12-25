@@ -36,6 +36,7 @@ const NotificationSetting=require('./NotificationSetting');
 const crm=require('./CRM');
 const billing=require('./SaasBilling');
 const entitlements=require('./PlanEntitlement');
+const bar=require('./Bar');
 
 // Associations
 Product.hasMany(StockMovement, { foreignKey: 'productId', as: 'historiqueStock' });
@@ -82,5 +83,5 @@ module.exports = {
   StockMovement,
   CashSession,
   Feedback,
-  StaffPayment, Depense, JournalEntry, OperationReceipt, ...workspace, ...support, PlatformIncident, BackupRun, ...inventory, ...repair, ...documents, ...receivables, ...repairBilling, AccountingLock, ...treasury, StaffAssignment, ...hr, ...payroll, AccessRevision, ...expenseApproval, ...budgets, NotificationSetting, ...crm, ...billing, ...entitlements
+  StaffPayment, Depense, JournalEntry, OperationReceipt, ...workspace, ...support, PlatformIncident, BackupRun, ...inventory, ...repair, ...documents, ...receivables, ...repairBilling, AccountingLock, ...treasury, StaffAssignment, ...hr, ...payroll, AccessRevision, ...expenseApproval, ...budgets, NotificationSetting, ...crm, ...billing, ...entitlements, ...bar
 };
