@@ -7,7 +7,6 @@ import {workspaceIcons} from '../design-system/workspaceNavigation';
 
 const modules={
  pos:{icon:ShoppingCart,fr:'Point de vente',en:'Point of sale',hint:['Encaissez les ventes au comptoir.','Ring up counter sales.']},
- bar:{icon:workspaceIcons['/bar'],fr:'Service Bar',en:'Bar service',hint:['Tables, commandes et encaissement à la caisse centrale.','Tables, orders and central cash checkout.']},
  barcode:{icon:ScanLine,fr:'Lecteur de codes-barres',en:'Barcode scanner',hint:['Scannez les produits en caisse.','Scan products at checkout.']},
  purchases:{icon:ShoppingBag,fr:'Achats',en:'Purchases',hint:['Enregistrez et suivez vos approvisionnements.','Record and track purchases.']},
  suppliers:{icon:Truck,fr:'Fournisseurs',en:'Suppliers',hint:['Gérez vos partenaires et leurs coordonnées.','Manage supplier contacts.']},
@@ -26,12 +25,12 @@ const modules={
  payroll:{icon:workspaceIcons['/payroll'],fr:'Paie et rémunérations',en:'Payroll and compensation',hint:['Gérez les rémunérations et bulletins.','Manage compensation and payslips.']},
 } as const;
 const groups=[
- {id:'commerce',names:['Commerce','Sales'],ids:['crm','pos','bar','barcode','documents','analytics','ai']},
+ {id:'commerce',names:['Commerce','Sales'],ids:['crm','pos','barcode','documents','analytics','ai']},
  {id:'stock',names:['Stock et achats','Stock and purchasing'],ids:['purchases','suppliers']},
  {id:'finance',names:['Finance','Finance'],ids:['budgets','expenseApprovals','accounting','receivables','treasury']},
  {id:'people',names:['Équipe et RH','People and HR'],ids:['hr','staffAssignments','leave','payroll']},
 ] as const;
-const essentials:Record<string,[string,string]>={products:['Produits','Products'],sales:['Historique des ventes','Sales history'],clients:['Clients','Customers']};
+const essentials:Record<string,[string,string]>={products:['Produits','Products'],sales:['Historique des ventes','Sales history'],clients:['Clients','Customers'],bar:['Bar & lounge','Bar & lounge'],pos:['Point de vente','Point of sale']};
 type Id=keyof typeof modules;
 type Plan={revision:number;enabled:string[];configured:boolean};
 type Payload={plan:Plan;catalog:Record<string,string[]>;core:string[]};
@@ -76,10 +75,8 @@ export default function ModuleSettings(){
    const result=(err as {response?:{data?:{error?:string;blockers?:string[];plan?:Plan}}})?.response?.data;
    if(result?.error==='MODULE_REQUIRED'){
     setNotice({kind:'error',text:tr('Désactivez d’abord : ','Turn off these modules first: ')+(result.blockers||[]).map(name).join(', ')+'.'});
-   }else if(result?.error==='MODULE_OPEN_BAR_TICKET'){
-    setNotice({kind:'error',text:tr('Clôturez les commandes Bar ouvertes avant de désactiver le module.','Close open bar orders before turning off the module.')});
-   }else if(result?.error==='MODULE_OPEN_BAR_BOTTLE'){
-    setNotice({kind:'error',text:tr('Le stock liquide contient encore des bouteilles ouvertes.','Open bottles remain in liquid inventory.')});
+   }else if(result?.error==='MODULE_SECTOR_REQUIRED'){
+    setNotice({kind:'error',text:tr('Le point de vente est indispensable à votre type de commerce.','Point of sale is required for your business type.')});
    }else if(result?.error==='MODULE_OPEN_REGISTER'){
     setNotice({kind:'error',text:tr('Clôturez les caisses ouvertes avant de retirer le point de vente.','Close open registers before turning off the point of sale.')});
    }else if(result?.error==='MODULE_PLAN_CHANGED'&&result.plan){
@@ -98,7 +95,7 @@ export default function ModuleSettings(){
   <div className="lumo-module-core"><strong>{tr('Toujours disponibles selon les rôles','Always available according to permissions')}</strong><span>{data.core.map(name).join(' · ')}</span></div>
   {notice&&<div className="lumo-module-message" role={notice.kind==='error'?'alert':'status'} data-kind={notice.kind}><AlertCircle size={17} aria-hidden="true"/>{notice.text}</div>}
   {groups.map(group=>{
-   const ids=group.ids.filter(id=>Object.hasOwn(data.catalog,id));
+   const ids=group.ids.filter(id=>Object.hasOwn(data.catalog,id)&&!data.core.includes(id));
    if(!ids.length)return null;
    const count=ids.filter(id=>data.plan.enabled.includes(id)).length;
    return <section className="lumo-module-family" key={group.id} aria-labelledby={'module-family-'+group.id}>

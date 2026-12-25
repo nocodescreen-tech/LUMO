@@ -1,5 +1,5 @@
 jest.mock('../config/database',()=>({sequelize:{transaction:jest.fn()}}));
-jest.mock('../models',()=>({GlobalSetting:{findOne:jest.fn(),create:jest.fn()},User:{findByPk:jest.fn()},CashSession:{findOne:jest.fn()},BarTicket:{findOne:jest.fn()},BarBottle:{findOne:jest.fn()}}));
+jest.mock('../models',()=>({GlobalSetting:{findOne:jest.fn(),create:jest.fn()},User:{findByPk:jest.fn()},CashSession:{findOne:jest.fn()},BarTicket:{findOne:jest.fn()},BarBottle:{findOne:jest.fn()},BarRecipe:{findOne:jest.fn()},BarTable:{findOne:jest.fn()}}));
 const {sequelize}=require('../config/database');
 const {GlobalSetting,User,CashSession,BarTicket,BarBottle}=require('../models');
 const svc=require('../utils/workspaceModules');
@@ -65,6 +65,14 @@ test('new workspaces start with no optional modules enabled',async()=>{
  expect(await svc.configured(22)).toEqual({revision:1,configured:true,enabled:[]});
 });
 
-test('Bar is opt-in, activates POS and cannot be disabled with an open order',async()=>{expect(svc.legacy({}).enabled).not.toContain('bar');expect(svc.resolvePlan([],'bar',true).enabled).toEqual(['pos','bar']);BarTicket.findOne.mockResolvedValue({id:1});GlobalSetting.findOne.mockResolvedValue({value:JSON.stringify({revision:1,enabled:['bar','pos'],catalogVersion:2})});expect((await svc.change(11,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_TICKET');});
 
-test('Bar cannot be disabled when liquid remains in an open bottle',async()=>{BarBottle.findOne.mockResolvedValue({id:1});GlobalSetting.findOne.mockResolvedValue({value:JSON.stringify({revision:1,enabled:['bar','pos'],catalogVersion:2})});expect((await svc.change(11,{id:'bar',enabled:false,revision:1})).error).toBe('MODULE_OPEN_BAR_BOTTLE');});
+test('Bar is a sector, not a switch: other accounts cannot activate it and Bar POS is mandatory',async()=>{
+ expect(svc.legacy({enabledModules:['bar']}).enabled).not.toContain('bar');
+ expect(svc.resolvePlan([],'bar',true).error).toBe('INVALID_MODULE');
+ expect((await svc.change(11,{id:'bar',enabled:true,revision:0})).error).toBe('INVALID_MODULE');
+ User.findByPk.mockResolvedValue({id:11,role:'admin',parentId:null,typeActivite:'bar',preferences:{}});
+ expect((await svc.change(11,{id:'pos',enabled:false,revision:0})).error).toBe('MODULE_SECTOR_REQUIRED');
+ expect(svc.coreFor({typeActivite:'bar'})).toContain('bar');
+ await svc.initialize(22,tx,'bar');
+ expect(JSON.parse(GlobalSetting.create.mock.calls.at(-1)[0].value).enabled).toEqual(['pos']);
+});

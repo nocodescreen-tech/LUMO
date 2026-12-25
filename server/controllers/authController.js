@@ -71,7 +71,7 @@ const registerAdmin = async (req, res, next) => {
       email,
       motDePasse,
       telephone: telephone || null,
-      typeActivite: typeActivite || 'Boutique',
+      typeActivite,
       avatar: avatarUrl,
       verificationCode: hashedVerificationCode,
       isVerified: isFirstUser, // Auto verify first user
@@ -89,7 +89,7 @@ const registerAdmin = async (req, res, next) => {
         adresse: ville || ''
       }
       },{transaction});
-      if(created.role==='admin')await require('../utils/workspaceModules').initialize(created.id,transaction);
+      if(created.role==='admin')await require('../utils/workspaceModules').initialize(created.id,transaction,created.typeActivite);
       return created;
     });
 
@@ -209,6 +209,7 @@ const loginAdmin = async (req, res, next) => {
       nom: user.nom,
       email: user.email,
       role: user.role,
+      typeActivite: user.typeActivite,
       avatar: user.avatar,
       preferences: user.preferences,
       entreprise: user.entreprise,
@@ -243,7 +244,7 @@ const verify2FA=async(req,res,next)=>{
   });
   const {user,tokens}=result;setRefreshTokenCookie(res,tokens.refreshToken);
   await logActivite(user.id,'CONNEXION','Connexion 2FA réussie','System',user.parentId||user.id);
-  return res.status(200).json({id:user.id,nom:user.nom,email:user.email,role:user.role,avatar:user.avatar,preferences:user.preferences,entreprise:user.entreprise,twoFactorEnabled:user.twoFactorEnabled,permissions:user.permissions,token:tokens.accessToken});
+  return res.status(200).json({id:user.id,nom:user.nom,email:user.email,role:user.role,typeActivite:user.typeActivite,avatar:user.avatar,preferences:user.preferences,entreprise:user.entreprise,twoFactorEnabled:user.twoFactorEnabled,permissions:user.permissions,token:tokens.accessToken});
  }catch(error){next(error);}
 };
 
@@ -358,7 +359,7 @@ const verifyEmail=async(req,res,next)=>{
   user.activeSessions=[...(user.activeSessions||[]),{sessionId,createdAt:new Date(),ip:req.ip,userAgent:req.headers['user-agent']}].slice(-5);
   await user.save({hooks:false,transaction});return {user,tokens};
  });
- const {user,tokens}=result;setRefreshTokenCookie(res,tokens.refreshToken);return res.json({id:user.id,nom:user.nom,email:user.email,role:user.role,avatar:user.avatar,preferences:user.preferences,entreprise:user.entreprise,twoFactorEnabled:user.twoFactorEnabled,permissions:user.permissions,token:tokens.accessToken,message:'Email vérifié avec succès'});
+ const {user,tokens}=result;setRefreshTokenCookie(res,tokens.refreshToken);return res.json({id:user.id,nom:user.nom,email:user.email,role:user.role,typeActivite:user.typeActivite,avatar:user.avatar,preferences:user.preferences,entreprise:user.entreprise,twoFactorEnabled:user.twoFactorEnabled,permissions:user.permissions,token:tokens.accessToken,message:'Email vérifié avec succès'});
  }catch(e){next(e)}
 };
 
@@ -455,7 +456,7 @@ const updateProfile = async (req, res, next) => {
     if (nom !== undefined && nom !== null && nom.trim() !== '') user.nom = nom.trim();
     if(email!==undefined&&email!==null&&email!==user.email)return res.status(409).json({message:'Le changement d’adresse email nécessite une procédure de vérification. Contactez le support.'});
     if (telephone !== undefined && telephone !== null) user.telephone = telephone;
-    if (typeActivite !== undefined && typeActivite !== null) user.typeActivite = typeActivite;
+    if(typeActivite!==undefined&&typeActivite!==user.typeActivite)return res.status(409).json({code:'BUSINESS_TYPE_IMMUTABLE',message:'Le type de commerce choisi à l’inscription ne peut plus être modifié.'});
     if (entreprise !== undefined && entreprise !== null) user.entreprise = entreprise;
     if (entreprise) {
       user.changed('entreprise', true);
@@ -598,7 +599,10 @@ const getProfile = async (req, res, next) => {
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
 
-    const workspacePlan=user.role==='superadmin'?null:await require('../utils/workspaceModules').configured(user.parentId||user.id);
+    const modules=require('../utils/workspaceModules');
+    const owner=user.parentId?await User.findByPk(user.parentId,{attributes:['id','typeActivite','preferences']}):user;
+    const workspacePlan=user.role==='superadmin'||!owner?null:await modules.profilePlan(owner);
+    const legacyBarArchive=user.role==='admin'&&!user.parentId&&user.typeActivite!=='bar'&&await modules.hasBarArchive(user.id);
     res.json({
       user: {
         id: user.id,
@@ -607,7 +611,8 @@ const getProfile = async (req, res, next) => {
         role: user.role,
         avatar: user.avatar,
         telephone: user.telephone,
-        typeActivite: user.typeActivite,
+        typeActivite: owner?.typeActivite??user.typeActivite,
+        legacyBarArchive,
         entreprise: user.entreprise,
         preferences: user.preferences,
         twoFactorEnabled: user.twoFactorEnabled,

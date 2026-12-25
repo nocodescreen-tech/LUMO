@@ -36,6 +36,7 @@ interface User {
   avatar?: string;
   telephone?: string;
   typeActivite?: string;
+  legacyBarArchive?: boolean;
   entreprise?: EntrepriseInfo;
   preferences?: UserPreferences;
   twoFactorEnabled?: boolean;

@@ -9,12 +9,13 @@ import api from './api/axios';
 import { Loader2 } from 'lucide-react';
 import { useRuntimeTranslator } from './i18n/runtimeTranslator';
 import './design-system/motion.css';
-import {moduleEnabled,workspaceRouteEnabled} from './design-system/workspaceModulePreferences';
+import {moduleEnabled,workspaceRouteEnabled,isBarBusiness} from './design-system/workspaceModulePreferences';
 import {applyDisplayPreferences} from './design-system/displayPreferences';
 
 // Chargement paresseux (Lazy Loading) pour optimiser les performances
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Bar = lazy(() => import('./pages/Bar'));
+const BarArchive = lazy(() => import('./pages/BarArchive'));
 const POS = lazy(() => import('./pages/POS'));
 const Products = lazy(() => import('./pages/Products'));
 const Clients = lazy(() => import('./pages/Clients'));
@@ -73,6 +74,7 @@ const ScreenBoundary=({children}:{children:React.ReactNode})=>{const loc=useLoca
 function DisabledModuleRoute(){
  const {pathname}=useLocation(),{user,language}=useAuthStore();
  const path=pathname.toLowerCase().replace(/\/+$/,'')||'/';
+ if(path==='/bar'&&!isBarBusiness(user?.typeActivite))return <Navigate to="/dashboard" replace/>;
  if(workspaceRouteEnabled(user?.workspaceModules,path))return <Navigate to="/" replace/>;
  const fr=language!=='en',owner=user?.role==='admin';
  return <section className="premium-card lumo-disabled-module">
@@ -85,6 +87,7 @@ function DisabledModuleRoute(){
 const App = () => {
   const { token, checkAuth, theme, user, hydrating, hydrateFromRefresh } = useAuthStore();
   const enabled=(key:string)=>moduleEnabled(user?.workspaceModules,key);
+  const barOwner=user?.role==='admin'&&isBarBusiness(user?.typeActivite);
   const can=(...permissions:string[])=>user?.role==='admin'||(!!user&&user.role!=='superadmin'&&permissions.every(p=>user.permissions?.includes(p)));
   // useRuntimeTranslator(); // Disabled due to severe collision bugs (e.g., "Stock" -> "Mouvements de")
 
@@ -144,13 +147,14 @@ const App = () => {
         ) : (
           <Layout key={user?.id}>
             <Suspense fallback={<LoadingFallback />}><ScreenBoundary><Routes>
-              <Route path="/" element={<Dashboard />} />
+              <Route path="/" element={barOwner?<Navigate to="/bar" replace/>:<Dashboard />} />
               <Route path="/dashboard" element={<Dashboard />} />
               {user?.role==='admin'&&<Route path="/executive" element={<ExecutiveDashboard key={user.id}/>} />}
               {user?.role==='admin'&&<Route path="/subscription" element={<SubscriptionCenter key={user.id}/>} />}
               {can('cash')&&<Route path="/cash" element={<Cash />} />}
               {enabled('pos')&&can('pos','sales.add','products')&&<Route path="/pos" element={<POS />} />}
-              {enabled('bar')&&user?.role==='admin'&&<Route path="/bar" element={<Bar key={user.id}/>}/>}
+              {barOwner&&<Route path="/bar" element={<Bar key={user!.id}/>}/>}
+              {user?.role==='admin'&&!barOwner&&<Route path="/bar/archives" element={<BarArchive key={user.id}/>}/>}
               {can('products')&&<Route path="/products" element={<Products />} />}
               {can('clients')&&<Route path="/clients" element={<Clients />} />}
               {user?.role==='admin'&&<Route path="/users" element={<UsersPage />} />}

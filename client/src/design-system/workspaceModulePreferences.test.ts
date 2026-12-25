@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {effectiveFlags,moduleEnabled} from './workspaceModulePreferences';
+import {effectiveFlags,moduleEnabled,isBarBusiness} from './workspaceModulePreferences';
 
 describe('workspace module display',()=>{
  it('keeps defaults for former profiles until an owner saves a plan',()=>{
@@ -13,4 +13,4 @@ describe('workspace module display',()=>{
  });
 });
 
-test('bar is opt-in even on a legacy workspace',()=>{expect(moduleEnabled(null,'bar')).toBe(false);expect(moduleEnabled([],'bar')).toBe(false);expect(moduleEnabled(['bar','pos'],'bar')).toBe(true);});
+test('Bar is an immutable business type, not an optional legacy module',()=>{expect(moduleEnabled(null,'bar')).toBe(false);expect(moduleEnabled(['bar','pos'],'bar')).toBe(false);expect(isBarBusiness('bar')).toBe(true);expect(isBarBusiness('commerce-general')).toBe(false);expect(isBarBusiness('Boutique')).toBe(false);});

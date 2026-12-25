@@ -12,10 +12,10 @@ async function main(){
   const app=express();app.use(express.json());app.use(require('cookie-parser')());
   app.use('/bar',require('../routes/barRoutes'));app.use('/cash',require('../routes/cashRoutes'));app.use('/sales',require('../routes/SaleRoutes'));app.use(require('../middleware/errorHandler'));
   const count=await User.count();assert.ok(count>=2);
-  const owner=await User.create({nom:'QA Bar upgrade',email:'qa-bar-upgrade@example.invalid',motDePasse:'IsolatedTestPassword123!',isVerified:true,isAdminValidated:true,role:'admin',activeSessions:[{sessionId:'bar-upgrade-session'}],entreprise:{nom:'QA Bar upgrade',devise:'USD'},preferences:{exchangeRate:2500}});
+  const owner=await User.create({nom:'QA Bar upgrade',email:'qa-bar-upgrade@example.invalid',motDePasse:'IsolatedTestPassword123!',isVerified:true,isAdminValidated:true,role:'admin',typeActivite:'bar',activeSessions:[{sessionId:'bar-upgrade-session'}],entreprise:{nom:'QA Bar upgrade',devise:'USD'},preferences:{exchangeRate:2500}});
   const auth=require('../utils/generateToken')(owner.id,'bar-upgrade-session').accessToken;
   const call=async(path,body,status=201)=>{const r=await request(app).post(path).set('Authorization','Bearer '+auth).send(body);assert.equal(r.status,status,path+' '+r.body?.message);return r.body.data;};
-  const plan=await require('../utils/workspaceModules').change(owner.id,{id:'bar',enabled:true,revision:0});assert.ok(plan.plan.enabled.includes('bar'));
+  const modules=require('../utils/workspaceModules');assert.ok((await modules.read(owner)).enabled.includes('pos'));
   const ingredient=await Product.create({nom:'Bouteille fictive 750',prix:15,prixAchat:10.01,devise:'USD',stock:1,metadata:{volumeMl:750},userId:owner.id});
   const bottle=await call('/bar/liquid/open',{productId:ingredient.id,volumeMl:750,confirmedFull:true,operationId:'legacy-open-bottle-01'});
   const recipe=await call('/bar/recipes',{name:'Verre fictif',price:5,ingredients:[{productId:ingredient.id,ml:50}],operationId:'legacy-create-rec-01'});

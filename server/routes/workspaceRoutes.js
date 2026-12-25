@@ -15,7 +15,7 @@ router.use('/crm',require('./crmRoutes'));
 router.use(protect,authorize('admin'));
 const workspaceModules=require('../utils/workspaceModules');
 router.get('/module-settings',async(req,res,next)=>{try{
- return sendResponse(res,200,{plan:await workspaceModules.read(req.user),catalog:workspaceModules.catalog,core:workspaceModules.core});
+ return sendResponse(res,200,{plan:await workspaceModules.read(req.user),catalog:workspaceModules.catalog,core:workspaceModules.coreFor(req.user)});
 }catch(e){next(e)}});
 router.put('/module-settings',async(req,res,next)=>{try{
  const result=await workspaceModules.change(req.user.id,req.body);

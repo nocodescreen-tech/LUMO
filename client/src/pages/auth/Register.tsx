@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sun, Moon, Globe } from 'lucide-react';
 import { africanCountries } from '../../constants/countries';
+import { BUSINESS_TYPES } from '../../constants/businessTypes';
 import { useTranslation } from '../../hooks/useTranslation';
 
 
@@ -55,45 +56,13 @@ const Register = () => {
     countryCode: '+243'
   });
 
-  const activityTypes = [
-    {
-      id: 'commerce-general',
-      label: language === 'fr' ? 'Commerce general' : 'General commerce',
-      icon: Store,
-      color: 'var(--primary)',
-      desc: language === 'fr'
-        ? 'Gestion standard des ventes, stocks et clients.'
-        : 'Standard management of sales, stock and customers.'
-    },
-    {id:'bar',label:language==='fr'?'Bar & lounge':'Bar & lounge',icon:GlassWater,color:'var(--primary)',desc:language==='fr'?'Tables, boissons et caisse.':'Tables, drinks and checkout.'},
-    {
-      id: 'pharmacie',
-      label: language === 'fr' ? 'Pharmacie & sante' : 'Pharmacy & health',
-      icon: Heart,
-      color: 'var(--danger)',
-      desc: language === 'fr'
-        ? "Suivi des dates d'expiration, numeros de lot et ordonnances."
-        : 'Track expiration dates, batch numbers and prescriptions.'
-    },
-    {
-      id: 'quincaillerie',
-      label: language === 'fr' ? 'Quincaillerie & BTP' : 'Hardware & construction',
-      icon: Wrench,
-      color: 'var(--warning)',
-      desc: language === 'fr'
-        ? 'Unites de mesure speciales, poids, dimensions et marques.'
-        : 'Special measurement units, weights, dimensions and brands.'
-    },
-    {
-      id: 'boutique-mode',
-      label: language === 'fr' ? 'Boutique de mode' : 'Fashion store',
-      icon: Shirt,
-      color: '#C98A1B',
-      desc: language === 'fr'
-        ? 'Gestion des variantes de tailles, couleurs, genres et matieres.'
-        : 'Manage size, color, gender and material variants.'
-    },
-  ];
+  // The registration and product/profile interfaces share the exact five business types.
+  const activityIcons={Store,GlassWater,Heart,Wrench,Shirt};
+  const activityTypes=Object.entries(BUSINESS_TYPES).map(([id,item])=>({
+    id,label:language==='en'?(item.labelEn||item.label):item.label,
+    icon:activityIcons[item.icon as keyof typeof activityIcons]||Store,
+    color:item.color,desc:language==='en'?(item.descriptionEn||item.description):item.description
+  }));
 
   const updateForm = (fields: Partial<typeof formData>) => {
     setFormData(prev => ({ ...prev, ...fields }));
@@ -215,7 +184,7 @@ const Register = () => {
 
   const fr=language==='fr';const tr=(a:string,b:string)=>fr?a:b;
 return <AuthFrame wide title={tr('Créez votre espace','Create your workspace')} description={tr('Configurez votre entreprise en trois étapes.','Set up your business in three steps.')} back="/"><ol className="ac-steps">{[tr('Activité','Business type'),tr('Compte','Account'),tr('Entreprise','Company')].map((v,i)=><li key={i} aria-current={step===i+1?'step':undefined} className={step>=i+1?'active':''}><span>{i+1}</span>{v}</li>)}</ol>{error&&<p role="alert" className="ac-error">{error}</p>}
-{step===1?<div className="ac-form"><div className="ac-options">{activityTypes.map(a=><button type="button" key={a.id} aria-pressed={formData.typeActivite===a.id} className={formData.typeActivite===a.id?'selected':''} onClick={()=>updateForm({typeActivite:a.id})}><a.icon size={22}/><span><strong>{a.label}</strong><small>{a.desc}</small></span></button>)}</div><button className="ac-primary" disabled={!formData.typeActivite} onClick={nextStep}>{tr('Continuer','Continue')}<ArrowRight size={18}/></button></div>:step===2?<form className="ac-form" onSubmit={e=>{e.preventDefault();if(!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#]).{8,100}$/.test(formData.motDePasse)){setError(tr('Mot de passe non conforme.','Password does not meet requirements.'));return}nextStep()}}><label>{tr('Nom complet','Full name')}<input required autoComplete="name" maxLength={120} value={formData.nom} onChange={e=>updateForm({nom:e.target.value})}/></label><label>Email<input required type="email" autoComplete="email" maxLength={254} value={formData.email} onChange={e=>updateForm({email:e.target.value})}/></label><label>{tr('Téléphone','Phone')}<span className="ac-phone"><select aria-label={tr('Indicatif','Country code')} value={formData.countryCode} onChange={e=>updateForm({countryCode:e.target.value})}>{africanCountries.map(c=><option key={c.name} value={c.code}>{c.name} {c.code}</option>)}</select><input type="tel" autoComplete="tel-national" value={formData.telephone} onChange={e=>updateForm({telephone:e.target.value})}/></span></label><PasswordField label={tr('Mot de passe','Password')} value={formData.motDePasse} onChange={v=>updateForm({motDePasse:v})} autoComplete="new-password"/><small>{tr('8–100 caractères, majuscule, minuscule, chiffre et symbole (@$!%*?&#).','8–100 characters, uppercase, lowercase, digit and symbol (@$!%*?&#).')}</small><div className="ac-buttons"><button type="button" className="ac-secondary" onClick={prevStep}>{tr('Retour','Back')}</button><button className="ac-primary">{tr('Continuer','Continue')}<ArrowRight size={18}/></button></div></form>:<form className="ac-form" onSubmit={handleRegister}><label>{tr('Nom de l’entreprise','Business name')}<input required maxLength={150} value={formData.entrepriseNom} onChange={e=>updateForm({entrepriseNom:e.target.value})}/></label><label>{tr('Ville','City')}<input value={formData.ville} onChange={e=>updateForm({ville:e.target.value})}/></label><div className="ac-phone"><label>{tr('Devise','Currency')}<select value={formData.devise} onChange={e=>updateForm({devise:e.target.value})}><option>CDF</option><option>USD</option></select></label><label>{tr('1 USD en CDF','1 USD in CDF')}<input required type="number" min="1.01" step="0.01" value={formData.tauxDollar} onChange={e=>updateForm({tauxDollar:e.target.value})}/></label></div><label>{tr('Photo ou logo (facultatif)','Photo or logo (optional)')}<input type="file" accept="image/*" ref={fileInputRef} onChange={handleFileChange}/></label>{avatarPreview&&<img className="ac-avatar" src={avatarPreview} alt={tr('Aperçu de la photo','Photo preview')}/>}<div className="ac-buttons"><button type="button" className="ac-secondary" disabled={loading} onClick={prevStep}>{tr('Retour','Back')}</button><button className="ac-primary" disabled={loading}>{loading?tr('Création…','Creating…'):tr('Créer mon compte','Create my account')}<ArrowRight size={18}/></button></div></form>}
+{step===1?<div className="ac-form"><p className="ac-login-help">{tr('Choisissez votre type de commerce. Ce choix ne pourra pas être modifié après la création du compte.','Choose your business type. It cannot be changed after account creation.')}</p><div className="ac-options">{activityTypes.map(a=><button type="button" key={a.id} aria-pressed={formData.typeActivite===a.id} className={formData.typeActivite===a.id?'selected':''} onClick={()=>updateForm({typeActivite:a.id})}><a.icon size={22}/><span><strong>{a.label}</strong><small>{a.desc}</small></span></button>)}</div><button className="ac-primary" disabled={!formData.typeActivite} onClick={nextStep}>{tr('Continuer','Continue')}<ArrowRight size={18}/></button></div>:step===2?<form className="ac-form" onSubmit={e=>{e.preventDefault();if(!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#]).{8,100}$/.test(formData.motDePasse)){setError(tr('Mot de passe non conforme.','Password does not meet requirements.'));return}nextStep()}}><label>{tr('Nom complet','Full name')}<input required autoComplete="name" maxLength={120} value={formData.nom} onChange={e=>updateForm({nom:e.target.value})}/></label><label>Email<input required type="email" autoComplete="email" maxLength={254} value={formData.email} onChange={e=>updateForm({email:e.target.value})}/></label><label>{tr('Téléphone','Phone')}<span className="ac-phone"><select aria-label={tr('Indicatif','Country code')} value={formData.countryCode} onChange={e=>updateForm({countryCode:e.target.value})}>{africanCountries.map(c=><option key={c.name} value={c.code}>{c.name} {c.code}</option>)}</select><input type="tel" autoComplete="tel-national" value={formData.telephone} onChange={e=>updateForm({telephone:e.target.value})}/></span></label><PasswordField label={tr('Mot de passe','Password')} value={formData.motDePasse} onChange={v=>updateForm({motDePasse:v})} autoComplete="new-password"/><small>{tr('8–100 caractères, majuscule, minuscule, chiffre et symbole (@$!%*?&#).','8–100 characters, uppercase, lowercase, digit and symbol (@$!%*?&#).')}</small><div className="ac-buttons"><button type="button" className="ac-secondary" onClick={prevStep}>{tr('Retour','Back')}</button><button className="ac-primary">{tr('Continuer','Continue')}<ArrowRight size={18}/></button></div></form>:<form className="ac-form" onSubmit={handleRegister}><label>{tr('Nom de l’entreprise','Business name')}<input required maxLength={150} value={formData.entrepriseNom} onChange={e=>updateForm({entrepriseNom:e.target.value})}/></label><label>{tr('Ville','City')}<input value={formData.ville} onChange={e=>updateForm({ville:e.target.value})}/></label><div className="ac-phone"><label>{tr('Devise','Currency')}<select value={formData.devise} onChange={e=>updateForm({devise:e.target.value})}><option>CDF</option><option>USD</option></select></label><label>{tr('1 USD en CDF','1 USD in CDF')}<input required type="number" min="1.01" step="0.01" value={formData.tauxDollar} onChange={e=>updateForm({tauxDollar:e.target.value})}/></label></div><label>{tr('Photo ou logo (facultatif)','Photo or logo (optional)')}<input type="file" accept="image/*" ref={fileInputRef} onChange={handleFileChange}/></label>{avatarPreview&&<img className="ac-avatar" src={avatarPreview} alt={tr('Aperçu de la photo','Photo preview')}/>}<div className="ac-buttons"><button type="button" className="ac-secondary" disabled={loading} onClick={prevStep}>{tr('Retour','Back')}</button><button className="ac-primary" disabled={loading}>{loading?tr('Création…','Creating…'):tr('Créer mon compte','Create my account')}<ArrowRight size={18}/></button></div></form>}
 <p className="ac-foot">{tr('Déjà inscrit ?','Already registered?')} <Link to="/login">{tr('Se connecter','Sign in')}</Link></p></AuthFrame>;
 };
 export default Register;

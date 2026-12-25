@@ -5,7 +5,7 @@ const {localTestConfig,fingerprint,definitions}=require('./verify-recovery-drill
 const config=localTestConfig(process.env);
 const UPGRADE='lumo_recovery_drill';
 const AFTER='lumo_bar_recovery_after',ROLLBACK='lumo_bar_rollback';
-const expectedMigrations=['034-bar-service.sql','035-bar-physical-service.sql','036-bar-liquid-stock.sql','037-bar-recipes.sql'];
+const expectedMigrations=['034-bar-service.sql','035-bar-physical-service.sql','036-bar-liquid-stock.sql','037-bar-recipes.sql','038-business-type-immutable.sql'];
 const expectedTables=['BarTables','BarTickets','BarEvents','BarBottles','BarLiquidMovements','BarRecipes','BarRecipeRevisions'].sort();
 async function snapshot(database){
  if(![UPGRADE,AFTER,ROLLBACK].includes(database))throw Error('Unknown fixture database');
@@ -39,7 +39,7 @@ async function main(){
   const tables=Object.keys(current.rows).filter(k=>!(k in before.rows)&&current.rows[k].kind!=='S').sort();
   if(JSON.stringify(tables)!==JSON.stringify(expectedTables))throw Error('Unexpected new relations: '+tables.join(', '));
   if(tables.some(k=>current.rows[k].rows!=='0'))throw Error('Migration created fictitious business data');
-  console.log('Migration Bar sans sync vérifiée : '+Object.keys(before.rows).length+' tables/séquences préexistantes conservées, 4 migrations, 7 tables Bar vides ajoutées.');
+  console.log('Migration Bar sans sync vérifiée : '+Object.keys(before.rows).length+' tables/séquences préexistantes conservées, 5 migrations, 7 tables Bar vides ajoutées.');
  }else{
   identicalSubset(before.rows,current.rows,'Recovered rows/sequences');
   identicalSubset(before.schema,current.schema,'Recovered schema');

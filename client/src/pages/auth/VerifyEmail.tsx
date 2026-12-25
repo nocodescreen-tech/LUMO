@@ -66,7 +66,7 @@ const VerifyEmail = () => {
                 data.refreshToken
             );
             toast.success(t('accountVerified'));
-            navigate('/dashboard');
+            navigate(data.typeActivite==='bar'?'/bar':'/dashboard');
         } catch (error: any) {
             toast.error(error.response?.data?.message || t('invalidCode'));
         } finally {

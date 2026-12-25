@@ -23,7 +23,7 @@ export interface BusinessTypeInfo {
 
 export const BUSINESS_TYPES: Record<string, BusinessTypeInfo> = {
   'commerce-general': {
-    label: 'Commerce general',
+    label: 'Commerce général',
     labelEn: 'General commerce',
     icon: 'Store',
     color: '#6366f1',
@@ -33,11 +33,11 @@ export const BUSINESS_TYPES: Record<string, BusinessTypeInfo> = {
   },
   bar: {
     label: 'Bar & lounge', labelEn: 'Bar & lounge', icon: 'GlassWater', color: '#C2410C',
-    description: 'Boissons, tables, carte et service au comptoir.', descriptionEn: 'Drinks, tables, menu and counter service.',
+    description: 'Salle, recettes, stock liquide et caisse intégrés.', descriptionEn: 'Tables, recipes, liquid stock and checkout.',
     fields: [{name:'volumeMl',label:'Volume du contenant (ml)',labelEn:'Container volume (ml)',type:'number',placeholder:'750'}, {name:'service',label:'Mode de service',labelEn:'Serving mode',type:'select',options:['Bouteille','Canette','Verre','Cocktail','Autre'],optionsEn:['Bottle','Can','Glass','Cocktail','Other']} ]
   },
   pharmacie: {
-    label: 'Pharmacie & sante',
+    label: 'Pharmacie & santé',
     labelEn: 'Pharmacy & health',
     icon: 'Heart',
     color: '#ef4444',

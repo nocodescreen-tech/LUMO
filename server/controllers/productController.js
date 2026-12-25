@@ -40,7 +40,7 @@ exports.getProducts = async (req, res, next) => {
     const wh=await require('../utils/staffScope').resolve(req.user,req.query.warehouseId,undefined,{read:true});
     const {availableSql,serialTrackedSql}=catalogStockSql(wh);
     const data = await Product.findAndCountAll({
-      where: { userId: tenantId, ...(req.user.role==='admin'&&!req.user.parentId&&req.query.includeBarRecipes==='1'?{}:{[Op.and]:[sequelize.literal("COALESCE(\"Product\".metadata->>'barRecipe','false') <> 'true'")]}) },
+      where: { userId: tenantId, ...(req.user.role==='admin'&&!req.user.parentId&&req.user.typeActivite==='bar'&&req.query.includeBarRecipes==='1'?{}:{[Op.and]:[sequelize.literal("COALESCE(\"Product\".metadata->>'barRecipe','false') <> 'true'")]}) },
       attributes:{include:[[sequelize.literal('(\"Product\".stock - COALESCE((SELECT SUM(w.quantity) FROM \"WarehouseBalances\" w WHERE w.\"userId\"=\"Product\".\"userId\" AND w.\"productId\"=\"Product\".id),0))'),'unallocatedStock'],[sequelize.literal(availableSql),'availableStock'],[sequelize.literal(serialTrackedSql),'serialTracked']]},
       order: [['createdAt', 'DESC'],['id','DESC']],
       limit: l,
