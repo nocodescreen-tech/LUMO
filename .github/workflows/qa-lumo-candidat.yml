@@ -1,7 +1,7 @@
 name: LUMO validation du candidat
 on:
   push:
-    branches: [qa/lumo-validation-candidat, feat/bar-management-v1, feat/bar-service-stock-v2, feat/bar-liquid-stock-v3, feat/bar-recipes-v4]
+    branches: [qa/lumo-validation-candidat, feat/bar-management-v1, feat/bar-service-stock-v2, feat/bar-liquid-stock-v3, feat/bar-recipes-v4, feat/bar-acceptance-v5]
 permissions:
   contents: read
 jobs:
@@ -152,3 +152,94 @@ jobs:
         run: |
           npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
           node scripts/pos-browser-postgres.cjs
+
+  migration-bar-ancienne-base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_USER: lumo_qa
+          POSTGRES_PASSWORD: lumo-ci-fixture-not-a-secret
+          POSTGRES_DB: lumo_commercial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumo_qa -d lumo_commercial_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      LUMO_RUN_INTEGRATION: '1'
+      DB_NAME_TEST: lumo_commercial_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_USER: lumo_qa
+      DB_PASSWORD: lumo-ci-fixture-not-a-secret
+      JWT_SECRET: lumo-ci-test-only-not-for-deployment
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ad8142721a2dc503832d35b870f4f8ca555229d9
+          path: legacy-pilot
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Créer les opérations historiques avec la version exacte du pilote
+        working-directory: legacy-pilot/server
+        run: |
+          test "$(git rev-parse HEAD)" = ad8142721a2dc503832d35b870f4f8ca555229d9
+          npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+          npm test -- --runInBand tests/twoShopsJourney.postgres.test.js
+      - name: Installer les dépendances du candidat
+        working-directory: server
+        run: npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
+      - name: Sauvegarder, migrer sans sync, vérifier les données et restaurer les deux versions
+        working-directory: server
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          test "$DB_NAME_TEST" = lumo_commercial_test
+          umask 077
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          previous="$scratch/legacy.dump"
+          updated="$scratch/updated.dump"
+          docker exec "$PG_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner --no-privileges lumo_commercial_test > "$previous"
+          test -s "$previous"
+          sha256sum "$previous" > "$scratch/legacy.sha256"
+          sha256sum --check --status "$scratch/legacy.sha256"
+          docker exec "$PG_CONTAINER" createdb -U "$DB_USER" lumo_recovery_drill
+          docker exec -i "$PG_CONTAINER" pg_restore -U "$DB_USER" --single-transaction --exit-on-error --no-owner --no-privileges -d lumo_recovery_drill < "$previous"
+          node scripts/verify-recovery-drill.cjs
+          node scripts/verify-bar-upgrade.cjs before "$scratch/before.json"
+          # Only the versioned migrations, never sequelize.sync or production.
+          DB_NAME_TEST=lumo_recovery_drill node migrations/run.js
+          DB_NAME_TEST=lumo_recovery_drill node migrations/run.js
+          node scripts/verify-bar-upgrade.cjs upgrade "$scratch/before.json"
+          DB_NAME_TEST=lumo_recovery_drill node scripts/bar-upgrade-smoke.cjs
+          node scripts/verify-bar-upgrade.cjs after "$scratch/after.json"
+          docker exec "$PG_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner --no-privileges lumo_recovery_drill > "$updated"
+          test -s "$updated"
+          sha256sum "$updated" > "$scratch/updated.sha256"
+          sha256sum --check --status "$scratch/updated.sha256"
+          docker exec "$PG_CONTAINER" createdb -U "$DB_USER" lumo_bar_recovery_after
+          docker exec -i "$PG_CONTAINER" pg_restore -U "$DB_USER" --single-transaction --exit-on-error --no-owner --no-privileges -d lumo_bar_recovery_after < "$updated"
+          node scripts/verify-bar-upgrade.cjs restored "$scratch/after.json"
+          docker exec "$PG_CONTAINER" psql -U "$DB_USER" -d lumo_bar_recovery_after -v ON_ERROR_STOP=1 -c 'ALTER TABLE "BarBottles" DISABLE TRIGGER bar_bottle_guard;'
+          if node scripts/verify-bar-upgrade.cjs restored "$scratch/after.json" > "$scratch/negative.log" 2>&1; then
+            echo 'Le contrôle a accepté une bouteille sans garde.'
+            exit 1
+          fi
+          grep -q 'Recovered schema differs: .*bar_bottle_guard' "$scratch/negative.log"
+          echo 'Contrôle négatif Bar réussi : garde de bouteille désactivée détectée.'
+          sha256sum --check --status "$scratch/legacy.sha256"
+          docker exec "$PG_CONTAINER" createdb -U "$DB_USER" lumo_bar_rollback
+          docker exec -i "$PG_CONTAINER" pg_restore -U "$DB_USER" --single-transaction --exit-on-error --no-owner --no-privileges -d lumo_bar_rollback < "$previous"
+          node scripts/verify-bar-upgrade.cjs rollback "$scratch/before.json"
