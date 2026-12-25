@@ -11,9 +11,10 @@ await mkdir(out,{recursive:true});
 const profile=await mkdtemp(path.join(tmpdir(),'lumo-chrome-'));
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json','.woff2':'font/woff2'};
 const reportsOnly=process.env.LUMO_REPORTS_SMOKE_ONLY==='1';
+let barScenario=false;
 let role=null, backupScenario='demo', successfulCheckout=false, purchaseCurrencyScenario=false;const requests=[];
 let scheduleFixture={enabled:false,time:'00:00',timezone:'Africa/Kinshasa',available:true},scheduleWrites=0;
-const moduleCatalog={pos:['products','sales'],barcode:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
+const moduleCatalog={pos:['products','sales'],barcode:['pos'],bar:['pos'],purchases:['products'],suppliers:[],documents:['clients'],analytics:[],ai:['analytics'],crm:['clients'],budgets:[],expenseApprovals:[],accounting:[],receivables:['clients'],treasury:['accounting'],hr:[],staffAssignments:['hr'],leave:['hr'],payroll:['hr']};
 const moduleDefaults=['pos','purchases','documents','crm','budgets','expenseApprovals','accounting','receivables','treasury','hr','staffAssignments','leave','payroll'];
 const profileKeys=['name','address','phone','email','registration','taxId','footer'];
 let billingFixture={revision:0,fields:Object.fromEntries(profileKeys.map(k=>[k,''])),issuer:{name:'Synthetic company'}};
@@ -47,6 +48,10 @@ const server=createServer(async(req,res)=>{
   if(endpoint==='auth/refresh')return req.headers['x-lumo-client']==='1'?send(200,{token:'synthetic-browser-token-'+role}):send(403,{message:'Missing client header'});
   if(req.headers.authorization!=='Bearer synthetic-browser-token-'+role)return send(401,{message:'Synthetic token required'});
   const user={id:role==='admin'?101:role==='caissier'?103:102,nom:'CI '+role,email:role+'@example.invalid',role,permissions:role==='admin'?[]:role==='caissier'?['pos','sales.add','products','cash']:['products'],entreprise:{nom:'Synthetic company',devise:'CDF'},preferences:{theme:'light',language:'fr',currency:statsScenario?'USD':'CDF',exchangeRate:2500,enabledModules:['products','cash']}};
+  if(barScenario&&endpoint==='bar')return send(200,{data:{tables:[{id:801,name:'Table Terrasse QA',zone:'Terrasse',capacity:4,active:true,revision:1}],open:[],recent:[{id:800,tableId:801,status:'PAID',currency:'CDF',total:1000,lines:[],saleId:701,revision:3}]}});
+  if(barScenario&&endpoint==='bar/recipes')return send(200,{data:{recipes:[{id:802,productId:803,name:'Boisson fraîche QA — recette de 50 ml',price:1000,currency:'CDF',version:1,active:true,ingredients:[{productId:804,ml:50}]}],pages:1,count:1}});
+  if(barScenario&&endpoint==='bar/liquid')return send(200,{data:{bottles:[{id:805,productName:'Bouteille fictive QA',volumeMl:750,remainingMl:700,revision:2,currency:'CDF',costMinor:'750000'}],recent:[{id:806,bottleId:805,kind:'SERVICE',quantityMl:50,reason:'Recette fictive'}],pages:1,page:1,count:1}});
+  if(barScenario&&endpoint==='products')return send(200,{data:{data:[{id:804,nom:'Bouteille fictive QA',prix:12000,devise:'CDF',availableStock:1,variantes:[],metadata:{volumeMl:750}}],pagination:{pages:1}}});
   if(endpoint==='auth/profile')return send(200,{user:{...user,workspaceModules:modulePlan.configured?modulePlan.enabled:null}});
   if(endpoint==='workspace/module-settings'&&role==='admin'){
    if(req.method==='GET')return send(200,{data:{plan:modulePlan,catalog:moduleCatalog,core:['products','sales','clients']}});
@@ -529,6 +534,40 @@ try{
     throw Error('Stats PDF or Excel output mismatch: '+JSON.stringify(statsOutput).slice(0,500));
  results.push({route:'/stats',checks:'both PDF buttons convert 8,125 CDF to 3.25 USD; merchant once; Excel button produces an XLSX',synthetic:true});
  statsScenario=false;modulePlan=beforeStatsModules;
+ // A direct browser load must include shared console CSS before any other
+ // lazy route has loaded it. This catches the previously bare HTML Bar UI.
+ barScenario=true;role='admin';
+ const beforeBarModules=modulePlan;
+ modulePlan={...modulePlan,configured:true,enabled:[...new Set([...modulePlan.enabled,'bar','pos'])]};
+ for(const width of [320,360,412,768,1440]){
+  await call('Emulation.setDeviceMetricsOverride',{width,height:884,deviceScaleFactor:1,mobile:width<600});
+  await call('Page.navigate',{url:origin+'/bar'});
+  await wait(()=>evaluate(`innerWidth===${width} && !!document.querySelector('.bar-seat') && !!document.querySelector('.bar-liquid progress') && document.body.innerText.includes('Boisson fraîche QA')`));
+  const error=await evaluate(`(()=>{
+    const root=document.querySelector('.bar-workspace'), button=root.querySelector('.sa-primary'),metrics=root.querySelector('.bar-metrics'), panel=root.querySelector('.bar-section');
+    const style=getComputedStyle(button), panelStyle=getComputedStyle(panel), grid=getComputedStyle(metrics);
+    if(style.display!=='inline-flex'||parseFloat(style.borderRadius)<6||button.getBoundingClientRect().height<44||style.backgroundColor==='rgba(0, 0, 0, 0)')return 'Unstyled primary action';
+    if(grid.display!=='grid'||parseFloat(grid.gap)<6||parseFloat(panelStyle.borderRadius)<8)return 'Shared console style missing';
+    if(document.documentElement.scrollWidth>innerWidth+2||root.scrollWidth>root.clientWidth+2)return 'Horizontal overflow';
+    if([...root.querySelectorAll('.bar-grid article,.bar-section,.bar-jump a')].some(el=>{const b=el.getBoundingClientRect();return b.left<-1||b.right>innerWidth+1;}))return 'Bar card clipped';
+    if([...root.querySelectorAll('.sa-button:not(:disabled),.bar-jump a')].some(el=>el.getBoundingClientRect().height<43))return 'Touch target too small';
+    return '';
+  })()`);
+  if(error)throw Error(error+' at '+width+'px');
+  if(width===360||width===1440){
+   const capture=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+   await writeFile(path.join(out,'bar-refonte-'+width+'.png'),Buffer.from(capture.data,'base64'));
+  }
+  results.push({route:'/bar',width,checks:'fresh deep link, primary button styled, metrics grid, real LUMO tokens, touch targets, no overflow'});
+ }
+ await evaluate(`document.documentElement.setAttribute('data-theme','dark')`);
+ const dark=await evaluate(`(()=>{const root=document.querySelector('.bar-workspace'),card=root.querySelector('.sa-panel'),btn=root.querySelector('.sa-primary');return getComputedStyle(card).backgroundColor!==getComputedStyle(btn).backgroundColor&&getComputedStyle(card).backgroundColor==='rgb(32, 32, 34)'})()`);
+ if(!dark)throw Error('Dark Bar theme does not use shared tokens');
+ const darkShot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+ await writeFile(path.join(out,'bar-refonte-dark.png'),Buffer.from(darkShot.data,'base64'));
+ await evaluate(`document.documentElement.setAttribute('data-theme','light')`);
+ barScenario=false;modulePlan=beforeBarModules;
+
  // Direct Settings links must honor their destination and device display toggles must persist.
  role='admin';
  await call('Emulation.setDeviceMetricsOverride',{width:412,height:884,deviceScaleFactor:1,mobile:false});

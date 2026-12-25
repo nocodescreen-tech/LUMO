@@ -1,7 +1,7 @@
 name: LUMO validation du candidat
 on:
   push:
-    branches: [qa/lumo-validation-candidat, feat/bar-management-v1, feat/bar-service-stock-v2, feat/bar-liquid-stock-v3, feat/bar-recipes-v4, feat/bar-acceptance-v5, fix/bar-pilot-schema-guard]
+    branches: [qa/lumo-validation-candidat, feat/bar-management-v1, feat/bar-service-stock-v2, feat/bar-liquid-stock-v3, feat/bar-recipes-v4, feat/bar-acceptance-v5, fix/bar-pilot-schema-guard, fix/lumo-shared-design-bar]
 permissions:
   contents: read
 jobs:
